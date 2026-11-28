@@ -1161,7 +1161,7 @@ static void DrawMapPage(float x, float y) {
   int n = hi - lo + 1, gap = n <= 6 ? 4 : 2;
   float total = n * (kFloorH + gap) - gap;
   float top = y + floorf((kMapAreaH - total) / 2);
-  char label[8];
+  char label[16];
   float cur_y = top;
   for (int f = hi; f >= lo; f--) {
     float fy = top + (hi - f) * (kFloorH + gap), fx = x + kFloorX;
