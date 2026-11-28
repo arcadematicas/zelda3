@@ -8,6 +8,7 @@
 #include "config.h"
 #include "hd_menu.h"
 #include "hd_fx.h"
+#include "hd_triforce.h"
 
 #define CODE(...) #__VA_ARGS__
 
@@ -19,7 +20,7 @@ static unsigned int g_program, g_VAO, g_VBO;
 static GlTextureWithSize g_texture;
 static GlslShader *g_glsl_shader;
 static bool g_opengl_es;
-static unsigned int g_overlay_texture;
+static unsigned int g_overlay_texture, g_tri_texture;
 
 static void GL_APIENTRY MessageCallback(GLenum source,
                 GLenum type,
@@ -45,6 +46,7 @@ static bool OpenGLRenderer_Init(SDL_Window *window) {
 
   SDL_GL_SetSwapInterval(1);
   ogl_LoadFunctions();
+  g_hdtri_output = true;  // the sharp Triforce is drawn over the picture
 
   if (!g_opengl_es) {
     if (!ogl_IsVersionGEQ(3, 3))
@@ -492,6 +494,33 @@ void OpenGLRenderer_MotionPresent(int64 cycle, float raster, float fph, bool whi
   SDL_GL_SwapWindow(g_window);
 }
 
+// A picture of (rw * scale) x (rh * scale) premultiplied pixels over the
+// frame rectangle rx, ry, rw, rh, after the shader (sharp text, Triforce)
+static void DrawOverlay(unsigned int *tex, const uint32 *pixels, int rx, int ry, int rw, int rh, int scale,
+                        int viewport_x, int viewport_y, int viewport_width, int viewport_height) {
+  if (!*tex)
+    glGenTextures(1, tex);
+  glBindTexture(GL_TEXTURE_2D, *tex);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, rw * scale, rh * scale, 0, GL_BGRA,
+               g_opengl_es ? GL_UNSIGNED_BYTE : GL_UNSIGNED_INT_8_8_8_8_REV, pixels);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  int x0 = viewport_x + rx * viewport_width / g_draw_width;
+  int x1 = viewport_x + (rx + rw) * viewport_width / g_draw_width;
+  int y0 = viewport_y + (g_draw_height - ry - rh) * viewport_height / g_draw_height;
+  int y1 = viewport_y + (g_draw_height - ry) * viewport_height / g_draw_height;
+  glViewport(x0, y0, x1 - x0, y1 - y0);
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, *tex);
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);  // i trasparenti sono neri: colori premoltiplicati
+  DrawQuad();
+  glDisable(GL_BLEND);
+  glBindTexture(GL_TEXTURE_2D, g_texture.gl_texture);
+}
+
 static void OpenGLRenderer_EndDraw() {
   int drawable_width, drawable_height;
 
@@ -563,35 +592,22 @@ static void OpenGLRenderer_EndDraw() {
     glDisable(GL_BLEND);
   }
 
+  // Sharp Triforce (hd_triforce.c): drawn at about one pixel per screen pixel
+  int rx, ry, rw, rh;
+  int tri_scale = (viewport_width + g_draw_width - 1) / g_draw_width;
+  const uint32 *tri_pixels = HdTri_Overlay(g_draw_width, g_draw_height, tri_scale, &rx, &ry, &rw, &rh);
+  if (tri_pixels)
+    DrawOverlay(&g_tri_texture, tri_pixels, rx, ry, rw, rh, IntMin(IntMax(tri_scale, 1), 8),
+                viewport_x, viewport_y, viewport_width, viewport_height);
+
   // Testo nitido: il riquadro dei dialoghi viene ridisegnato sopra, ingrandito
   // 4x con un algoritmo per pixel art e senza passare dallo shader.
-  int rx, ry, rw, rh;
   const uint32 *overlay_pixels = NULL;
   if (HdText_GetRect(g_draw_width, g_draw_height, &rx, &ry, &rw, &rh))
     overlay_pixels = HdText_Scale4x(g_screen_buffer, g_draw_width * 4, rx, ry, rw, rh);
-  if (overlay_pixels) {
-    if (!g_overlay_texture)
-      glGenTextures(1, &g_overlay_texture);
-    glBindTexture(GL_TEXTURE_2D, g_overlay_texture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, rw * 4, rh * 4, 0, GL_BGRA,
-                 g_opengl_es ? GL_UNSIGNED_BYTE : GL_UNSIGNED_INT_8_8_8_8_REV, overlay_pixels);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    int x0 = viewport_x + rx * viewport_width / g_draw_width;
-    int x1 = viewport_x + (rx + rw) * viewport_width / g_draw_width;
-    int y0 = viewport_y + (g_draw_height - ry - rh) * viewport_height / g_draw_height;
-    int y1 = viewport_y + (g_draw_height - ry) * viewport_height / g_draw_height;
-    glViewport(x0, y0, x1 - x0, y1 - y0);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, g_overlay_texture);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);  // i trasparenti sono neri: colori premoltiplicati
-    DrawQuad();
-    glDisable(GL_BLEND);
-    glBindTexture(GL_TEXTURE_2D, g_texture.gl_texture);
-  }
+  if (overlay_pixels)
+    DrawOverlay(&g_overlay_texture, overlay_pixels, rx, ry, rw, rh, 4,
+                viewport_x, viewport_y, viewport_width, viewport_height);
 
   if (compose) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);

@@ -302,6 +302,50 @@ static void AddFireLight(float x, float y, float radius, float r, float g, float
   AddFireLightDir(x, y, radius, r, g, b, strength, 0);
 }
 
+// Lights of the room left behind in a scroll between rooms (7/2): the game
+// loads the next room at the start, while the old one is still on the screen
+// and scrolls out, and all its lights (torches, braziers, lava) went dark at
+// once. As for the bounds kept leaving a room for the outside (InRoomView),
+// the place lights of the last frame Link was in the room are remembered in
+// the world and shown again until the scroll ends
+enum { kMaxKept = 160 };
+static Light g_kept[kMaxKept];
+static HdFire g_kept_fire[kMaxKept];
+static int g_num_kept, g_num_kept_fire, g_kept_room = -1;
+static bool g_old_room_tiles;  // first frames of the scroll, see CollectLights
+static int g_keep_from, g_keep_fire_from;
+
+// The room's lights start here in this frame's lists
+static void KeepBegin(void) {
+  g_keep_from = g_num_lights, g_keep_fire_from = g_hd_num_fire;
+}
+
+// ... and end here: remembered in the world (wx0, wy0: the screen's origin)
+static void KeepEnd(float wx0, float wy0) {
+  for (int i = g_keep_from; i < g_num_lights && g_num_kept < kMaxKept; i++) {
+    Light *l = &g_kept[g_num_kept++];
+    *l = g_lights[i];
+    l->x += wx0, l->y += wy0;
+  }
+  for (int i = g_keep_fire_from; i < g_hd_num_fire && g_num_kept_fire < kMaxKept; i++) {
+    HdFire *f = &g_kept_fire[g_num_kept_fire++];
+    *f = g_hd_fire[i];
+    f->x += wx0, f->y += wy0;
+  }
+}
+
+static void ReplayKept(float wx0, float wy0) {
+  for (int i = 0; i < g_num_kept; i++) {
+    const Light *l = &g_kept[i];
+    AddLight(l->x - wx0, l->y - wy0, l->radius, l->r, l->g, l->b);
+  }
+  for (int i = 0; i < g_num_kept_fire && g_hd_num_fire < kHdMaxFire; i++) {
+    HdFire *f = &g_hd_fire[g_hd_num_fire++];
+    *f = g_kept_fire[i];
+    f->x -= wx0, f->y -= wy0;
+  }
+}
+
 // Tremolio di torce, bracieri e fate: tf = tempo / 2, ph = fase propria
 static inline float FlamePulse(float tf, float ph) {
   return 0.82f + 0.12f * sinf(tf * 1.6f + ph) + 0.06f * sinf(tf * 4.1f + ph * 2.0f);
@@ -390,8 +434,17 @@ static void CollectLights(const uint8 *pixels, int pitch, int height, int mod, b
     // passaggi la telecamera e' per un po' ancora nella stanza di prima)
     int ox, oy;
     HdFx_RoomOrigin(room, &ox, &oy);
+    // at the start of the scroll the room number is still the old one while
+    // its tiles in RAM already are partly the next room's: no light was found
+    // for a frame. Only the kept lights then
+    g_old_room_tiles = submodule_index == 2 && room == g_kept_room;
+    if (submodule_index == 0)
+      g_num_kept = g_num_kept_fire = 0, g_kept_room = room;
+    else if (submodule_index == 2)
+      ReplayKept((float)(cam_x - ext), (float)cam_y);
+    KeepBegin();
     int start = dung_index_of_torches_start >> 1;
-    for (int i = start; i < start + 16; i++) {
+    for (int i = g_old_room_tiles ? 16 + start : start; i < start + 16; i++) {
       if (!(torch_mask >> (i - start) & 1))
         continue;
       uint16 pos = dung_object_tilemap_pos[i];
@@ -415,7 +468,7 @@ static void CollectLights(const uint8 *pixels, int pitch, int height, int mod, b
       ScanDecorLights();
       g_decor_scan_timer = 30;
     }
-    for (int i = 0; i < g_num_decor; i++) {
+    for (int i = 0; i < (g_old_room_tiles ? 0 : g_num_decor); i++) {
       DecorLight *d = &g_decor[i];
       if (!InRoomView(ox + d->x, oy + d->y))
         continue;
@@ -424,6 +477,8 @@ static void CollectLights(const uint8 *pixels, int pitch, int height, int mod, b
         continue;
       TorchLight(x, y, FlamePulse(tf, d->phase * 0.1f), dark, d->dir);
     }
+    if (submodule_index == 0)
+      KeepEnd((float)(cam_x - ext), (float)cam_y);
     // the Lantern's light is added below (BuildLanternLight); without it no
     // light around Link, as in the game
   }
@@ -622,9 +677,16 @@ static void CollectSpriteLights(bool dark, int ext, int cam_x, int cam_y, float 
     if (SpriteLight(s, &radius, &kind)) {
       float m = dark ? 1.3f : 1.0f;
       if (kind == kLitElectric) {
-        // flickers with the game's own animation (every 2 frames)
-        m *= (frame_counter & 2) ? 1.0f : 0.55f;
-        AddLight(x, y, radius * m, 0.45f * m, 0.60f * m, 0.95f * m);
+        // flickers with the game's own animation (every 2 frames); with
+        // "Meno flash GBA" it stays on at full strength while the charge lasts
+        if (!(enhanced_features0 & kFeatures0_DimFlashesGba))
+          m *= (frame_counter & 2) ? 1.0f : 0.55f;
+        if (s->type == 0x23)  // red Bari: a clearly red light
+          AddLight(x, y, radius * m, 0.95f * m, 0.18f * m, 0.10f * m);
+        else if (s->type == 0x0d)  // Buzzblob: yellow, an electric current
+          AddLight(x, y, radius * m, 0.70f * m, 0.62f * m, 0.16f * m);
+        else
+          AddLight(x, y, radius * m, 0.45f * m, 0.60f * m, 0.95f * m);
         continue;
       }
       radius *= 1.0f + 0.08f * sinf(t * 2.1f + (s->k >= 0 ? s->k : i));
@@ -1153,8 +1215,12 @@ void HdLight_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
   CollectLights(pixels, pitch, height, mod, dark, width, torch_mask, ext, cam_x, cam_y, t);
   CollectSpriteLights(dark, ext, cam_x, cam_y, t);
   CollectGarnishLights(dark, ext, cam_x, cam_y, t);
-  if (mod == 7 && HdFx_PlaceLightsShow())
+  if (mod == 7 && HdFx_PlaceLightsShow() && !g_old_room_tiles) {
+    KeepBegin();
     CollectLavaLights(pixels, pitch, width, height, dark, ext, cam_x, cam_y, t);
+    if (submodule_index == 0)
+      KeepEnd((float)(cam_x - ext), (float)cam_y);  // the room's lava and braziers, kept too
+  }
   if (!g_config.dynamic_light) {
     g_ambient = 1.0f;
     g_ambient_sub = 0.0f;

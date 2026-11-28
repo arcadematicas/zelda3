@@ -44,6 +44,7 @@ static struct {
   int cam_start, cam_end;
   float b0x, b0y;     // spostamento della vista a inizio transizione
   int bt;
+  float prog;         // view progress 0..1 (HdTrans_ViewProgress)
 } s;
 
 static float SmoothStep(float u) {
@@ -165,10 +166,12 @@ bool HdTrans_Update(int prev_dx, int prev_dy, int *bias_x, int *bias_y) {
   // la vista segue la curva nel tempo dello scorrimento e arriva insieme
   // alla telecamera del gioco
   int d = s.cam_end - s.cam_start;
+  s.prog = s.scrolling ? 1.0f : 0.0f;
   if (s.scrolling && d != 0 && (s.cam_end - cam) * d > 0) {
     s.scroll_t++;
     float u = (float)s.scroll_t / (s.scroll_t + scroll_left);
     bias = Round(s.cam_start + d * SmoothStep(u)) - cam;
+    s.prog = SmoothStep(u);
   }
   s.last_cam = cam;
   *(s.axis ? bias_y : bias_x) = bias;
@@ -178,6 +181,18 @@ bool HdTrans_Update(int prev_dx, int prev_dy, int *bias_x, int *bias_y) {
   s.bt++;
   *bias_x += Round(s.b0x * k);
   *bias_y += Round(s.b0y * k);
+  return true;
+}
+
+// Transition in progress: its axis, where the game camera stops on it and
+// how far the view is (0 before the scroll, 1 after, smooth in between)
+bool HdTrans_ViewProgress(int *axis, int *cam_end, float *prog) {
+  if (s.kind == kKind_None)
+    return false;
+  HdTransPlan plan;
+  if (CurrentKind(&plan) == kKind_None)
+    return false;
+  *axis = plan.axis, *cam_end = plan.cam_end, *prog = s.prog;
   return true;
 }
 

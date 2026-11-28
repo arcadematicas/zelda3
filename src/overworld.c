@@ -3870,10 +3870,25 @@ static bool Overworld_SkyFallArea(uint16 px, uint16 py) {
   return (sq >= 3 && sq <= 7) || (sq >= 11 && sq <= 14);
 }
 
+// The Dark World has its own tiles, told apart by the palette: the dark sky
+// (0x12b-0x12f, 0x13b-0x13d with palette 4; 0x12e/0x13e/0x13f with palette 6
+// are the stairs of Ganon's Tower), the grey clouds (0x165, 0x175 palette 4)
+// and their shadow (0x1c6-0x1cd palette 7), the pink clouds (0x165, 0x175
+// palette 7) and their rim (0x1c6-0x1cd palette 3). There 0x16f and 0x17f
+// with palette 3 are the cracked floor below the mountain, not sky
 bool Overworld_IsSkyPit(uint16 px, uint16 py, uint16 map8) {
   if (!Overworld_SkyFallArea(px, py))
     return false;
+  int pal = map8 >> 10 & 7;
   map8 &= 0x1ff;
+  if (overworld_screen_index & 0x40) {
+    if (pal == 4)
+      return (map8 >= 0x12b && map8 <= 0x12f && map8 != 0x12e) || (map8 >= 0x13b && map8 <= 0x13d) ||
+             map8 == 0x165 || map8 == 0x175;
+    if (pal == 7)
+      return map8 == 0x165 || map8 == 0x175 || (map8 >= 0x1c6 && map8 <= 0x1cd);
+    return pal == 3 && map8 >= 0x1c6 && map8 <= 0x1cd;
+  }
   return map8 == 0x16f || map8 == 0x17f || map8 == 0x1e3 || (map8 >= 0x1d6 && map8 <= 0x1dd);
 }
 

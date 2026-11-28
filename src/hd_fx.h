@@ -191,6 +191,8 @@ float HdFx_CampfirePulse(int k);
 void HdFx_BlurAll(uint8 *pixels, int pitch, int width, int height, float amount);
 // How much HdFx_MenuBlur darkened the game in this draw (1 = not at all)
 float HdFx_GameDark(void);
+// How much HdFx_MenuBlur blurred the game in this draw (0-1)
+float HdFx_GameBlur(void);
 // Sfocatura in corso: lo shader non si applica finche' c'e'
 bool HdFx_MenuBlurActive(void);
 // How much of the menu blur is on screen (0 = none, 1 = full)
@@ -201,6 +203,9 @@ typedef struct Ppu Ppu;
 // disegnano con il layer kPpuLayerObjAsBg (Ppu.objAsBg), lo shader le dipinge
 void HdFx_OamAsBackground(const void *oam, int n);
 void HdFx_AsBgBeforeRender(Ppu *ppu);
+void HdFx_DisguisedMarks(const uint8 *owner, const uint8 *link, uint8 *out);
+// Once per game frame after enemy k's step: how long since it was in the air
+void HdFx_SpriteHopStep(int k);
 void HdFx_IrisBeforeRender(Ppu *ppu);
 void HdFx_IrisAfterRender(Ppu *ppu);
 void HdFx_SoftIris(uint8 *pixels, int pitch, int width, int height);

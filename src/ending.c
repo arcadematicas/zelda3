@@ -1,4 +1,5 @@
 #include "zelda_rtl.h"
+#include "snes/ppu.h"
 #include "snes/snes_regs.h"
 #include "variables.h"
 #include "load_gfx.h"
@@ -872,6 +873,8 @@ void Intro_SpriteType_B_0(int k) {  // 8cc5b1
   }
 }
 
+static int g_intro_draw_dy;  // added to the y of AnimateSceneSprite_AddObjectsToOamBuffer
+
 void AnimateSceneSprite_DrawTriangle(int k) {  // 8cc70f
   static const IntroSpriteEnt kIntroSprite0_Left_Ents[16] = {
     { 0,  0, 0x80, 0x1b, 2},
@@ -909,7 +912,18 @@ void AnimateSceneSprite_DrawTriangle(int k) {  // 8cc70f
     {16, 48, 0xac, 0x5b, 2},
     { 0, 48, 0xae, 0x5b, 2},
   };
+  // Taller screen (extend_y): the pieces coming from below would start in the
+  // band added under the SNES screen, already visible and spinning in place.
+  // Only where they are drawn: their distance from where they stop (the start
+  // of Intro_SpriteType_A_0 and the limit of Intro_SpriteType_B_0) grows with
+  // the band, so they come in from out of the screen and stop where they do
+  static const int16 kStartY[3] = { 200, -67, 200 }, kStopY[3] = { 88, 48, 88 };
+  int span = kStartY[k] - kStopY[k];
+  int extra = span > 0 ? g_zenv.ppu->extraBottomCur : g_view_extra_top;
+  int d = (int16)(intro_y_hi[k] << 8 | intro_y_lo[k]) - kStopY[k];
+  g_intro_draw_dy = d * extra / IntMax(span < 0 ? -span : span, 1);
   AnimateSceneSprite_AddObjectsToOamBuffer(k, k == 2 ? kIntroSprite0_Right_Ents : kIntroSprite0_Left_Ents, 16);
+  g_intro_draw_dy = 0;
 }
 
 void Intro_CopySpriteType4ToOam(int k) {  // 8cc82f
@@ -1010,7 +1024,7 @@ void AnimateSceneSprite_Sparkle(int k) {  // 8cc90d
 
 void AnimateSceneSprite_AddObjectsToOamBuffer(int k, const IntroSpriteEnt *src, int num) {  // 8cc972
   uint16 x = intro_x_hi[k] << 8 | intro_x_lo[k];
-  uint16 y = intro_y_hi[k] << 8 | intro_y_lo[k];
+  uint16 y = (intro_y_hi[k] << 8 | intro_y_lo[k]) + g_intro_draw_dy;
   OamEnt *oam = (OamEnt *)&g_ram[intro_sprite_alloc];
   intro_sprite_alloc += num * 4;
   do {

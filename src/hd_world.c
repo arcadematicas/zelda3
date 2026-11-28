@@ -3690,6 +3690,7 @@ typedef struct LiveArea {
   uint8 cast[128];
   bool hide_shadow[128], marks_on, shadow_on;
   uint8 *shadow;
+  uint8 as_bg[128];  // enemies disguised as the scenery (HdFx_DisguisedMarks)
 } LiveArea;
 
 // Posizione e stato di Link (quello vero) da dare alle copie
@@ -4149,7 +4150,7 @@ static void LiveTick(LiveArea *la, int vx, int vy, const LiveLink *m) {
   Ppu *cp = g_zenv.ppu;
   la->marks_on = HdFx_ShadowMarks(cp, cp->renderFlags & kPpuRenderFlags_Height240 ? 240 : 224,
                                   g_sprite_oam_owner, NULL, la->cast, la->hide_shadow);
-  memcpy(g_sprite_oam_owner, game_owner, sizeof(game_owner));
+  HdFx_DisguisedMarks(g_sprite_oam_owner, NULL, la->as_bg);  memcpy(g_sprite_oam_owner, game_owner, sizeof(game_owner));
   SnapshotEnemies();
   memcpy(la->ram, g_ram, sizeof(g_saved_ram));
   memcpy(la->ppu, g_zenv.ppu, sizeof(Ppu));
@@ -4329,6 +4330,7 @@ static void LiveRender(LiveArea *la, int width, int height) {
   p->objShadowOut = NULL;
   memset(p->objCastShadow, 0, sizeof(p->objCastShadow));
   ClearObjEffects(p);
+  memcpy(p->objAsBg, la->as_bg, sizeof(p->objAsBg));  // painted as in Link's area
   memset(p->objScale, 0, sizeof(p->objScale));
   // soft shadows as in the real game: the enemies on the ground cast theirs
   // (into la->shadow, added to the game's map in DrawLive) and their game

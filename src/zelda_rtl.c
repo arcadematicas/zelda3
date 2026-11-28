@@ -170,6 +170,7 @@ extern int g_lamp_cone_idx;
 #include "hd_world.h"
 #include "hd_burn.h"
 #include "hd_trans.h"
+#include "hd_triforce.h"
 #include "overworld.h"
 
 // Passaggio fra due stanze con lo schermo largo: la mappa della PPU e' di
@@ -232,8 +233,9 @@ static void RoomScrollBands(int *left, int *right, int *bottom) {
   }
   if (vy > hy)  // verso l'alto: la parte vecchia e' sotto
     *bottom = IntMax(*bottom, IntMin(old_hy - vy, vy - hy));
-  else if (vy < ly)  // verso il basso: la parte nuova sotto si apre
-    *bottom = IntMin(*bottom, vy - old_hy);
+  // (going down the part below is open from the start: with extend_y the
+  // view already shows its first rows before the scroll, UpdateEdgeLock;
+  // opening it only past the old edge made a black strip for a few frames)
   *left = IntMax(*left, 0), *right = IntMax(*right, 0), *bottom = IntMax(*bottom, 0);
 }
 
@@ -395,6 +397,17 @@ static void ConfigurePpuSideSpace() {
     // scorrimento verso un'altra stanza o l'altra meta' (RoomScrollBands;
     // the still room is remembered once per game frame, in ZeldaRunFrame)
     room_scroll = RoomScrollActive();
+  } else if (mod == 20 && attract_sequence >= 2 && attract_sequence <= 4) {
+    // Rooms of the intro (throne room, Zelda's cell, the maiden's warp): as
+    // indoors, only the room part the game uses. Their camera is kept within
+    // 512 pixels (Attract_PrepFinish), the bounds are those of the room
+    int qm = quadrant_fullsize_x >> 1, qy = quadrant_fullsize_y >> 1;
+    int lx = room_bounds_x.v[qm] & 0x1ff, ly = room_bounds_y.v[qy] & 0x1ff;
+    int hx = lx + room_bounds_x.v[qm + 2] - room_bounds_x.v[qm];
+    int hy = ly + room_bounds_y.v[qy + 2] - room_bounds_y.v[qy];
+    extra_left = IntMax(BG2HOFS_copy2 - lx, 0);
+    extra_right = IntMax(hx - BG2HOFS_copy2, 0);
+    extra_bottom = IntMax(hy - BG2VOFS_copy2, 0);
   } else if (mod == 20 || mod == 0 || mod == 1 || mod == 18) {
     // (18: schermo rosso e nero della morte, senza il mondo)
     extra_left = kPpuExtraLeftRight, extra_right = kPpuExtraLeftRight;
@@ -420,6 +433,237 @@ static void ConfigurePpuSideSpace() {
 // Posizione visiva della telecamera negli ultimi due frame di gioco
 static int g_vis_prev_x, g_vis_prev_y, g_vis_cur_x, g_vis_cur_y;
 
+// Wide screen outdoors without the continuous world: the game stops its
+// camera at the area edge for a 256x224 screen, so the bands past the edge
+// were black (Link stayed in the middle), as were the 16 extra rows of
+// "extend_y" at the bottom edge. The view is pushed back inside the area so
+// the screen always shows it, as the 4:3 screen does. One rule: the view
+// shift is g_edge_d (x, y), also read by the sprite margins (ZeldaEdgeLockDx)
+static int g_edge_d[2], g_edge_from[2];
+static bool g_edge_snap = true, g_edge_settle, g_edge_in_trans;
+int g_view_extra_top;  // sprite.h SpriteDraw_YVisible
+
+int ZeldaEdgeLockDx(void) {
+  return g_edge_d[0];
+}
+
+// Top-left corner and size of an outdoor area (any of its screens), as
+// hd_world.c AreaRect
+static void OwAreaRect(int screen, int *x, int *y, int *size) {
+  int i = screen & 0x3f;
+  *x = kOverworld_OffsetBaseX[i], *y = kOverworld_OffsetBaseY[i];
+  *size = kOverworldMapIsSmall[i] ? 512 : 1024;
+}
+
+// What the screen shows past the game's 256x224 one: left and right bands,
+// extra rows at the bottom (extend_y)
+static int EdgeExtra(int axis) {
+  Ppu *ppu = g_zenv.ppu;
+  if (axis == 0)
+    return ppu->extraLeftRight;
+  return (ppu->renderFlags & kPpuRenderFlags_Height240) ? 16 : 0;
+}
+
+// Shift along an axis that keeps the screen inside the area whose game camera
+// goes from lo to hi: in x the bands on both sides, in y the extra rows below
+static int EdgeLockTarget(int axis, int g, int lo, int hi) {
+  int e = EdgeExtra(axis);
+  int a = lo + (axis == 0 ? e : 0), b = hi - e;
+  if (a > b)  // area narrower than the screen: centred
+    return (lo + hi) / 2 - g;
+  return g < a ? a - g : g > b ? b - g : 0;
+}
+
+static void EdgeSettle(int axis, int t) {
+  int d = t - g_edge_d[axis];
+  if (abs(d) <= 2) {
+    g_edge_d[axis] = t;
+  } else {
+    int step = d / 5;
+    g_edge_d[axis] += step ? step : (d > 0 ? 1 : -1);
+  }
+}
+
+// Rooms: only the extra rows at the bottom (extend_y). In the upper part of a
+// room the camera stops 16 rows before the part below, which the game hides:
+// they were black until the scroll to the lower part. Sideways the bands keep
+// the rule of the rooms (the other part of the room stays black)
+static int EdgeRoomTarget(int gy) {
+  int qy = quadrant_fullsize_y >> 1;
+  return EdgeLockTarget(1, gy, room_bounds_y.v[qy], room_bounds_y.v[qy + 2]);
+}
+
+static void UpdateEdgeLock(int gx, int gy, bool trans) {
+  static int s_kind;
+  int mod = HdFx_SceneModule();
+  if (mod == 14)
+    mod = saved_module_for_menu;
+  bool off = HdWorld_Active() || HdFx_EndingScene() || g_zenv.ppu->mode == 7;
+  // 1 = outdoors, 2 = room
+  int kind = off ? 0 :
+      (mod == 9 || mod == 11) && overworld_screen_index < 0x80 && (EdgeExtra(0) | EdgeExtra(1)) ? 1 :
+      mod == 7 && EdgeExtra(1) ? 2 : 0;
+  if (kind != s_kind && !(main_module_index == 14 && g_zenv.ppu->mode == 7))
+    g_edge_snap = true, s_kind = kind;  // another scene: no slide from the old shift
+  if (kind == 0) {
+    // (world map in mode 7: held, the shift comes back when it closes)
+    if (!(main_module_index == 14 && g_zenv.ppu->mode == 7))
+      g_edge_d[0] = g_edge_d[1] = 0;
+    g_edge_in_trans = false;
+    return;
+  }
+  if (kind == 2) {
+    int t = EdgeRoomTarget(gy);
+    g_edge_d[0] = 0;
+    if (trans) {
+      // room scroll (HdTrans_ViewProgress): room_bounds is already the new part's
+      if (!g_edge_in_trans)
+        g_edge_in_trans = true, g_edge_from[1] = g_edge_d[1];
+      g_edge_snap = false, g_edge_settle = true;
+      int axis, cam_end;
+      float prog;
+      if (!HdTrans_ViewProgress(&axis, &cam_end, &prog)) {
+        g_edge_d[1] = 0;
+        return;
+      }
+      int to = EdgeRoomTarget(axis == 1 ? cam_end : gy);
+      g_edge_d[1] = (int)floorf(g_edge_from[1] + (to - g_edge_from[1]) * prog + 0.5f);
+      return;
+    }
+    g_edge_in_trans = false;
+    if (main_module_index != 7 || g_edge_snap || !g_edge_settle) {
+      // (menus over the room: held, unless the scene just changed)
+      if (main_module_index == 7 || g_edge_snap)
+        g_edge_d[1] = t, g_edge_snap = false, g_edge_settle = false;
+    } else {
+      EdgeSettle(1, t);
+      g_edge_settle = g_edge_d[1] != t;
+    }
+    return;
+  }
+  int g[2] = { gx, gy };
+  if (trans) {
+    // Fast transition: one smooth move from the shift at its start to the
+    // one at its end, along with the view (HdTrans_ViewProgress). The new
+    // area's camera bounds arrive only at the end of the passage: its edges
+    // come from the area index and size, set at its start
+    if (!g_edge_in_trans)
+      g_edge_in_trans = true, g_edge_from[0] = g_edge_d[0], g_edge_from[1] = g_edge_d[1];
+    g_edge_snap = false, g_edge_settle = true;  // any rest slides away after
+    int axis, cam_end;
+    float prog;
+    if (!HdTrans_ViewProgress(&axis, &cam_end, &prog)) {
+      g_edge_d[0] = g_edge_d[1] = 0;
+      return;
+    }
+    int org[2], size;
+    OwAreaRect(overworld_screen_index, &org[0], &org[1], &size);
+    // camera bounds as Overworld_SetCameraBoundaries (kOverworld_Size1/2)
+    int hi[2] = { org[0] + size - 256, org[1] + size - 512 + 0x11e };
+    for (int i = 0; i < 2; i++) {
+      int end = axis == i ? cam_end : g[i];
+      int to = EdgeLockTarget(i, end, org[i], hi[i]);
+      g_edge_d[i] = (int)floorf(g_edge_from[i] + (to - g_edge_from[i]) * prog + 0.5f);
+    }
+    return;
+  }
+  g_edge_in_trans = false;
+  int t[2] = { EdgeLockTarget(0, gx, ow_scroll_vars0.xstart, ow_scroll_vars0.xend),
+               EdgeLockTarget(1, gy, ow_scroll_vars0.ystart, ow_scroll_vars0.yend) };
+  if (main_module_index != 9 && main_module_index != 11) {
+    // circle opening or closing on the area: right away; menus, dialogues
+    // and potions over the area: the view stays where it is
+    if (main_module_index == 15 || main_module_index == 16 || g_edge_snap)
+      g_edge_d[0] = t[0], g_edge_d[1] = t[1], g_edge_snap = false, g_edge_settle = false;
+    return;
+  }
+  if (submodule_index != 0) {
+    // other passages (slow transitions, warps): held, then it slides back
+    if (g_edge_snap)
+      g_edge_d[0] = t[0], g_edge_d[1] = t[1], g_edge_snap = false;
+    g_edge_settle = true;
+    return;
+  }
+  if (g_edge_snap || !g_edge_settle) {
+    g_edge_d[0] = t[0], g_edge_d[1] = t[1], g_edge_snap = false, g_edge_settle = false;
+  } else {
+    EdgeSettle(0, t[0]), EdgeSettle(1, t[1]);
+    g_edge_settle = g_edge_d[0] != t[0] || g_edge_d[1] != t[1];
+  }
+}
+
+// Outdoors without the continuous world the PPU map holds only what the game
+// loaded around its camera (the wide bands included); a small area entered by
+// a scroll has a part still from the area before, and an area change writes
+// the new columns over the far side of the 512 px map. The view pushed inside
+// the area (UpdateEdgeLock) shows up to twice the band on one side, so for
+// the drawing of the frame every visible tile past the loaded columns is
+// taken from the map of the area it belongs to: the current one from
+// dung_bg2, the one just left from its copy made while the game was still
+// (OwSeamRemember). RoomSeamRestore puts the map back. Same idea as the room
+// seam above
+static uint16 g_ow_snap[64 * 64];
+static int g_ow_snap_area = -1;
+
+static bool OwSeamScene(void) {
+  int mod = HdFx_SceneModule();
+  if (mod == 14)
+    mod = saved_module_for_menu;
+  return (mod == 9 || mod == 11) && !HdWorld_Active() && overworld_screen_index < 0x80 &&
+         (EdgeExtra(0) | EdgeExtra(1)) != 0 && g_zenv.ppu->mode == 1;
+}
+
+static void OwSeamRemember(void) {
+  if (main_module_index != 9 || submodule_index != 0 || !OwSeamScene())
+    return;
+  memcpy(g_ow_snap, dung_bg2, sizeof(g_ow_snap));
+  g_ow_snap_area = overworld_screen_index & 0x3f;
+}
+
+static void OwSeamPatch(Ppu *ppu, int width, int height) {
+  if (!OwSeamScene())
+    return;
+  int ext = (width - 256) / 2;
+  int gx = BG2HOFS_copy2, gy = BG2VOFS_copy2;
+  // columns the game keeps loaded (whole 16 px ones), as LoadedColumns, and
+  // the rows of its 224 line screen (the extra ones of extend_y count as not
+  // loaded: dung_bg2 has them anyway)
+  int in_x0 = (gx - ext + 15) & ~15, in_x1 = (gx + 256 + ext) & ~15;
+  int in_y0 = (gy + 1 + 15) & ~15, in_y1 = (gy + 1 + 224) & ~15;
+  int base_x = gx + ppu->bgBiasX - ext, base_y = gy + ppu->bgBiasY + 1;
+  if (base_x >= in_x0 && base_x + width <= in_x1 && base_y >= in_y0 && base_y + height <= in_y1)
+    return;
+  int ax, ay, as, ox = 0, oy = 0, os = 0;
+  OwAreaRect(overworld_screen_index, &ax, &ay, &as);
+  bool old = g_ow_snap_area >= 0 && g_ow_snap_area != (overworld_screen_index & 0x3f);
+  if (old)
+    OwAreaRect(g_ow_snap_area, &ox, &oy, &os);
+  const uint16 *map8 = GetMap16toMap8Table();
+  BgLayer *bg = &ppu->bgLayer[1];
+  for (int y = -8; y < height + 8; y += 8) {
+    int wy = (base_y + y) & ~7;
+    for (int x = -8; x < width + 8; x += 8) {
+      int wx = (base_x + x) & ~7;
+      if (wx >= in_x0 && wx < in_x1 && wy >= in_y0 && wy < in_y1)
+        continue;
+      uint16 m16;
+      if (wx >= ax && wx < ax + as && wy >= ay && wy < ay + as)
+        m16 = dung_bg2[((wy - ay) >> 4) * 64 + ((wx - ax) >> 4)];
+      else if (old && wx >= ox && wx < ox + os && wy >= oy && wy < oy + os)
+        m16 = g_ow_snap[((wy - oy) >> 4) * 64 + ((wx - ox) >> 4)];
+      else
+        continue;
+      uint16 v = map8[m16 * 4 + (wy >> 3 & 1) * 2 + (wx >> 3 & 1)];
+      int a = SeamTileAddr(bg, wy >> 3 & 63, wx >> 3 & 63);
+      if (ppu->vram[a] == v || g_seam_n >= kSeamMax)
+        continue;
+      g_seam_addr[g_seam_n] = a, g_seam_old[g_seam_n] = ppu->vram[a];
+      g_seam_n++;
+      ppu->vram[a] = v;
+    }
+  }
+}
+
 // Va chiamata una volta per frame di gioco (non per ogni disegno). La vista
 // e' quella del gioco, oppure con il mondo continuo la telecamera "libera"
 // che non si ferma ai bordi dell'area; le transizioni veloci la spostano
@@ -430,9 +674,12 @@ static void ZeldaUpdateCamera() {
   HdWorld_UpdateCamera(&lx, &ly);
   // Transizioni veloci: durante il passaggio la vista la decide hd_trans.c
   int trans_x, trans_y;
-  bool trans = HdTrans_Update(g_cam_dx, g_cam_dy, &trans_x, &trans_y);
+  // (without the edge shift, which moves on its own: UpdateEdgeLock)
+  bool trans = HdTrans_Update(g_cam_dx - g_edge_d[0], g_cam_dy - g_edge_d[1], &trans_x, &trans_y);
   // la vista non deve uscire dalla mappa del mondo
   HdWorld_ClampView(&lx, &ly);
+  UpdateEdgeLock(gx, gy, trans);
+  lx += g_edge_d[0], ly += g_edge_d[1];
   g_cam_dx = lx - gx;
   g_cam_dy = ly - gy;
   if (trans)
@@ -440,6 +687,9 @@ static void ZeldaUpdateCamera() {
   g_view_wx = lx, g_view_wy = ly;
   // (ending: its figures are drawn at the game camera, not in a world view)
   g_view_valid = HdWorld_Active() && !HdFx_EndingScene();
+  // rows shown above the game camera (edge lock, fast transitions): the
+  // sprite pieces there are drawn too (SpriteDraw_YVisible)
+  g_view_extra_top = g_view_valid ? 0 : IntMax(-g_cam_dy, 0);
   g_vis_prev_x = g_vis_cur_x, g_vis_prev_y = g_vis_cur_y;
   g_vis_cur_x = gx + g_cam_dx, g_vis_cur_y = gy + g_cam_dy;
 }
@@ -527,6 +777,35 @@ static bool ResolveEndingSpriteX(Ppu *ppu) {
   return true;
 }
 
+// MiscBugFixes: walking into the arch of a spiral staircase, Link's head
+// showed over the arch for a few frames (the game hides him behind it only
+// once the staircase starts, by moving the sprites to the sub screen). His
+// pieces show only from the top of the opening down, while he is in it
+static void SpiralArchClip(Ppu *ppu) {
+  memset(ppu->objClipOn, 0, sizeof(ppu->objClipOn));
+  if (!(enhanced_features0 & kFeatures0_MiscBugFixes) || main_module_index != 7 ||
+      (submodule_index != 0 && submodule_index != 14))
+    return;
+  const uint8 *attr = dung_bg2_attr_table + (link_is_on_lower_level ? 0x1000 : 0);
+  int col = ((link_x_coord + 8) & 0x1f8) >> 3, row = (link_y_coord & 0x1f8) >> 3;
+  // the opening: spiral staircase tiles (0x5e/0x5f, the 0x3x step) in
+  // Link's column, at most 3 rows above his feet; its top row
+  int top = -1;
+  for (int r = row + 1; r >= 0 && r >= row - 3; r--) {
+    uint8 a = attr[r * 64 + col];
+    if (a == 0x5e || a == 0x5f || (a & 0xf8) == 0x30)
+      top = r;
+    else if (top >= 0)
+      break;
+  }
+  if (top < 0)
+    return;
+  // the beam of the arch ends 14 rows below the first staircase row
+  ppu->objClipY = ((link_y_coord & ~0x1ff) | top << 3) + 14 - BG2VOFS_copy2;
+  for (int i = 0; i < 128; i++)
+    ppu->objClipOn[i] = g_link_oam_mask[i];
+}
+
 static void ResolveSpritePositions(Ppu *ppu) {
   ppu->objYValid = ppu->objXValid = false;
   if (ResolveEndingSpriteX(ppu))
@@ -539,7 +818,7 @@ static void ResolveSpritePositions(Ppu *ppu) {
   // Si confronta anche la x: un nemico fermo 256 pixel piu' in alto ma
   // lontano in orizzontale non deve "rubare" i pezzi di uno sprite vicino
   // (il corpo del vecchio della Montagna spariva sopra lo schermo)
-  int oy[40], ox[40], n = 0, cy = BG2VOFS_copy2, cx = BG2HOFS_copy2;
+  int oy[41], ox[41], n = 0, cy = BG2VOFS_copy2, cx = BG2HOFS_copy2;  // [40]: scratch
   int slot[16];  // posto di ogni nemico in oy/ox, -1 = non attivo
   oy[n] = (int16)(link_y_coord - cy), ox[n++] = link_x - 8;
   // Link in the air (any fall or jump: cliffs, ledges, holes, knock-back) is
@@ -562,6 +841,8 @@ static void ResolveSpritePositions(Ppu *ppu) {
   // another object 256 pixels up and vanished off the screen for 15 frames
   if (g_follower_drawn_frame == (frame_counter | 0x100) && follower_indicator)
     oy[n] = (int16)(g_follower_drawn_y + 8 - cy), ox[n++] = (int16)(g_follower_drawn_x - cx);
+  extern bool g_cached_oam_ref[128];
+  extern uint16 g_cached_oam_x[128], g_cached_oam_y[128];
   bool drew[16] = { 0 };
   for (int i = 0; i < 128; i++)
     if (g_sprite_oam_owner[i] < 16)
@@ -619,6 +900,8 @@ static void ResolveSpritePositions(Ppu *ppu) {
       k0 = slot[o], k1 = k0 + 1;
     else if (o == 0xff && g_ancilla_oam_frame[i] == (frame_counter | 0x100) && a < kAncilla_Slots && aslot[a] >= 0)
       k0 = aslot[a], k1 = k0 + 1;
+    else if (o == 0xff && g_cached_oam_ref[i])  // enemy of the room being left
+      oy[40] = (int16)(g_cached_oam_y[i] - cy), ox[40] = (int16)(g_cached_oam_x[i] - cx), k0 = 40, k1 = 41;
     // With a single reference (the piece's own owner) the search also goes
     // two turns away: when Link enters the area below, the game camera jumps
     // down by up to 224 pixels while the view stays, and a Death Mountain
@@ -705,6 +988,7 @@ void ZeldaDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
   int frame_w = 256 + 2 * g_zenv.ppu->extraLeftRight;
 
   ResolveSpritePositions(g_zenv.ppu);
+  SpiralArchClip(g_zenv.ppu);
   // Durante il passaggio fra aree, dove la telecamera del gioco e' lontana
   // da Link, gli strati del gioco contengono caselle dell'area nuova messe a
   // caso (anche chiome d'albero davanti a Link); il fondale arriva dalle
@@ -713,6 +997,7 @@ void ZeldaDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
   // stanza di sotto per le buche: prima delle modifiche alla VRAM per il disegno
   HdPit_BeforeRender();
   RoomSeamPatch(g_zenv.ppu, frame_w, height);
+  OwSeamPatch(g_zenv.ppu, frame_w, height);
   HdLight_BeforeRender(g_zenv.ppu);
   HdHud_BeforeRender(g_zenv.ppu);
   HdText_BeforeRender(g_zenv.ppu);
@@ -733,6 +1018,8 @@ void ZeldaDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
   HdWorld_WarpBeforeRender();
   // dissolvenze delle palette: lo stesso per il fondale (vedi hd_fx.c)
   HdFx_FadeBeforeRender(g_zenv.ppu);
+  // sharp Triforce: its sprites left out of the frame and measured
+  HdTri_BeforeRender(g_zenv.ppu, frame_w, height);
 
   // Mostra il massimo in giallo: le cifre al massimo dell'HUD classico hanno il
   // giallo della versione GBA (#FFDE52) solo nel colore di riempimento, senza
@@ -762,6 +1049,7 @@ void ZeldaDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
     HdWorld_WarpLine(i + 1);
   }
   HdFx_GreyAfterRender(g_zenv.ppu);
+  HdTri_AfterRender(g_zenv.ppu);
   HdWorld_WarpAfterRender();
   HdFx_FadeAfterRender(g_zenv.ppu);
   if (g_zenv.ppu->bg3MaxDigits)
@@ -1099,6 +1387,7 @@ static void HdResetEffects(void) {
   HdLight_ResetAfterLoad();
   HdPit_ResetAfterLoad();
   HdTrans_ResetAfterLoad();
+  g_edge_snap = true;
 }
 
 // Every HD effect starts again from the loaded game (quick saves and rewind),
@@ -1845,6 +2134,7 @@ bool ZeldaRunFrame(int inputs) {
   // (above 60 Hz or in turbo): a short stop between two scrolls counts too
   if (g_zenv.ppu->extraLeftRight != 0 || (g_zenv.ppu->renderFlags & kPpuRenderFlags_Height240))
     RoomSeamRemember();
+  OwSeamRemember();
   ZeldaUpdateCamera();
   HdWorld_TickNeighbors();  // mondo continuo: nemici delle aree vicine
 

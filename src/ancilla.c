@@ -714,6 +714,7 @@ void Ancilla_Sfx3_Pan(int k, uint8 v) {  // 88802e
 // times his height: 65 pixels for our Link, 24 tall. Here a flame flies 7-9
 // steps of 4 pixels and burns on drifting 9 more, 16 pixels wide: 61-69
 enum { kRodPuffLimit = 9, kRodPuffPhase = 6, kRodPuffBurn = 4 * kRodPuffPhase };
+enum { kIceStreamSparkles = 4 };  // sparkles of the Ice Rod stream at once (AncillaAdd_IceRodSparkle)
 static const uint8 kRodPuffFlight[4] = {6, 6, 7, 8};
 static uint8 g_rod_puff[kAncilla_Slots];
 static uint16 g_rod_fire[kAncilla_Slots];  // each Fire Rod shot is a fire of its own (HdBurn_NewFire)
@@ -1075,6 +1076,17 @@ void AncillaAdd_IceRodSparkle(int k) {  // 8884c8
     return;
 
   ancilla_arr4[k] = 5;
+  // the FsaItems stream: few sparkles for all its puffs. Each one is 4 OAM
+  // pieces; with one every 6 frames from every puff they filled the OAM region
+  // and the game wrote the rest over other pieces (bits of Link missing, his
+  // shadow flashing), a thing the Fire Rod stream does not do (no sparkles)
+  if (g_rod_puff[k]) {
+    int n = 0;
+    for (int i = 0; i < kAncilla_Slots; i++)
+      n += ancilla_type[i] == 0x13;
+    if (n >= kIceStreamSparkles)
+      return;
+  }
   int j = Ancilla_AllocHigh();
   if (j >= 0) {
     ancilla_type[j] = 0x13;
@@ -4129,6 +4141,10 @@ void Ancilla3C_SpinAttackChargeSparkle(int k) {  // 88c1ea
   // lost half of itself to an enemy 256 pixels higher. In front of Link,
   // except facing up where his body hides it (the OAM regions after his own)
   if (ancilla_step[k] == 8) {
+    // the bow still drawn while LinkItem_Bow does not run (Link hopping down
+    // a ledge with the arrow nocked): it stays on the string, not gone in the air
+    if ((link_item_in_hand & 0x10) && (button_mask_b_y & 0x40) && player_handler_timer == 2)
+      ancilla_timer[k] = 2;
     if (!ancilla_timer[k]) {
       ancilla_type[k] = 0;
       return;
@@ -4312,6 +4328,7 @@ endif_6:
     // pozione d'oro: messaggio nuovo, se c'e' nei dialoghi della lingua
     if (ancilla_item_to_link[k] == 0x30 && g_gold_potion_receipt && Dialogue_HasMessage(kMsg_GoldPotion))
       msg = kMsg_GoldPotion;
+    msg = Dialogue_FsaItemMessage(msg);
   }
   if (msg != -1) {
     dialogue_message_index = msg;
@@ -7039,6 +7056,8 @@ void AncillaAdd_NockedArrow(void) {
 static void NockedArrow_Place(int k) {
   int j = ancilla_dir[k] & 3, dx, dy;
   LinkOam_ItemWalkShift(&dx, &dy);  // the bow walking (Link_BowWalks)
+  dy -= LinkOam_DrawnHeight();  // in the air (hopping down a ledge) as high as Link
+  ancilla_floor[k] = link_is_on_lower_level;
   Ancilla_SetXY(k, link_x_coord + dx + kNockBow_X[j], link_y_coord + dy + 8 + kShootBow_Y[j]);
 }
 

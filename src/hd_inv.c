@@ -309,13 +309,13 @@ static const char *QuestName(int what) {
     static const char *const kEn[3] = { "GREEN CLOTHES", "BLUE MAIL", "RED MAIL" };
     return (it ? kIt : kEn)[link_armor <= 2 ? link_armor : 0];
   }
-  case kHudQuest_Boots: return !link_item_boots ? "" : it ? "STIVALI DI PEGASO" : "PEGASUS BOOTS";
+  case kHudQuest_Boots: return !link_item_boots ? "" : it ? "CALZARI DI PEGASO" : "PEGASUS BOOTS";
   case kHudQuest_Gloves:
     if (!link_item_gloves) return "";
-    return link_item_gloves >= 2 ? (it ? "GUANTI DEL TITANO" : "TITAN'S MITT") : (it ? "GUANTI DEL POTERE" : "POWER GLOVE");
+    return link_item_gloves >= 2 ? (it ? "BRACCIALI DEL TITANO" : "TITAN'S MITT") : (it ? "GUANTI DELLA FORZA" : "POWER GLOVE");
   case kHudQuest_Flippers: return !link_item_flippers ? "" : it ? "PINNE DI ZORA" : "ZORA'S FLIPPERS";
   case kHudQuest_MoonPearl: return !link_item_moon_pearl ? "" : it ? "PERLA LUNARE" : "MOON PEARL";
-  case kHudQuest_HeartPieces: return it ? "PEZZI DI CUORE" : "PIECES OF HEART";
+  case kHudQuest_HeartPieces: return it ? "FRAMMENTI DI CUORE" : "PIECES OF HEART";
   case kHudQuest_Mushroom: return !QuestMushroom() ? "" : it ? "FUNGO" : "MUSHROOM";
   case kHudQuest_Map: return !Hud_GetQuestIconTiles(what) ? "" : it ? "MAPPA" : "MAP";
   case kHudQuest_Compass: return !Hud_GetQuestIconTiles(what) ? "" : it ? "BUSSOLA" : "COMPASS";
@@ -371,7 +371,7 @@ static void CrystalName(int what, char *out, int size) {
 // The longest names of each language, for the one size of the name bar
 static const char *const kLongestIt[] = {
   "ARCO E FRECCE D'ARGENTO", "BACCHETTA DEL GHIACCIO", "AMULETO DELLA SAGGEZZA",
-  "RETINO PER FARFALLE", "POZIONE CURATUTTO", "GUANTI DEL POTERE",
+  "RETINO PER FARFALLE", "POZIONE CURATUTTO", "BRACCIALI DEL TITANO",
 };
 static const char *const kLongestEn[] = {
   "BOW AND SILVER ARROWS", "PENDANT OF WISDOM", "PENDANT OF COURAGE",
@@ -1233,7 +1233,7 @@ static const char *PageName(int page) {
   bool it = HudIt_Active();
   if (page == kPageMap)
     return it ? "MAPPA" : "MAP";
-  return page == kPageItems ? (it ? "OGGETTI" : "ITEMS") : (it ? "IMPRESA" : "QUEST");
+  return page == kPageItems ? (it ? "STRUMENTO" : "ITEMS") : (it ? "IMPRESA" : "QUEST");
 }
 
 static int TabH(void) {

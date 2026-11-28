@@ -229,6 +229,101 @@ void PpuObjRows(Ppu *ppu, int height, int *y0, int *y1) {
   *y0 = r0, *y1 = r1;
 }
 
+// The marked tiles of a background (Ppu.hdMarkBg) as PpuDrawBackground_4bpp
+// reads them: left out, as full squares or as they are
+static uint32 PpuHdMarkBgBits(Ppu *ppu, const uint16 *addr) {
+  if (ppu->hdMarkFill) {
+    uint f = ppu->hdMarkFillIndex;
+    return (f & 1 ? 0xff : 0) | (f & 2 ? 0xff00 : 0) | (f & 4 ? 0xff0000 : 0) | (f & 8 ? 0xff000000 : 0);
+  }
+  return ppu->hdMarkHide ? 0 : addr[0] | addr[8] << 16;
+}
+
+// Where line y of the marked background (Ppu.hdMarkBg) shows its marked tiles
+// (hdMarkFillLine) and their pixels (hdMarkLine), as PpuDrawBackground_4bpp
+// finds them (windows left aside: what they hide counts as covered)
+static void PpuHdMarkBgLine(Ppu *ppu, uint line) {
+  uint layer = ppu->hdMarkBg - 1;
+  const BgLayer *bg = &ppu->bgLayer[layer];
+  uint y = line + bg->vScroll + BG_BIAS_Y(ppu, layer);
+  int sc_offs = bg->tilemapAdr + (((y >> 3) & 0x1f) << 5);
+  if ((y & 0x100) && bg->tilemapHigher)
+    sc_offs += bg->tilemapWider ? 0x800 : 0x400;
+  int ext = ppu->extraLeftRight;
+  for (int sx = -ext; sx < 256 + ext; sx++) {
+    uint x = sx + bg->hScroll + BG_BIAS_X(ppu, layer);
+    uint16 tile = ppu->vram[(sc_offs + ((x & 0x100) && bg->tilemapWider ? 0x400 : 0) + ((x >> 3) & 0x1f)) & 0x7fff];
+    uint t = (tile & 0x3ff) - ppu->hdMarkBgTile;
+    if (t >= 64)
+      continue;
+    int i = kPpuExtraLeftRight + sx;
+    ppu->hdMarkFillLine[i] = 1;
+    int ty = tile & 0x8000 ? 7 - (y & 7) : y & 7, tx = tile & 0x4000 ? 7 - (x & 7) : x & 7;
+    const uint16 *addr = &ppu->vram[(bg->tileAdr + ty + (tile & 0x3ff) * 16) & 0x7fff];
+    int b = 7 - tx;
+    if ((addr[0] >> b | addr[0] >> (b + 8) | addr[8] >> b | addr[8] >> (b + 8)) & 1)
+      ppu->hdMarkLine[i] = 1;
+    // tile t of the picture: column t & 7, row (t >> 4 & 3) + (t >> 3 & 1) * 4
+    if (!ppu->hdMarkBgFound && !(tile & 0xc000)) {
+      ppu->hdMarkBgFound = true, ppu->hdMarkBgPal = tile >> 10 & 7;
+      ppu->hdMarkBgX = sx + ext - ((t & 7) * 8 + tx);
+      ppu->hdMarkBgY = (int)line - 1 - (((t >> 4 & 3) + (t >> 3 & 1) * 4) * 8 + ty);
+    }
+  }
+}
+
+// Sharp Triforce (Ppu.objHdMark): the line with the marked sprites, into
+// hdMarkPass1, without touching the outputs of the frame drawn after it
+static void PpuHdMarkPass1(Ppu *ppu, int line) {
+  uint8_t *shadow_out = ppu->objShadowOut, *render = ppu->renderBuffer;
+  uint32_t *math_out = ppu->objMathOut;
+  ppu->objShadowOut = NULL, ppu->objMathOut = NULL;
+  ppu->hdMarkHide = ppu->hdMarkKeep;  // hdMarkKeep: this one without them
+  memset(ppu->hdMarkLine, 0, sizeof(ppu->hdMarkLine));
+  ClearBackdrop(&ppu->objBuffer);
+  ppu->lineHasSprites = ppu_evaluateSprites(ppu, line - 1);
+  ppu->renderBuffer = ppu->hdMarkPass1;
+  PpuDrawWholeLine(ppu, line);
+  if (ppu->hdMarkSolid) {
+    // again with the marked sprites as full squares (PpuHdMarkFlags)
+    ppu->hdMarkFill = true;
+    memset(ppu->hdMarkFillLine, 0, sizeof(ppu->hdMarkFillLine));
+    ClearBackdrop(&ppu->objBuffer);
+    ppu->lineHasSprites = ppu_evaluateSprites(ppu, line - 1);
+    ppu->renderBuffer = ppu->hdMarkSolid;
+    PpuDrawWholeLine(ppu, line);
+    ppu->hdMarkFill = false;
+  }
+  if (ppu->hdMarkBg) {
+    if (!ppu->hdMarkSolid)
+      memset(ppu->hdMarkFillLine, 0, sizeof(ppu->hdMarkFillLine));
+    PpuHdMarkBgLine(ppu, line);
+  }
+  ppu->renderBuffer = render;
+  ppu->objShadowOut = shadow_out, ppu->objMathOut = math_out;
+  ppu->hdMarkHide = !ppu->hdMarkKeep;
+}
+
+// The line drawn twice: where a marked sprite has a pixel, it shows (1) if the
+// two pictures differ, else something is in front of it (2). With the third
+// picture, of the marked sprites as full squares: 4 where they would not show
+static void PpuHdMarkFlags(Ppu *ppu, int line) {
+  int w = 256 + ppu->extraLeftRight * 2;
+  const uint32 *a = (const uint32 *)(ppu->hdMarkPass1 + (line - 1) * ppu->renderPitch);
+  const uint32 *b = (const uint32 *)(ppu->renderBuffer + (line - 1) * ppu->renderPitch);
+  const uint8 *m = ppu->hdMarkLine + kPpuExtraLeftRight - ppu->extraLeftRight;
+  uint8 *f = ppu->hdMarkFlags + (line - 1) * ppu->hdMarkStride;
+  for (int x = 0; x < w; x++)
+    f[x] = !m[x] ? 0 : a[x] != b[x] ? 1 : 2;
+  if (ppu->hdMarkSolid) {
+    const uint32 *s = (const uint32 *)(ppu->hdMarkSolid + (line - 1) * ppu->renderPitch);
+    const uint8 *ms = ppu->hdMarkFillLine + kPpuExtraLeftRight - ppu->extraLeftRight;
+    for (int x = 0; x < w; x++)
+      f[x] |= ms[x] && s[x] == b[x] ? 4 : 0;
+  }
+  ppu->hdMarkHide = false;
+}
+
 void ppu_runLine(Ppu *ppu, int line) {
   if(line != 0) {
     if (ppu->mosaicSize != ppu->lastMosaicModulo) {
@@ -239,6 +334,10 @@ void ppu_runLine(Ppu *ppu, int line) {
         j = (j + 1 == mod ? 0 : j + 1);
       }
     }
+    bool hd_mark = ppu->hdMarkPass1 && (ppu->renderFlags & kPpuRenderFlags_NewRenderer) &&
+                   line < 225 + ppu->extraBottomCur && !ppu->forcedBlank;
+    if (hd_mark)
+      PpuHdMarkPass1(ppu, line);
     // evaluate sprites
     ClearBackdrop(&ppu->objBuffer);
     if (ppu->objShadowOut)
@@ -262,6 +361,8 @@ void ppu_runLine(Ppu *ppu, int line) {
 
     if (ppu->renderFlags & kPpuRenderFlags_NewRenderer) {
       PpuDrawWholeLine(ppu, line);
+      if (hd_mark)
+        PpuHdMarkFlags(ppu, line);
     } else {
       if (ppu->mode == 7)
         ppu_calculateMode7Starts(ppu, line);
@@ -364,7 +465,10 @@ static void PpuDrawBackground_4bpp(Ppu *ppu, uint y, bool sub, uint layer, PpuZb
 #define DO_PIXEL_HFLIP(i) do { \
   pixel = (bits >> (7 - i)) & 1 | (bits >> (14 - i)) & 2 | (bits >> (21 - i)) & 4 | (bits >> (28 - i)) & 8; \
   if ((bits & (0x80808080 >> i)) && z > dstz[i]) dstz[i] = z + pixel; } while (0)
-#define READ_BITS(ta, tile) (addr = &ppu->vram[((ta) + (tile) * 16) & 0x7fff], addr[0] | addr[8] << 16)
+#define READ_BITS(ta, tile) (addr = &ppu->vram[((ta) + (tile) * 16) & 0x7fff], \
+  (uint)((tile) - mark_lo) < mark_n ? PpuHdMarkBgBits(ppu, addr) : addr[0] | addr[8] << 16)
+  // the marked tiles of the polyhedron (Ppu.hdMarkBg), when they change
+  uint mark_lo = ppu->hdMarkBgTile, mark_n = ppu->hdMarkBg == layer + 1 && (ppu->hdMarkHide || ppu->hdMarkFill) ? 64 : 0;
   enum { kPaletteShift = 6 };
   if (!IS_SCREEN_ENABLED(ppu, sub, layer))
     return;  // layer is completely hidden
@@ -806,7 +910,10 @@ static void PpuDrawBackground_2bpp(Ppu *ppu, uint y, bool sub, uint layer, PpuZb
 static void PpuDrawBackground_4bpp_mosaic(Ppu *ppu, uint y, bool sub, uint layer, PpuZbufType zhi, PpuZbufType zlo) {
 #define GET_PIXEL() pixel = (bits) & 1 | (bits >> 7) & 2 | (bits >> 14) & 4 | (bits >> 21) & 8
 #define GET_PIXEL_HFLIP() pixel = (bits >> 7) & 1 | (bits >> 14) & 2 | (bits >> 21) & 4 | (bits >> 28) & 8
-#define READ_BITS(ta, tile) (addr = &ppu->vram[((ta) + (tile) * 16) & 0x7fff], addr[0] | addr[8] << 16)
+#define READ_BITS(ta, tile) (addr = &ppu->vram[((ta) + (tile) * 16) & 0x7fff], \
+  (uint)((tile) - mark_lo) < mark_n ? PpuHdMarkBgBits(ppu, addr) : addr[0] | addr[8] << 16)
+  // the marked tiles of the polyhedron (Ppu.hdMarkBg), when they change
+  uint mark_lo = ppu->hdMarkBgTile, mark_n = ppu->hdMarkBg == layer + 1 && (ppu->hdMarkHide || ppu->hdMarkFill) ? 64 : 0;
   enum { kPaletteShift = 6 };
   if (!IS_SCREEN_ENABLED(ppu, sub, layer))
     return;  // layer is completely hidden
@@ -1781,6 +1888,9 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
     int yy = ppu->oam[index] >> 8;
     if (PpuObj_Hidden(ppu, index, yy))
       continue;  // this works for zelda because sprites are always 8 or 16.
+    uint8 hd_mark = ppu->objHdMark[(index >> 1) & 127];
+    if (hd_mark && ppu->hdMarkHide)
+      continue;  // drawn sharp elsewhere (Ppu.objHdMark)
     int highOam = ppu->oam[0x100 + (index >> 4)] >> (index & 15);
     int spriteSize = spriteSizes[(highOam >> 1) & 1];
     // sprite scalato: quanto sporge per lato oltre la sua dimensione
@@ -1803,6 +1913,8 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
         continue;
     }
     if (row >= spriteSize + ext)
+      continue;
+    if (ppu->objClipOn[(index >> 1) & 127] && line + ppu->objBiasY < ppu->objClipY)
       continue;
     // in y-range, get the x location, using the high bit as well
     int x = (ppu->oam[index] & 0xff) + (highOam & 1) * 256;
@@ -1903,6 +2015,12 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
           int pixel = (bits >> 0) & 1 | (bits >> 7) & 2 | (bits >> 14) & 4 | (bits >> 21) & 8;
           // draw it in the buffer if there is a pixel here, and the buffer there is still empty
           int bx = (int)(dst - ppu->objBuffer.data);
+          if (hd_mark && ppu->hdMarkFill) {
+            ppu->hdMarkFillLine[bx] = 1;
+            pixel = ppu->hdMarkFillIndex;  // full square (PpuHdMarkPass1)
+          } else if (pixel != 0 && hd_mark) {
+            ppu->hdMarkLine[bx] = 1;  // even under a sprite in front of it
+          }
           if (pixel != 0 && ((dst[0] & 0xff) == 0 || (game_shadow[bx] && !is_shadow))) {
             dst[0] = z + (ice ? ice[pixel] : pixel);
             ppu->objShadowLine[bx] = cast;

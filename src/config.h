@@ -76,7 +76,7 @@ typedef struct Config {
   uint32 features0;
   // Migliorie HD
   bool hd_text;
-  bool modern_text;         // dialoghi con la fascia trasparente e il carattere del contatore
+  bool modern_text;        // dialoghi con la fascia trasparente e il carattere del contatore
   bool high_refresh;
   bool dynamic_light;
   // Effetti visivi aggiuntivi

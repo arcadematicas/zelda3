@@ -20,6 +20,7 @@
 #include "hd_water.h"
 #include "hd_pit.h"
 #include "hd_hud.h"
+#include "hd_triforce.h"
 #include "hud.h"
 #include "hd_inv.h"
 #include "hd_art.h"
@@ -98,11 +99,11 @@ static const FeatureOption kFeatureOptions[] = {
   { "Mappa migliorata", "ImprovedWorldMap", kFeatures0_ImprovedWorldMap },
   { "Mappa dei labirinti migliorata", "ImprovedDungeonMap", kFeatures0_ImprovedDungeonMap },
   { "Mappa progressiva", "ProgressiveMap", kFeatures0_ProgressiveMap },
-  { "Cambio oggetti con L e R", "ItemSwitchLR", kFeatures0_SwitchLR },
-  { "L/R solo sui primi 4 oggetti", "ItemSwitchLRLimit", kFeatures0_SwitchLRLimit },
+  { "Cambio strumenti con L e R", "ItemSwitchLR", kFeatures0_SwitchLR },
+  { "L/R solo sui primi 4 strumenti", "ItemSwitchLRLimit", kFeatures0_SwitchLRLimit },
   { "Inventario esteso", "ExtendedInventory", kFeatures0_ExtendedInventory },
-  { "Spada e oggetti come su GBA", "SwordAndItemsInteraction", kFeatures0_SwordAndItems },
-  { "Oggetti riempiono le risorse", "ItemsRefillResources", kFeatures0_ItemsRefillResources },
+  { "Spada e strumenti come su GBA", "SwordAndItemsInteraction", kFeatures0_SwordAndItems },
+  { "Strumenti riempiono le risorse", "ItemsRefillResources", kFeatures0_ItemsRefillResources },
   { "Pozione d'oro", "GoldPotion", kFeatures0_GoldPotion },
   { "Interazione bruciatura e congelamento", "BurnAndFreezeInteraction", kFeatures0_BurnAndFreeze },
   { "Sterzata durante la corsa", "TurnWhileDashing", kFeatures0_TurnWhileDashing },
@@ -224,6 +225,7 @@ static void Canvas_Pixel(Canvas *cv, int x, int y, uint32 color) {
     for (int xx = 0; xx < s; xx++)
       row[x * s + xx] = color | 0x02000000;  // alpha 2 = layer HUD: lo shader non lo dipinge
   }
+  HdTri_MenuCover(x * s, y * s, s);  // the sharp Triforce stays under it
 }
 
 static void Canvas_Rect(Canvas *cv, int x, int y, int w, int h, uint32 color) {
@@ -284,6 +286,7 @@ static const char *ShortLabel(const char *s) {
   static const char *const kShort[][2] = {
     { "Specchio verso il Mondo delle Tenebre", "Specchio verso M. delle Tenebre" },
     { "Interazione bruciatura e congelamento", "Bruciatura e congelamento" },
+    { "Bagliore degli strumenti ricevuti", "Bagliore strumenti ricevuti" },
   };
   for (int i = 0; i < countof(kShort); i++)
     if (strcmp(s, kShort[i][0]) == 0)
@@ -378,12 +381,13 @@ static const char *Tr(const char *it) {
     { "Transizioni veloci", "Fast transitions" },
     { "Mondo continuo", "Continuous world" },
     { "HUD moderno", "Modern HUD" },
+    { "Menu strumenti moderno", "Modern item menu" },
     { "Nomi dei labirinti", "Dungeon names" },
-    { "Tasto X per gli oggetti", "X button for items" },
-    { "Cambio oggetti con L e R", "Switch items with L and R" },
-    { "Tasti L e R per gli oggetti", "L and R buttons for items" },
-    { "Spada e oggetti come su GBA", "Sword and items as on GBA" },
-    { "Oggetti riempiono le risorse", "Items refill resources" },
+    { "Tasto X per gli strumenti", "X button for items" },
+    { "Cambio strumenti con L e R", "Switch items with L and R" },
+    { "Tasti L e R per gli strumenti", "L and R buttons for items" },
+    { "Spada e strumenti come su GBA", "Sword and items as on GBA" },
+    { "Strumenti riempiono le risorse", "Items refill resources" },
     { "Pozione d'oro", "Gold potion" },
     { "Interazione bruciatura e congelamento", "Burn and freeze interaction" },
     { "Inventario esteso", "Extended inventory" },
@@ -402,7 +406,7 @@ static const char *Tr(const char *it) {
     { "Correzioni minori varie", "Miscellaneous minor fixes" },
     { "Correzioni maggiori", "Game changing bug fixes" },
     { "Correzioni varie GBA", "Various GBA fixes" },
-    { "L/R solo sui primi 4 oggetti", "Limit L/R to the first 4 items" },
+    { "L/R solo sui primi 4 strumenti", "Limit L/R to the first 4 items" },
     { "Borsa pi\xc3\xb9 grande", "Larger wallet" },
     { "Su", "Up" },
     { "Gi\xc3\xb9", "Down" },
@@ -417,7 +421,7 @@ static const char *Tr(const char *it) {
     { "Istantanea", "Instant" },
     { "Grafica", "Graphics" },
     { "Gioco", "Game" },
-    { "Oggetti", "Items" },
+    { "Strumenti", "Items" },
     { "Controlli", "Controls" },
     { "Salvataggi", "Saves" },
     { "Opzioni", "Options" },
@@ -432,7 +436,7 @@ static const char *Tr(const char *it) {
     { "Illuminazione dinamica", "Dynamic lighting" },
     { "Effetto calore e fiamme", "Heat and flames effect" },
     { "Raggi dalle finestre", "Light rays from windows" },
-    { "Bagliore degli oggetti ricevuti", "Glow of received items" },
+    { "Bagliore degli strumenti ricevuti", "Glow of received items" },
     { "Pioggia e lampi migliorati", "Improved rain and lightning" },
     { "Meno flash VC", "Fewer flashes (VC)" },
     { "Meno flash GBA", "Fewer flashes (GBA)" },
@@ -448,7 +452,7 @@ static const char *Tr(const char *it) {
     { "Immersione con le pinne", "Dive with the flippers" },
     { "Frecce piantate nei muri", "Arrows stuck in walls" },
     { "Giravolta Tornado", "Hurricane Spin" },
-    { "Oggetti come FSA", "Items as in FSA" },
+    { "Strumenti come FSA", "Items as in FSA" },
     { "Rocce incantate", "Enchanted rocks" },
     { "Danni dei nemici come su GBA", "Enemy damage as on GBA" },
     { "Velocit\xc3\xa0 dei dialoghi", "Dialogue speed" },
@@ -461,10 +465,10 @@ static const char *Tr(const char *it) {
     { "Mappe", "Maps" },
     { "Interfaccia", "Interface" },
     { "Salvataggi e avvio", "Saves and start" },
-    { "Selezione degli oggetti", "Item selection" },
+    { "Selezione degli strumenti", "Item selection" },
     { "Movimento e viaggi", "Movement and travel" },
     { "Interazione con l'ambiente", "World interaction" },
-    { "Oggetti e combattimento", "Items and combat" },
+    { "Strumenti e combattimento", "Items and combat" },
     { "Correzioni", "Bug fixes" },
     { "Lingua dei dialoghi", "Dialogue language" },
     { "Musica orchestrale MSU", "MSU orchestral music" },
@@ -665,7 +669,7 @@ static const char *PageTitle() {
   case kPage_Audio: return "Audio";
   case kPage_Controls: return "Controlli";
   case kPage_Saves: return "Salvataggi";
-  case kPage_Items: return "Oggetti";
+  case kPage_Items: return "Strumenti";
   }
   return "Opzioni";
 }
@@ -741,7 +745,7 @@ static void AddGfx(int id, int off) {
   case 6: label = "Illuminazione dinamica", value = YesNo(g_config.dynamic_light); break;
   case 7: label = "Effetto calore e fiamme", value = YesNo(g_config.fx_heat); break;
   case 8: label = "Raggi dalle finestre", value = YesNo(g_config.fx_window_rays); break;
-  case 9: label = "Bagliore degli oggetti ricevuti", value = YesNo(g_config.fx_item_glow); break;
+  case 9: label = "Bagliore degli strumenti ricevuti", value = YesNo(g_config.fx_item_glow); break;
   case 11: label = "Pioggia e lampi migliorati", value = YesNo(g_config.fx_rain); break;
   case 10: label = "Nebbia migliorata", value = YesNo(g_config.fx_fog); break;
   case 12: label = "Sfocatura dietro menu e dialoghi", value = YesNo(g_config.fx_menu_blur); break;
@@ -774,7 +778,7 @@ static void BuildItemsRaw(void) {
     AddItem(0, "Riprendi", NULL);
     AddItem(1, "Grafica", ">");
     AddItem(kPage_Game, "Gioco", ">");
-    AddItem(kPage_Items, "Oggetti", ">");
+    AddItem(kPage_Items, "Strumenti", ">");
     AddItem(kPage_Audio, "Audio", ">");
     AddItem(kPage_Controls, "Controlli", ">");
     AddItem(kPage_Saves, "Salvataggi", ">");
@@ -818,7 +822,7 @@ static void BuildItemsRaw(void) {
     AddGfx(23, kGfxInGame);
     AddHeader("Interfaccia");
     AddFeature(kFeatures0_ModernHud);
-    AddItem(111, "Menu oggetti moderno", YesNo(g_config.modern_items));
+    AddItem(111, "Menu strumenti moderno", YesNo(g_config.modern_items));
     AddItem(110, "HUD GBA", YesNo(g_config.gba_hud));
     AddFeature(kFeatures0_DungeonNames);
     AddGfx(15, kGfxInGame);
@@ -828,10 +832,10 @@ static void BuildItemsRaw(void) {
     break;
   case kPage_Items:
     // come la pagina Items del launcher (stessi id: li gestisce kPage_Game)
-    AddHeader("Selezione degli oggetti");
-    AddItem(105, "Tasto X per gli oggetti", YesNo(g_config.item_on_x));
+    AddHeader("Selezione degli strumenti");
+    AddItem(105, "Tasto X per gli strumenti", YesNo(g_config.item_on_x));
     AddFeature(kFeatures0_SwitchLR);
-    AddItem(106, "Tasti L e R per gli oggetti", YesNo(g_config.item_on_lr));
+    AddItem(106, "Tasti L e R per gli strumenti", YesNo(g_config.item_on_lr));
     AddFeature(kFeatures0_SwitchLRLimit);
     // the modern item menu always has the extended inventory
     if (!g_config.modern_items)
@@ -844,11 +848,11 @@ static void BuildItemsRaw(void) {
     AddFeature(kFeatures0_BirdTravel9);
     AddHeader("Interazione con l'ambiente");
     AddFeature(kFeatures0_SwordAndItems);
-    AddItem(109, "Oggetti come FSA", YesNo(g_config.fsa_items));
+    AddItem(109, "Strumenti come FSA", YesNo(g_config.fsa_items));
     AddFeature(kFeatures0_BurnAndFreeze);
     AddItem(103, "Frecce piantate nei muri", YesNo(g_config.stuck_arrows));
     AddItem(107, "Rocce incantate", YesNo(g_config.enchanted_rocks));
-    AddHeader("Oggetti e combattimento");
+    AddHeader("Strumenti e combattimento");
     AddFeature(kFeatures0_ItemsRefillResources);
     AddFeature(kFeatures0_GoldPotion);
     AddItem(108, "Danni dei nemici come su GBA", YesNo(g_config.gba_damage));
@@ -1921,6 +1925,8 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
   // Darkening of the game under the options menu (less with the blur): it
   // fades in and out in 8 draws like the blur, not at once
   int menu_dim = g_menu_dim = g_menu_open ? IntMin(g_menu_dim + 1, 8) : IntMax(g_menu_dim - 1, 0);
+  // the sharp Triforce, drawn later over the frame, goes with the game
+  HdTri_MenuDimBegin(pixels, pitch);
   // the blur under the options menu takes the interface too: HUD, item
   // menu and dialogues go out of focus with the game
   if (menu_dim && g_config.fx_menu_blur)
@@ -1951,6 +1957,17 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
                  ((c >> 8 & 0xff) * keep >> 8) << 8 | ((c & 0xff) * keep >> 8);
       }
     }
+  }
+  {
+    // what the game got here and in HdFx_MenuBlur: the sharp Triforce gets it too
+    float keep = HdFx_GameDark(), blur = HdFx_GameBlur();
+    if (pause_dim)
+      keep *= 0.375f;  // 1/2 - 1/8
+    else if (menu_dim)
+      keep *= IntMin((int)((256 - menu_dim * (g_config.fx_menu_blur ? 128 : 192) / 8) / HdFx_GameDark()), 256) / 256.0f;
+    if (menu_dim && g_config.fx_menu_blur && menu_dim / 8.0f > blur)
+      blur = menu_dim / 8.0f;
+    HdTri_MenuDimEnd(pixels, pitch, keep, blur);
   }
   if (!g_menu_open) {
     // what belongs to the game screen fades in and out with it

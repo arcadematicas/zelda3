@@ -3172,6 +3172,22 @@ bool Dialogue_HasMessage(int i) {
   return FindIndexInMemblk(dialogue, i).size != 0;
 }
 
+// With FsaItems on, the receipt text of an item that works as in FSA tells
+// also what holding its button does; without the new message in the dialogue
+// of the language, the original one
+int Dialogue_FsaItemMessage(int msg) {
+  static const int16 kFsaMsgs[][2] = {
+    {0x52, kMsg_FsaBoomerang}, {0x8f, kMsg_FsaMagicBoomerang}, {0x53, kMsg_FsaBow},
+    {0x61, kMsg_FsaIceRod}, {0x62, kMsg_FsaFireRod}, {0x66, kMsg_FsaHammer},
+  };
+  if (!g_config.fsa_items)
+    return msg;
+  for (int i = 0; i < (int)countof(kFsaMsgs); i++)
+    if (kFsaMsgs[i][0] == msg)
+      return Dialogue_HasMessage(kFsaMsgs[i][1]) ? kFsaMsgs[i][1] : msg;
+  return msg;
+}
+
 // Perform initial parsing of the string, expanding words, processing some commands, etc.
 void Text_LoadCharacterBuffer() {  // 8ec4e2
   MemBlk dictionary = FindIndexInMemblk(g_zenv.dialogue_blk, 0);

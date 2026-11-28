@@ -28,6 +28,14 @@
 #include "dungeon.h"
 #include "snes/ppu.h"
 
+// The world the screen shows: at the start of a world change (portal, mirror)
+// the area index is already the new one while the old world is still drawn,
+// and the water of the Light World got the Dark World rules (black foam over
+// its pale dots) for a few frames
+static bool DarkWorldShown(void) {
+  return ((overworld_screen_index & 0x40) != 0) != HdWorld_WarpShowsOldWorld();
+}
+
 enum {
   kLayerHud = 2,
   kLayerWater = 7,
@@ -706,7 +714,7 @@ static bool ClassifyCells(int width, int height, int cam_x, int cam_y, int ext) 
           // anche i fiori (crocette chiare): li' contano solo le caselle d'acqua
           // (nel Mondo Chiaro alcune onde della riva hanno altri attributi)
           int at = (e & 0x3ff) - g_anim_first, ea = attr8[e & 0x1ff];
-          bool dark = overworld_screen_index & 0x40;
+          bool dark = DarkWorldShown();
           // animated cell: tile number, flips (bits 8-9) and palette (bits 10-12)
           bool anim = g_anim_first >= 0 && at >= 0 && at < 32 && !HdWater_IsWaterfallEntry(e) && ea != 0x4b;
           int16 code = (int16)(at | (e & 0x4000 ? 0x100 : 0) | (e & 0x8000 ? 0x200 : 0) | (e & 0x1c00));
@@ -729,7 +737,7 @@ static bool ClassifyCells(int width, int height, int cam_x, int cam_y, int ext) 
       g_cells[cy][cx] = v;
     }
   }
-  if (!(overworld_screen_index & 0x40))
+  if (!DarkWorldShown())
     KeepShoreAnim();
   if (any)
     FindFallParts();
@@ -1072,7 +1080,7 @@ static inline bool IsFallEdgeColor(uint32 c) {
   if (IsBluish(c))
     return true;
   int cr = c >> 16 & 0xff, cg = c >> 8 & 0xff, cb = c & 0xff;
-  return (overworld_screen_index & 0x40) && cg >= cr + 40 && cg >= cb;
+  return DarkWorldShown() && cg >= cr + 40 && cg >= cb;
 }
 
 // Azzurro, blu o verde: i colori dell'acqua nei labirinti (FindWaterColors)
@@ -1468,7 +1476,7 @@ static void ClassifyRows(void *ctx, int part, int y0, int y1) {
     // verdi ci sono pixel neri; fra due pixel di cascata della stessa riga
     // (nelle caselle della cascata e del suo bordo) e' tutto cascata, se no
     // i lati restavano a strisce. La roccia fuori dal primo pixel verde resta
-    if (j->falls && outdoors && (overworld_screen_index & 0x40)) {
+    if (j->falls && outdoors && DarkWorldShown()) {
       int last = -1;
       for (int x = 0; x < w; x++) {
         if (k[x] != 2)
@@ -1870,6 +1878,29 @@ static void DarkShoreToWater(int w, int h, int cam_x, int cam_y, int ext) {
     HdPar_For(GrowGreenRows, &j, h);
     j.mode = 1;
     HdPar_For(GrowGreenRows, &j, h);
+  }
+  // Ponds with plain (not animated) shore cells, such as the one beside the
+  // dam in area 0x7b: the bright green highlight drawn inside the black
+  // outline stayed the original pixel art, scattered dots over the black
+  // foam (in the Light World the same pale dots blend into the white foam).
+  // Bright green pixels touching the water, up to 2 pixels, are water too
+  for (int step = 0; step < 2; step++) {
+    int n = w * h, top = 0;
+    uint32 *q = g_sum2;
+    for (int i = 0; i < n; i++) {
+      if (g_kind[i] != 3)
+        continue;
+      uint32 c = g_pre[i];
+      int r = c >> 16 & 0xff, g = c >> 8 & 0xff, b = c & 0xff;
+      if (g < r + 60 || g < b + 16)
+        continue;
+      int x = i % w;
+      if ((x > 0 && g_kind[i - 1] == 1) || (x < w - 1 && g_kind[i + 1] == 1) ||
+          (i >= w && g_kind[i - w] == 1) || (i + w < n && g_kind[i + w] == 1))
+        q[top++] = i;
+    }
+    for (int k = 0; k < top; k++)
+      g_kind[q[k]] = 1, g_depth[q[k]] = 0;
   }
   // around rocks and poles the ripple drawn in their own cells (the black of
   // the band, the green line) is water too, as the white ripple of the Light
@@ -2545,7 +2576,7 @@ void HdWater_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
   g_mist_place = place;
   if (g_zenv.ppu->forcedBlank)
     return;  // schermo nero
-  g_night = !player_is_indoors && sram_progress_indicator < 2 && !(overworld_screen_index & 0x40);
+  g_night = !player_is_indoors && sram_progress_indicator < 2 && !DarkWorldShown();
   int step = HdFx_GameSteps(&g_last_frame);  // game frames since the last draw (turbo)
   g_time += step;
   float t = (float)g_time;
@@ -2594,7 +2625,7 @@ void HdWater_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
   if (!n_water && !n_fall) {
     g_num_bases = 0;
     UpdateMist(step);
-    DrawMist(pixels, pitch, width, height, cam_x, cam_y, ext, outdoors && (overworld_screen_index & 0x40));
+    DrawMist(pixels, pitch, width, height, cam_x, cam_y, ext, outdoors && DarkWorldShown());
     return;
   }
   // la riva vera, pixel per pixel: vicino all'acqua marcata (12 pixel) i
@@ -2618,7 +2649,7 @@ void HdWater_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
       see_floor = false;  // the shore is searched, SeeFloorAt skips that room
     }
   }
-  bool dark_shore = outdoors && (overworld_screen_index & 0x40) && g_anim_first >= 0;
+  bool dark_shore = outdoors && DarkWorldShown() && g_anim_first >= 0;
   g_islands_valid = false;
   if (dark_shore) {
     MarkDarkShoreCells();
@@ -2641,7 +2672,7 @@ void HdWater_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
     // schiuma dove non c'e' niente)
     // solo nel Mondo Oscuro: nel Mondo Chiaro la base nera ondulata delle
     // scogliere resta coperta dall'acqua, come prima
-    if (outdoors && (overworld_screen_index & 0x40)) {
+    if (outdoors && DarkWorldShown()) {
       AnimShorePixels(w, h, cam_x, cam_y, ext);
       FillSpriteHoles(w, h);
       ComputeDistance(w, h, 2, 3, 5);  // con la riva cambiata da AnimShorePixels
@@ -2665,7 +2696,7 @@ void HdWater_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
     if (near)
       FillSmallIslands(w, h);
     // senza cascate (g_kind 2) non c'e' niente da riempire
-    if (outdoors && (overworld_screen_index & 0x40) && n_fall)
+    if (outdoors && DarkWorldShown() && n_fall)
       FillFallBase(w, h);
     if (dark_shore) {
       DarkShoreToWater(w, h, cam_x, cam_y, ext);

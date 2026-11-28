@@ -110,6 +110,11 @@ void Text_LoadCharacterBuffer();
 // messaggi aggiunti dopo i 397 del gioco: possono mancare nei dialoghi di una
 // lingua, quindi prima di usarli si controlla con Dialogue_HasMessage
 enum { kMsg_GoldPotion = 397, kMsg_GoldPotionShop = 398 };
+// Items as in FSA (FsaItems): the item receipt texts with how the held button
+// works, used in place of the original ones (Dialogue_FsaItemMessage)
+enum { kMsg_FsaBoomerang = 399, kMsg_FsaMagicBoomerang, kMsg_FsaBow,
+       kMsg_FsaIceRod, kMsg_FsaFireRod, kMsg_FsaHammer };
+int Dialogue_FsaItemMessage(int msg);
 bool Dialogue_HasMessage(int i);
 // Modern text: lines used by the loaded message and the first one with text
 void Text_MeasureMessage(int *lines, int *first);

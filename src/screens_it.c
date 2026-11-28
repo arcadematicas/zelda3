@@ -8,6 +8,7 @@
 #include "variables.h"
 #include "snes/ppu.h"
 #include "config.h"
+#include "util.h"
 
 // ---------------------------------------------------------------------------
 // Selezione dei giochi. Le scritte sono strisce di lettere alte due caselle
@@ -701,10 +702,79 @@ static void SubtitleAfterRender(Ppu *ppu) {
       *SubMapEntry(ppu, kSubRow + r, kSubCol + c) = g_sub_saved_map[r][c];
 }
 
+// ---------------------------------------------------------------------------
+// "TM" instead of "(R)" next to the A of ZELDA on the title, as on the title
+// of the versions sold outside the United States: the European ones (TCRF:
+// "The European title screen replaced the (R) with a TM") and the French
+// Canadian one (canada.sfc, graphics sheet 23 tile 48, the one tile of the
+// sheet that differs from the US version). For the languages of those
+// versions (English EU, French EU, German, French CA) and Italian; the
+// others, with no version of their own, keep the (R) of the US version.
+// The (R) is tile 0xf0 of
+// BG1, used once in the map at 0x1000 (row 10, column 24); its pixels are
+// changed only while the PPU draws, as the subtitle's
+
+enum { kTmMap = 0x1000, kTmRow = 10, kTmCol = 24, kTmTile = 0xf0, kTmEntry = 0x1c00 | kTmTile };
+
+// '#' colour 9 (the 3bpp colour 1 of the sheet, as the game puts it in VRAM)
+static const char *const kTmReg[8] = {
+  "..####..", ".#....#.", "#.###..#", "#.#..#.#", "#.###..#", "#.#..#.#", ".#....#.", "..####..",
+};
+static const char *const kTmMark[8] = {
+  "#####...", "..#.....", "..#.....", "..#.....", "...#...#", "...##.##", "...#.#.#", "...#...#",
+};
+
+static uint16 g_tm_saved[16];
+static int g_tm_adr = -1;
+
+static bool TitleUsesTm(void) {
+  static const char *const kTmLanguages[] = { "it", "en", "fr", "de", "fr-c" };
+  const char *l = g_config.language;
+  for (size_t i = 0; l && i < countof(kTmLanguages); i++)
+    if (StringEqualsNoCase(l, kTmLanguages[i]))
+      return true;
+  return false;
+}
+
+// The 4bpp tile with colour 9 where rows has '#'
+static void TmMakeTile(uint16 t[16], const char *const rows[8]) {
+  memset(t, 0, 16 * sizeof(uint16));
+  for (int r = 0; r < 8; r++)
+    for (int c = 0; c < 8; c++)
+      if (rows[r][c] == '#') {
+        int b = 7 - c;
+        t[r] |= 1 << b;           // colour bit 0
+        t[8 + r] |= 1 << (b + 8);  // colour bit 3
+      }
+}
+
+static void TrademarkBeforeRender(Ppu *ppu) {
+  g_tm_adr = -1;
+  if (!TitleUsesTm() || ppu->bgLayer[0].tilemapAdr != kTmMap ||
+      ppu->vram[kTmMap + kTmRow * 32 + kTmCol] != kTmEntry)
+    return;
+  int adr = (ppu->bgLayer[0].tileAdr + kTmTile * 16) & 0x7fff;
+  uint16 reg[16], mark[16];
+  TmMakeTile(reg, kTmReg);
+  if (adr + 16 > 0x8000 || memcmp(&ppu->vram[adr], reg, sizeof(reg)))
+    return;
+  TmMakeTile(mark, kTmMark);
+  memcpy(g_tm_saved, &ppu->vram[adr], sizeof(g_tm_saved));
+  memcpy(&ppu->vram[adr], mark, sizeof(mark));
+  g_tm_adr = adr;
+}
+
+static void TrademarkAfterRender(Ppu *ppu) {
+  if (g_tm_adr >= 0)
+    memcpy(&ppu->vram[g_tm_adr], g_tm_saved, sizeof(g_tm_saved));
+  g_tm_adr = -1;
+}
+
 void ScreensIt_BeforeRender(Ppu *ppu) {
   g_end_changed = false;
   g_logo_changed = false;
   SubtitleBeforeRender(ppu);
+  TrademarkBeforeRender(ppu);
   if (HudIt_Active() && main_module_index == 0)
     LogoToPresenta(ppu);
   if (!HudIt_Active() || main_module_index != 0x1a)
@@ -734,6 +804,7 @@ void ScreensIt_BeforeRender(Ppu *ppu) {
 }
 
 void ScreensIt_AfterRender(Ppu *ppu) {
+  TrademarkAfterRender(ppu);
   SubtitleAfterRender(ppu);
   if (g_logo_changed) {
     memcpy(&ppu->vram[g_logo_adr], g_logo_saved, sizeof(g_logo_saved));

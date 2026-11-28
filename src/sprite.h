@@ -56,17 +56,23 @@ extern bool g_view_valid, g_hd_neighbor_tick;
 // restava senza corpo); si azzera a ogni frame con il buffer OAM
 extern uint8 g_oam_real_f0[128];
 
-// The piece at screen row y is drawn: inside the game camera or, with the
-// continuous world view (not in a neighbour area's copy), anywhere
+// Rows the shown view has above the game camera when it is pushed inside the
+// area or room (zelda_rtl.c UpdateEdgeLock, extend_y): pieces there are drawn
+extern int g_view_extra_top;
+
+// The piece at screen row y is drawn: inside the game camera (and the rows
+// the view shows above it) or, with the continuous world view (not in a
+// neighbour area's copy), anywhere
 static inline bool SpriteDraw_YVisible(uint16 y) {
-  return (uint16)(y + 0x10) < 0x100 || (g_view_valid && !g_hd_neighbor_tick);
+  return (uint16)(y + 0x10 + g_view_extra_top) < 0x100 + g_view_extra_top ||
+         (g_view_valid && !g_hd_neighbor_tick);
 }
 
 static inline void SetOamHelper0(OamEnt *oam, uint16 x, uint16 y, uint8 charnum, uint8 flags, uint8 big) {
   oam->x = x;
   oam->y = SpriteDraw_YVisible(y) ? y : 0xf0;
   if (!g_hd_neighbor_tick)
-    g_oam_real_f0[oam - oam_buf] = (uint8)y == 0xf0 && g_view_valid;
+    g_oam_real_f0[oam - oam_buf] = (uint8)y == 0xf0 && (g_view_valid || g_view_extra_top);
   oam->charnum = charnum;
   oam->flags = flags;
   bytewise_extended_oam[oam - oam_buf] = big | (x >> 8 & 1);

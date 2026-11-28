@@ -33,6 +33,8 @@ enum {
 // water), while the HD effects do not take it for the floor: the water of
 // the cell under a sliding block covered it
 enum { kPpuLayerObjAsBg = 9 };
+// Layer of BG3, the HUD: the shaders leave it as it is (hd_triforce.c)
+enum { kPpuLayerHud = 2 };
 
 typedef uint16_t PpuZbufType;
 
@@ -130,6 +132,36 @@ struct Ppu {
   // Scala delle voci OAM in 1/256 (0 = normale): lo sprite si disegna
   // ingrandito o rimpicciolito attorno al suo centro (super bomba, hd_fx.c)
   uint16_t objScale[128];
+  // OAM entries with objClipOn show only their rows from objClipY down (in
+  // the game camera's rows, as objY): Link walking into the arch of a spiral
+  // staircase (zelda_rtl.c SpiralArchClip)
+  uint8_t objClipOn[128];
+  int objClipY;
+  // Sharp Triforce (hd_triforce.c): the OAM entries with objHdMark are the
+  // polyhedron the game draws. With hdMarkPass1 set each line is drawn twice:
+  // with them into hdMarkPass1 (a frame with the same pitch) and without them
+  // into the frame. hdMarkFlags (a byte per pixel, hdMarkStride per row) gets
+  // 1 where they show and 2 where they have a pixel covered by something else.
+  // With hdMarkSolid set too, the line is drawn a third time into it with the
+  // marked sprites as full squares, and the flags get 4 wherever something is
+  // in front of them, also where their picture has no pixel
+  uint8_t objHdMark[128];
+  uint8_t *hdMarkPass1, *hdMarkSolid, *hdMarkFlags;
+  int hdMarkStride;
+  bool hdMarkHide, hdMarkFill;
+  // hdMarkKeep: the marked sprites stay in the frame and hdMarkPass1 is drawn
+  // without them instead (the flags come the same)
+  bool hdMarkKeep;
+  uint8_t hdMarkFillIndex;  // colour of the full squares (a bright one)
+  uint8_t hdMarkLine[kPpuXPixels], hdMarkFillLine[kPpuXPixels];
+  // The same for a polyhedron shown with background tiles (the crystal of the
+  // maidens): hdMarkBg is the layer + 1 (0 none), and its tiles
+  // hdMarkBgTile..+63 are the marked ones. hdMarkBgX/Y get the frame pixel of
+  // the top left of the picture (hdMarkBgFound), hdMarkBgPal its palette
+  uint8_t hdMarkBg, hdMarkBgPal;
+  uint16_t hdMarkBgTile;
+  bool hdMarkBgFound;
+  int hdMarkBgX, hdMarkBgY;
   // Sprite trasparenti (hd_water.c): per ogni pixel del fotogramma
   // (objMathOut, objMathStride per riga) in cui la PPU somma uno sprite allo
   // schermo secondario, il colore dello sprite da solo con il bit 31 (bit 30:

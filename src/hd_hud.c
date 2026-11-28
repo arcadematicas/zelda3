@@ -1015,8 +1015,20 @@ static bool MtBoxText(void) {
 // secondo la scena: nelle dissolvenze prima del cambio scena il gioco e' gia'
 // in un altro stato e il testo originale si vedeva ancora. Non nella mappa
 // del mondo (modo 7, niente BG3)
+// Only from the first story scene on (Attract_EnactStory, attract_state 5):
+// before it (the title fading out, the first scene loading and fading in)
+// its BG3 tiles there are part of the pictures, not text
+// A button pressed during the story skips to the file select (attract_state
+// 9): the screen fades out with the story text still on it, so the modern
+// text stays there too, if the story had already begun (skipping from the
+// title or the first scene loading there is no text yet)
+static bool g_mt_story;
 static bool MtIntroText(void) {
-  return main_module_index == 20 && MtBoxText();
+  if (main_module_index != 20 || attract_state < 5)
+    g_mt_story = false;
+  else if (attract_state <= 8)
+    g_mt_story = true;
+  return g_mt_story && MtBoxText();
 }
 
 // Dialogues the game shows from its own scene, calling RenderText itself
@@ -1149,9 +1161,34 @@ static const MtWord kMtShopEn[] = {
   {R, "Red"}, {G, "Green"}, {B, "Blue"}, {Y, "Gold"},
 };
 #undef Y
+// Buying a potion (messages 114-116, 361 and 398 of the dialogue files): Life
+// in red, Magic in green, the blue potion's name in blue. Searched before the
+// general list, so these colours win on names of the same length
+static const MtWord kMtBuyLifeIt[] = { {R, "energia"} };
+static const MtWord kMtBuyMagicIt[] = { {G, "Pozione Magica"}, {G, "Magia"} };
+static const MtWord kMtBuyBothIt[] = { {B, "Pozione Curatutto"}, {R, "energia"}, {G, "Magia"} };
+static const MtWord kMtBuyGoldIt[] = { {R, "energia"}, {G, "Magia"} };
+static const MtWord kMtBuyLifeEn[] = { {R, "Life"} };
+static const MtWord kMtBuyMagicEn[] = { {G, "Medicine of Magic"}, {G, "mystic"}, {G, "energy"} };
+static const MtWord kMtBuyBothEn[] = { {B, "Medicine of Life and Magic"} };
+static const MtWord kMtBuyGoldEn[] = { {R, "Life"}, {G, "magic"} };
 #undef R
 #undef G
 #undef B
+
+typedef struct MtWordList { const MtWord *w; int n; } MtWordList;
+#define MT_LIST(a) (MtWordList){ a, countof(a) }
+
+// Words coloured only in one message, none for the others
+static MtWordList MtMessageWords(bool it) {
+  switch (dialogue_message_index) {
+  case 113: case 360: return it ? MT_LIST(kMtBuyLifeIt) : MT_LIST(kMtBuyLifeEn);
+  case 114: return it ? MT_LIST(kMtBuyMagicIt) : MT_LIST(kMtBuyMagicEn);
+  case 115: return it ? MT_LIST(kMtBuyBothIt) : MT_LIST(kMtBuyBothEn);
+  case kMsg_GoldPotion: return it ? MT_LIST(kMtBuyGoldIt) : MT_LIST(kMtBuyGoldEn);
+  }
+  return (MtWordList){ NULL, 0 };
+}
 
 // A name in letter codes of the dialogue font (kTextAlphabet_US): 0-25 A-Z,
 // 26-51 a-z, 52-61 digits, 64 '-', 81 apostrophe, 89 space
@@ -1170,8 +1207,23 @@ static bool MtIsLetter(int c) {
   return c < 62 || (c >= 95 && c <= 104);
 }
 
+// Messages of the overworld signs (Link_PerformRead outdoors, also the one
+// shown before the rescue of Zelda): written without colours
+static bool MtIsSignMessage(int msg) {
+  if (msg == 0x3A)
+    return true;
+  for (int i = 0; i < (int)(kOverworld_SignText_SIZE / sizeof(uint16)); i++)
+    if (kOverworld_SignText[i] == msg)
+      return true;
+  return false;
+}
+
 // Colours of the names found in s (n codes) into col
 static void MtFindWords(const uint8 *s, int n, uint8 *col) {
+  if (MtIsSignMessage(dialogue_message_index)) {
+    memset(col, 0, n);
+    return;
+  }
   const char *l = g_config.language;
   bool it = l && StringEqualsNoCase(l, "it");
   const MtWord *words = it ? kMtWordsIt : kMtWordsEn;
@@ -1180,6 +1232,7 @@ static void MtFindWords(const uint8 *s, int n, uint8 *col) {
     words = it ? kMtShopIt : kMtShopEn;
     count = it ? countof(kMtShopIt) : countof(kMtShopEn);
   }
+  MtWordList extra = MtMessageWords(it);
   memset(col, 0, n);
   for (int i = 0; i < n;) {
     if (!MtIsLetter(s[i]) || (i && MtIsLetter(s[i - 1]))) {
@@ -1187,11 +1240,12 @@ static void MtFindWords(const uint8 *s, int n, uint8 *col) {
       continue;
     }
     int best = 0, best_col = 0;
-    for (int w = 0; w < count; w++) {
+    for (int w = 0; w < extra.n + count; w++) {
+      const MtWord *word = w < extra.n ? &extra.w[w] : &words[w - extra.n];
       uint8 k[48];
-      if (MtEncode(words[w].s, k, 1) != 1 || k[0] != s[i])
+      if (MtEncode(word->s, k, 1) != 1 || k[0] != s[i])
         continue;
-      int kn = MtEncode(words[w].s, k, sizeof(k)), j = i, m = 0;
+      int kn = MtEncode(word->s, k, sizeof(k)), j = i, m = 0;
       for (; m < kn && j < n; m++) {
         if (k[m] == kMtSpace) {
           // a space matches one or more spaces or new lines
@@ -1204,7 +1258,7 @@ static void MtFindWords(const uint8 *s, int n, uint8 *col) {
         }
       }
       if (m == kn && (j >= n || !MtIsLetter(s[j])) && j - i > best)
-        best = j - i, best_col = words[w].col;
+        best = j - i, best_col = word->col;
     }
     if (best) {
       memset(col + i, best_col, best);
@@ -1592,7 +1646,7 @@ void HdText_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
     for (int yy = 0; yy < h; yy++) {
       int a = in[yy + 1];
       for (int xx = a; xx < w - a; xx++) {
-        BandPx(&cv, x + xx, y + yy, 0x101a14, 170);
+        BandPx(&cv, x + xx, y + yy, kHdTextBandColor, kHdTextBandAlpha);
       }
     }
   }

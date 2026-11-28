@@ -22,6 +22,7 @@
 #include "assets.h"
 #include "config.h"
 #include "hd_cheats.h"
+#include "hd_fx.h"
 static const uint16 kOamGetBufferPos_Tab0[6] = {0x171, 0x201, 0x31, 0xc1, 0x141, 0x1d1};
 static const uint16 kOamGetBufferPos_Tab1[48] = {
    0x30,  0x50,  0x80,  0xb0,  0xe0, 0x110, 0x140, 0x170, 0x1d0, 0x1d4, 0x1dc, 0x1e0, 0x1e4, 0x1ec, 0x1f0, 0x1f8,
@@ -1145,6 +1146,10 @@ void Sprite_SpawnSecret(int k) {  // 868264
 
 // Nemico (0-15) che ha scritto ogni voce OAM nell'ultimo frame, 0xff = nessuno
 uint8 g_sprite_oam_owner[128];
+// Entries written by an enemy of the room being left (UncacheAndExecuteSprite)
+// and where it was (x, y minus height); cleared with the owners each frame
+bool g_cached_oam_ref[128];
+uint16 g_cached_oam_x[128], g_cached_oam_y[128];
 uint8 g_oam_real_f0[128];
 // Mondo continuo: il nemico e' fuori dalla vista ma continua a muoversi
 // (Sprite_PrepOamCoordOrDoubleRet); i pezzi che disegna si nascondono
@@ -1187,6 +1192,7 @@ void Sprite_Main() {  // 868328
   g_hd_spawner = -1;
   archery_game_out_of_arrows = 0;
   memset(g_sprite_oam_owner, 0xff, sizeof(g_sprite_oam_owner));
+  memset(g_cached_oam_ref, 0, sizeof(g_cached_oam_ref));
   // Nome del dungeon sullo schermo: nemici fermi (ma disegnati) con il blocco
   // del gioco, finche' Link non si muove
   uint8 saved_freeze = flag_unk1;
@@ -1218,6 +1224,7 @@ void Sprite_Main() {  // 868328
     HdWorld_SpriteBegin(i);  // vede Link solo da vicino, resta vicino a casa
     g_hd_spawner = i;  // chi chiede un posto (HdWorld_FreeSlot)
     Sprite_ExecuteSingle(i);
+    HdFx_SpriteHopStep(i);  // hopping enemies keep the game's shadow
     g_hd_spawner = -1;
     HdWorld_SpriteEnd(i, g_sprite_offscreen[i] != 0);
     // fuori dalla vista: niente pezzi sullo schermo e niente suoni
@@ -4135,17 +4142,22 @@ void Overworld_LoadSprites() {  // 89c4ac
 // How far the wide-screen bands stick out (85 pixels in 16:9), for drawing:
 // the bands are visible even with "unchanged_sprites", so the visual fixes
 // alone count too. One measure for ancillae and garnishes
+// (plus the view pushed inside the area, ZeldaEdgeLockDx: the screen then
+// shows up to twice the band on one side of the game camera)
 int Sprite_WideBand(void) {
   return (enhanced_features0 & (kFeatures0_ExtendScreen64 | kFeatures0_WidescreenVisualFixes)) ?
-      g_zenv.ppu->extraLeftRight : 0;
+      g_zenv.ppu->extraLeftRight + abs(ZeldaEdgeLockDx()) : 0;
 }
 
 // Margin beyond the 256 pixels in which the game loads and keeps enemies with
 // the wide screen. Originally a fixed 0x40 (meant for 16:10): with wider
 // bands (16:9 85 px, 18:9 96 px) enemies appeared inside the band. Now at
-// least as wide as the band
+// least as wide as the band. With "unchanged_sprites" the margin is exactly
+// the visible band: every enemy the camera shows is loaded (it was 0, so in
+// 18:9 a soldier in the right band appeared only on reaching the 4:3 edge)
 int Sprite_WideMargin(void) {
-  return (enhanced_features0 & kFeatures0_ExtendScreen64) ? IntMax(0x40, Sprite_WideBand()) : 0;
+  int band = g_zenv.ppu->extraLeftRight + abs(ZeldaEdgeLockDx());
+  return (enhanced_features0 & kFeatures0_ExtendScreen64) ? IntMax(0x40, band) : band;
 }
 
 void Sprite_ActivateAllProxima() {  // 89c55e
@@ -4622,7 +4634,21 @@ void UncacheAndExecuteSprite(int k) {  // 9dea00
   sprite_delay_main[k] = alt_sprite_delay_main[k];
   sprite_I[k] = alt_sprite_I[k];
   sprite_ignore_projectile[k] = alt_sprite_maybe_ignore_projectile[k];
+  // The entries it writes refer to its own place (zelda_rtl.c
+  // ResolveSpritePositions): its slot holds an enemy of the new room, and
+  // without it the soldier left in the room above lost his head going down
+  uint16 saved[128];
+  for (int j = 0; j < 128; j++)
+    saved[j] = WORD(oam_buf[j].charnum), WORD(oam_buf[j].charnum) = 0xffff;
   Sprite_ExecuteSingle(k);
+  for (int j = 0; j < 128; j++) {
+    if (WORD(oam_buf[j].charnum) == 0xffff) {
+      WORD(oam_buf[j].charnum) = saved[j];
+    } else {
+      g_cached_oam_ref[j] = true;
+      g_cached_oam_x[j] = Sprite_GetX(k), g_cached_oam_y[j] = Sprite_GetY(k) - sprite_z[k];
+    }
+  }
   if (sprite_pause[k] != 0)
     alt_sprite_state[k] = 0;
   sprite_ignore_projectile[k] = bak23;

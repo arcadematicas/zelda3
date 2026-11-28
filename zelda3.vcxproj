@@ -248,6 +248,7 @@
     <ClCompile Include="src\hd_inv.c" />
     <ClCompile Include="src\hd_world.c" />
     <ClCompile Include="src\hd_trans.c" />
+    <ClCompile Include="src\hd_triforce.c" />
     <ClCompile Include="src\hud.c" />
     <ClCompile Include="src\load_gfx.c" />
     <ClCompile Include="src\main.c" />

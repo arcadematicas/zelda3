@@ -21,6 +21,7 @@
 #include "assets.h"
 #include "load_gfx.h"
 #include "player_oam.h"
+#include "player.h"
 
 const uint16 *Dungeon_GetObjectTiles(int subtype, int idx);
 
@@ -2094,6 +2095,9 @@ bool HdFx_SunnyOutdoors(void) {
     mod = 9;
   else if (!HdFx_InGameplay(&mod) || !HdFx_OutdoorScene(mod))
     return false;
+  // the Triforce room is a room of its own, not under the sky
+  if (main_module_index == 25)
+    return false;
   if (IsRaining(mod))
     return false;
   int si = BYTE(overworld_screen_index);
@@ -3269,6 +3273,10 @@ float HdFx_GameDark(void) {
   return g_blur_dark;
 }
 
+float HdFx_GameBlur(void) {
+  return g_blur_applied;
+}
+
 void HdFx_MenuBlur(uint8 *pixels, int pitch, int width, int height) {
   g_blur_applied = 0, g_blur_dark = 1.0f;
   DialogGlass(pixels, pitch, width, height);
@@ -3840,6 +3848,28 @@ static bool IsWaterRippleTile(uint16 oam1) {
 // api, fate, Poe, Bari, Zirro...), stanno in acqua o sui muri, o sono oggetti
 // fissi (interruttori, statue, Beamos, trappole, barre di fuoco). Non fanno
 // l'ombra morbida: tengono quella del gioco, se ce l'hanno.
+// Enemies that fly or hop, even rarely (a woken Stal or Armos, Tektites,
+// Blobs, an enemy dropping from the ceiling...): their soft shadow flashed on
+// and off with the game's oval at each bounce. One rule for all of them: an
+// enemy that has been in the air at least once keeps the game's shadow for
+// good and never casts a soft one. The mark (sprite type + 1, so a new enemy
+// in the same slot starts clean) is in free RAM: each copy of the neighbour
+// areas has its own
+void HdFx_SpriteHopStep(int k) {
+  uint8 *mark = &g_sprite_hop_age[k];
+  uint8 me = sprite_type[k] + 1;
+  if (!sprite_state[k])
+    *mark = 0;
+  else if (sprite_z[k] != 0)
+    *mark = me;
+  else if (*mark != me)
+    *mark = 0;
+}
+
+static bool Hopping(int k) {
+  return g_sprite_hop_age[k] != 0 && g_sprite_hop_age[k] == (uint8)(sprite_type[k] + 1);
+}
+
 static bool IsNotWalkingType(uint8 t) {
   static const uint8 kTypes[] = {
     0x00, 0x01, 0x02, 0x15, 0x19, 0x1c, 0x1e, 0x23, 0x24, 0x2d, 0x38, 0x3a, 0x52,
@@ -3874,6 +3904,8 @@ static bool DisguisedAsScenery(int k) {
   case 0x17: case 0x3e: return ai == 0 && !sprite_delay_main[k];
   case 0xd3: return ai == 0;             // Stal, il sasso a teschio, mentre dorme
   case 0xa1: return ai < 2;              // Freezor: statua nel muro finche' non si stacca
+  case 0x51: return ai == 0;             // Armos: a statue until it wakes up and hops
+  case 0x83: case 0x84: return ai != 2;  // Eyegore: a statue except while it walks
   }
   return false;
 }
@@ -3910,7 +3942,8 @@ bool HdFx_ShadowMarks(Ppu *ppu, int height, const uint8 *owner, const uint8 *lin
     return false;
   // the game leaves link_z_coord at 0x00ff when it loads a place (Link on
   // the ground): read as 255 pixels up, Link had no shadow until he moved
-  bool link_on_ground = LinkOam_DrawnHeight() == 0;
+  // (falling into a pit or the sky Link is no longer on the ground)
+  bool link_on_ground = LinkOam_DrawnHeight() == 0 && link_player_handler_state != kPlayerState_FallingIntoHole;
   // Per ogni nemico: dov'e' la sua ombra del gioco e dove finisce il corpo.
   // Un nemico che cammina e' a terra se non e' in aria (sprite_z) e, quando
   // ha l'ombra del gioco, se questa tocca i piedi: in volo fra corpo e ombra
@@ -3934,7 +3967,7 @@ bool HdFx_ShadowMarks(Ppu *ppu, int height, const uint8 *owner, const uint8 *lin
   bool ground[16];
   for (int k = 0; k < 16; k++)
     ground[k] = (sprite_state[k] == 9 || sprite_state[k] == 11) && sprite_type[k] < 0xd8 &&
-                !IsNotWalkingType(sprite_type[k]) && sprite_z[k] == 0 &&
+                !IsNotWalkingType(sprite_type[k]) && sprite_z[k] == 0 && !Hopping(k) &&
                 !HiddenEnemy(k) &&
                 (shadow_top[k] == (1 << 20) || shadow_top[k] <= body_bottom[k] + 2);
   for (int i = 0; i < 128; i++) {
@@ -3943,6 +3976,8 @@ bool HdFx_ShadowMarks(Ppu *ppu, int height, const uint8 *owner, const uint8 *lin
     cast[i] = 0, hide[i] = false;
     if (link && link[i]) {
       cast[i] = !shadow && link_on_ground && !(g_link_dive_timer && player_is_indoors);  // sott'acqua al chiuso niente ombra, come su GBA
+    } else if (o < 16 && shadow && DisguisedAsScenery(o)) {
+      hide[i] = true;  // a statue has no shadow: the game's one would give it away
     } else if (o < 16 && ground[o]) {
       if (shadow)
         hide[i] = true;
@@ -4098,16 +4133,22 @@ void HdFx_OamAsBackground(const void *oam, int n) {
     g_oam_as_bg[i] = frame_counter | 0x100;
 }
 
-void HdFx_AsBgBeforeRender(Ppu *ppu) {
+// The OAM entries of the enemies disguised as the scenery, from the sprites
+// now in RAM (owner: enemy of each entry, link: Link's entries or NULL). Also
+// for the copies of the neighbour areas (hd_world.c): a sleeping Stal of the
+// area beside was painted only once Link's area took it in
+void HdFx_DisguisedMarks(const uint8 *owner, const uint8 *link, uint8 *out) {
   bool disguised[16];
   for (int k = 0; k < 16; k++)
     disguised[k] = sprite_state[k] && DisguisedAsScenery(k);
-  for (int i = 0; i < 128; i++) {
-    int o = g_sprite_oam_owner[i];
-    ppu->objAsBg[i] = g_oam_as_bg[i] == (frame_counter | 0x100) ||
-                      (o < 16 && !g_link_oam_mask[i] && disguised[o]);
-  }
+  for (int i = 0; i < 128; i++)
+    out[i] = owner[i] < 16 && !(link && link[i]) && disguised[owner[i]];
 }
+
+void HdFx_AsBgBeforeRender(Ppu *ppu) {
+  HdFx_DisguisedMarks(g_sprite_oam_owner, g_link_oam_mask, ppu->objAsBg);
+  for (int i = 0; i < 128; i++)
+    ppu->objAsBg[i] |= g_oam_as_bg[i] == (frame_counter | 0x100);}
 
 // Immersione al chiuso come su GBA (0x80a5298): Link resta sopra il fondale
 // della vasca ma la PPU lo mescola a meta' con l'acqua (BG1 sullo schermo

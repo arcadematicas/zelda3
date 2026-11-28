@@ -1,4 +1,11 @@
 # Messaggi aggiunti da Zelda3 HD, in fondo al file dei dialoghi se mancano
-# (compile_resources.py, add_new_messages). 398: pozione d'oro (GoldPotion), 399: bottega con la pozione d'oro in vendita
+# (compile_resources.py, add_new_messages). 398: pozione d'oro (GoldPotion), 399: bottega con la pozione d'oro in vendita,
+# 400-405: strumenti come FSA (FsaItems, Dialogue_FsaItemMessage)
 398: Eh eh! Grazie mille! E' una[2]medicina molto efficace. Ne[3]preparo solo una al giorno![Waitkey][Scroll]Ridà energia e Magia, e per[Scroll]un po' caricherai la spada[Scroll]più in fretta.
 399: La Pozione Vita, rossa, ridà[2]energia. La Pozione Magica,[3]verde, ridà Magia. La blu le[Waitkey][Scroll]ridà entrambe.[Scroll]La Pozione d'Oro, una al[Scroll]giorno, ridà energia e Magia[Waitkey][Scroll]e per un po' la spada si[Scroll]carica più in fretta.[Scroll]Ecco, assaggia un sorso di[Waitkey][Scroll]Pozione Vita, gratis. Eh eh!
+400: Ecco il Boomerang! Sceglilo[2]con il pulsante Start e[3]prova a usarlo![Waitkey][Scroll]Tieni premuto il pulsante [Y][Scroll]e resterà sospeso in aria[Scroll]finché non lo lasci!
+401: Hai preso il Boomerang[2]Magico! Ora puoi lanciarlo[3]più veloce e più lontano.[Waitkey][Scroll]Tieni premuto il pulsante [Y][Scroll]e resterà sospeso in aria[Scroll]finché non lo lasci!
+402: Hai trovato l'Arco! Ora puoi[2]tirare frecce[...] finché non[3]le finisci![Waitkey][Scroll]Tieni premuto il pulsante [Y][Scroll]per caricare il tiro e la[Scroll]freccia volerà come il vento!
+403: Hai la Bacchetta del Ghiaccio![2]Un gelo pungente squarcia[3]l'aria.[Waitkey][Scroll]Attento alla Barra della Magia![Waitkey][Scroll]Tieni premuto il pulsante [Y][Scroll]e ne uscirà un getto di gelo,[Scroll]anche mentre cammini!
+404: Hai la Bacchetta del Fuoco![2]Ne sgorgano fiamme scarlatte.[3]Attento alla Barra della Magia![Waitkey][Scroll]Tieni premuto il pulsante [Y][Scroll]e ne uscirà un getto di[Scroll]fiamme, anche mentre cammini!
+405: Hai preso il Martello Magico![2]Pianta i pioli, bam bam! E[3]dai colpi a tutto il resto,[Waitkey][Scroll]bam bam bam![Waitkey][Scroll]Tieni premuto il pulsante [Y][Scroll]per caricare un colpo che fa[Scroll]tremare la terra! BAAAM!

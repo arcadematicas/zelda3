@@ -41,6 +41,10 @@ extern int g_trans_link_dx, g_trans_link_dy;
 // rispetto alla telecamera del gioco.
 bool HdTrans_Update(int prev_dx, int prev_dy, int *bias_x, int *bias_y);
 
+// Transition in progress (after HdTrans_Update): axis, game camera at its
+// end along the axis, view progress 0..1
+bool HdTrans_ViewProgress(int *axis, int *cam_end, float *prog);
+
 // After loading a quick save (zelda_rtl.c LoadSnesState)
 void HdTrans_ResetAfterLoad(void);
 

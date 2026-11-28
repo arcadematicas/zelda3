@@ -105,4 +105,8 @@ enum {
 // at once (player.c Link_CheckForSwordSwing), which then clears it
 extern bool g_stick_circle;
 
+// Wide screen outdoors without the continuous world: how far the view is
+// pushed inside the area so its bands are never black (zelda_rtl.c)
+int ZeldaEdgeLockDx(void);
+
 #endif  // ZELDA3_ZELDA_RTL_H_

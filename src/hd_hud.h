@@ -22,6 +22,10 @@ void HdHud_CanTalk(void);
 bool HdHud_UsController(void);
 uint32 HdHud_ButtonColor(char ch);
 
+// Dark translucent band of the modern dialogues (HdText_Draw): mixed over
+// the game with PxBlend, also known to hd_triforce.c
+enum { kHdTextBandColor = 0x101a14, kHdTextBandAlpha = 170 };
+
 // Testo moderno dei dialoghi (opzione ModernText). Dal gioco: messaggio
 // nuovo o finito (la comparsa delle lettere riparte da capo)
 void HdText_NewMessage(void);

@@ -27,6 +27,7 @@
 #include "util.h"
 #include "audio.h"
 #include "hd_menu.h"
+#include "hd_triforce.h"
 #include "hd_fx.h"
 #include "hd_art.h"
 #include "select_file.h"
@@ -244,7 +245,9 @@ static void DrawPpuFrameWithPerf() {
   // Pausa scurita: funziona con qualunque metodo di output. The darkening is
   // done in HdMenu_Draw (Host_PauseDimmed), after the HUD and the texts and
   // before the options menu
+  HdTri_BeforeMenu(pixel_buffer, pitch);  // the sharp Triforce stays under it
   HdMenu_Draw(pixel_buffer, pitch, g_snes_width * render_scale, g_snes_height * render_scale, render_scale);
+  HdTri_AfterMenu(pixel_buffer, pitch);
   g_renderer_funcs.EndDraw();
 }
 
