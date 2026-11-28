@@ -57,6 +57,9 @@ typedef struct Config {
   uint8 window_scale;
   bool enable_audio;
   bool linear_filtering;
+  // LinearFiltering 2 / 3: black frames (1) or the Blur Busters CRT beam
+  // simulator (2) at every refresh of a screen above 60 Hz (OpenGL only)
+  uint8 motion_clarity;
   uint8 output_method;
   uint16 audio_freq;
   uint8 audio_channels;
@@ -108,6 +111,7 @@ typedef struct Config {
   // Modern item menu: the START menu drawn in HD in two pages, Items and
   // Quest (hd_inv.c)
   bool modern_items;
+  bool modern_map;
   uint8 text_speed;        // 0 = originale, 1 = veloce, 2 = istantaneo
   uint8 rumble;             // vibrazione del controller: 0 spenta, 1 leggera, 2 media, 3 forte
   // Trucchi (sezione [Cheats], hd_cheats.c): tutti spenti in partenza; quelli

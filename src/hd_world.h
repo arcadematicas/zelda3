@@ -41,6 +41,8 @@ bool HdWorld_BackgroundFromImages(void);
 void HdWorld_ResetStates(void);
 // Dopo il caricamento di un salvataggio: chi seguiva Link resta sconfitto nella sua area
 void HdWorld_AfterLoad(void);
+// Every area image drawn again (after a change of language)
+void HdWorld_RedrawImages(void);
 // Memory of the continuous world in quick saves and in the rewind: saves or
 // loads, then HdWorld_MemoryLoaded (new_epoch for a loaded game)
 #include "snes/saveload.h"

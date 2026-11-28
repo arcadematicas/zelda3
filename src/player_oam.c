@@ -787,6 +787,19 @@ int LinkOam_DrawnHeight(void) {
   return z <= 0 || (z >= 0xf0 && z < 0x100) ? 0 : z;
 }
 
+// FsaItems, Link walking with the rod or the bow (Link_ItemWalks): how far
+// the item has moved with the steps, as the charged sword (0 otherwise). Also
+// for what sits on it (the nocked arrow, the charge flash and sparkles)
+void LinkOam_ItemWalkShift(int *dx, int *dy) {
+  *dx = *dy = 0;
+  if (!Link_ItemWalks())
+    return;
+  int dir = link_direction_facing >> 1, sword0 = kPlayerOamOtherOffs[dir * 40 + 2];
+  int r2 = sword0 + (link_animation_steps < 6 ? link_animation_steps : 0);
+  *dx = kDrawSword_x[r2] - kDrawSword_x[sword0];
+  *dy = kDrawSword_y[r2] - kDrawSword_y[sword0];
+}
+
 void LinkOam_Main() {
   static OamEnt saved[128];
   LinkRod_CancelInDoorway();
@@ -946,9 +959,9 @@ link_state_is_empty:
     goto continue_after_set;
   }
 
-  if (Link_RodWalks()) {
-    // FsaItems: the body of the charged sword walking, the rod held out
-    // (drawn below from the rod's own pose)
+  if (Link_ItemWalks()) {
+    // FsaItems: the body of the charged sword walking, the rod held out or
+    // the bow drawn (drawn below from the item's own pose)
     yt = 2, rt = link_animation_steps < 6 ? link_animation_steps : 0;
     goto continue_after_set;
   } else if (link_item_in_hand != 0) {
@@ -991,14 +1004,12 @@ continue_after_set:
 
   int r2 = kPlayerOamOtherOffs[dir * 40 + yt] + rt;
   int r4loc = kPlayerOamSpriteLocs[r2];
-  // weapon and its second piece: the rod held out (pose 2 of the rod) moved
-  // as the charged sword moves with the steps (Link_RodWalks)
+  // weapon and its second piece: the rod held out or the bow drawn (pose 2
+  // of the item) moved as the charged sword moves with the steps (Link_ItemWalks)
   int r2w = r2, wdx = 0, wdy = 0;
-  if (yt == 2 && Link_RodWalks()) {
-    int sword0 = kPlayerOamOtherOffs[dir * 40 + 2];
-    r2w = kPlayerOamOtherOffs[dir * 40 + kPlayerOam_Tab2[0]] + 2;
-    wdx = kDrawSword_x[r2] - kDrawSword_x[sword0];
-    wdy = kDrawSword_y[r2] - kDrawSword_y[sword0];
+  if (yt == 2 && Link_ItemWalks()) {
+    r2w = kPlayerOamOtherOffs[dir * 40 + kPlayerOam_Tab2[FindMostSignificantBit(link_item_in_hand)]] + 2;
+    LinkOam_ItemWalkShift(&wdx, &wdy);
   }
 
   link_palette_bits_of_oam = palette_swap_flag ? 0 : 0xe00;

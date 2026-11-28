@@ -37,6 +37,7 @@
 #include "nmi.h"
 #include "hd_menu.h"
 #include "hd_water.h"
+#include "hud_it.h"
 #include "player.h"
 #include "player_oam.h"
 
@@ -1579,6 +1580,15 @@ static EnemyPatch *FindPatch(int a, uint16 blk) {
   return NULL;
 }
 
+// Output layer of a sprite pixel: 4 or 6, or kPpuLayerObjAsBg for the
+// sprites painted as the scenery (a sleeping Stal, a Hoarder under its rock:
+// HdFx_AsBgBeforeRender). Without the last one the sleeping Stal of the area
+// below, drawn apart beyond the border, was dropped and only showed up at the
+// area change
+static inline bool IsSpriteLayer(uint32 l) {
+  return l == 4 || l == 6 || l == kPpuLayerObjAsBg;
+}
+
 // Aspetto dei nemici sullo schermo (dal frame appena disegnato dalla PPU)
 static void CaptureEnemies(uint8 *pixels, int pitch, int width, int height) {
   Ppu *ppu = g_zenv.ppu;
@@ -1611,7 +1621,7 @@ static void CaptureEnemies(uint8 *pixels, int pitch, int width, int height) {
       for (int x = 0; x < kPatchW; x++) {
         uint32 c = row[x], l = c >> 24;
         int px = wx + ox + x, py = wy - z + oy + y;
-        bool mine = (l == 4 || l == 6);
+        bool mine = IsSpriteLayer(l);
         // niente Link (con spada e scudo) ne' altri nemici che passano davanti
         if (mine && px >= lx - 12 && px < lx + 28 && py >= ly - lz - 16 && py < ly + 24)
           mine = false;
@@ -1693,8 +1703,13 @@ static inline int RoundVis(float v) {
 // pixel; mentre Link cammina la vista non va mai nel verso opposto al suo,
 // altrimenti invertendo la direzione la vista "rimbalzerebbe" prima di
 // seguirlo
+// The catch-up beyond Link's step: a whole pixel on his 1 px steps (walking he
+// goes 2, 1, 2, 1: the view then goes 2, 2, smooth), nothing on his 2 px
+// ones, a quarter of a pixel standing still or faster. With a quarter of a
+// pixel on every step the view went 1, 3, 1, 2: a jolt every 4 frames
 static float Approach(float v, float t, int m) {
-  float step = abs(m) + 0.25f;
+  int am = abs(m);
+  float step = am + (am == 1 ? 1.0f : am == 2 ? 0.0f : 0.25f);
   float d = t > v + step ? step : t < v - step ? -step : t - v;
   if ((m > 0 && d < 0) || (m < 0 && d > 0))
     d = 0;
@@ -1727,6 +1742,36 @@ static int EaseLimit(int c, int v, int p, int m) {
 // view that follows it: before, the view kept Link at hi and when the game's
 // camera started moving Link jumped by 1 px
 static int g_scroll_dir_x = 1, g_scroll_dir_y = 1;  // last way of Link (+1, -1)
+// Free camera: the game's one without the area edges ([0] x, [1] y). It is
+// the game's camera while that one is free; held at an edge, it goes on with
+// the game's own rule (Overworld_OperateCameraScroll: one pixel per pixel of
+// Link's step while Link is past scroll_low going up/left or scroll_hi going
+// down/right, the points moving with it; his real step, not his speed, which
+// stays on while he pushes against a wall). Before, the view guessed where the
+// game holds Link with a fixed rule (ScrollHeldAt), but the game keeps the
+// distance it had when its camera started following him: going up from the
+// user's save it was 4 px off, and when the game's camera stopped at the area
+// edge the view caught up at 1/4 px per frame, in 3 px steps
+// In the game's RAM, so that quick saves and rewinding bring them back with
+// the view; g_free_valid 0 (an older save) = start again from the rule
+#define g_free_cam ((int16*)(g_ram+0x1F5A6))   // [2]
+#define g_free_hi ((int16*)(g_ram+0x1F5AA))    // [2]
+#define g_free_valid (*(uint8*)(g_ram+0x1F5AE))
+#define g_prev_mode (*(uint8*)(g_ram+0x1F5AF))
+#define g_last_game ((int16*)(g_ram+0x1F5B0))  // [2]
+static void FreeCameraStep(int axis, int game_cam, int game_hi, bool at_edge, int pos, int vel) {
+  if (!at_edge) {
+    g_free_cam[axis] = game_cam, g_free_hi[axis] = game_hi;
+    return;
+  }
+  if (vel < 0) {
+    for (int n = -vel; n > 0 && pos <= g_free_hi[axis] + 2; n--)
+      g_free_cam[axis]--, g_free_hi[axis]--;
+  } else {
+    for (int n = vel; n > 0 && pos >= g_free_hi[axis]; n--)
+      g_free_cam[axis]++, g_free_hi[axis]++;
+  }
+}
 static int ScrollHeldAt(int hi, int dir) {
   return dir > 0 ? hi - 1 : hi + 3;
 }
@@ -1771,6 +1816,13 @@ void HdWorld_UpdateCamera(int *cam_x, int *cam_y) {
              mosaic || InWarpView() ? 3 : 0;
   bool mosaic_ended = g_prev_mosaic && mode == 1;
   bool mosaic_started = !g_prev_mosaic && mode == 3 && mosaic;
+  // The game's camera last frame: on the frame the mirror warp starts it
+  // still made Link's step (1 px); the view stood still and then came back
+  // 2 px instead of the game's 1
+  bool warp_started = g_vis_valid && mode == 3 && !mosaic && g_prev_mode != 3;
+  int game_dx = gx - g_last_game[0], game_dy = gy - g_last_game[1];
+  g_last_game[0] = gx, g_last_game[1] = gy;
+  g_prev_mode = mode;
   g_prev_mosaic = mode == 3 && mosaic;
   // Col mondo continuo il passaggio fra aree si fa tutto in un frame di gioco
   // (fasi 1-8 nello stesso frame, InstantWorldTransition): il cambio d'area
@@ -1780,6 +1832,7 @@ void HdWorld_UpdateCamera(int *cam_x, int *cam_y) {
   g_prev_area = area;
   if (mode == 0) {
     g_vis_valid = false;
+    g_free_valid = 0;
     g_world_dx = g_world_dy = 0;
     if (InSpecialExit()) {
       int cx = gx, cy = gy;
@@ -1805,6 +1858,8 @@ void HdWorld_UpdateCamera(int *cam_x, int *cam_y) {
       g_vis_x = (float)gx, g_vis_y = (float)gy;
     else if (mosaic_started)
       g_vis_x += mx, g_vis_y += my;  // Link's last step (the boots: 4 px) before the view stops
+    else if (warp_started && abs(game_dx) <= 8 && abs(game_dy) <= 8)
+      g_vis_x += game_dx, g_vis_y += game_dy;  // the game's camera step that frame, as the original
     // gia' entro i limiti della vista (bordo del mondo, montagna): uscendo
     // dal Dominio di Zora la telecamera del gioco e' oltre e, finita la
     // dissolvenza, la vista saltava di 37 pixel
@@ -1850,8 +1905,20 @@ void HdWorld_UpdateCamera(int *cam_x, int *cam_y) {
     // Dove sarebbe la telecamera del gioco se non si fermasse ai bordi: tiene
     // Link al punto di scorrimento (camera_*_coord_scroll_hi), che resta fermo
     // quando la telecamera e' bloccata al bordo
-    int tx = lx - (int16)(ScrollHeldAt(camera_x_coord_scroll_hi, g_scroll_dir_x) - gx);
-    int ty = ly - (int16)(ScrollHeldAt(camera_y_coord_scroll_hi, g_scroll_dir_y) - gy);
+    // A new start: the view was not there (the fixed rule, ScrollHeldAt), or
+    // the area changed under it (from the view of last frame, so it goes on
+    // without a jump to catch up)
+    bool sync = !had_view || area_changed || mosaic_ended || !g_free_valid;
+    g_free_valid = 1;
+    if (sync) {
+      g_free_cam[0] = had_view ? pvx : lx - (int16)(ScrollHeldAt(camera_x_coord_scroll_hi, g_scroll_dir_x) - gx);
+      g_free_cam[1] = had_view ? pvy : ly - (int16)(ScrollHeldAt(camera_y_coord_scroll_hi, g_scroll_dir_y) - gy);
+      g_free_hi[0] = camera_x_coord_scroll_hi + g_free_cam[0] - gx;
+      g_free_hi[1] = camera_y_coord_scroll_hi + g_free_cam[1] - gy;
+    }
+    FreeCameraStep(0, gx, camera_x_coord_scroll_hi, gx == ow_scroll_vars0.xstart || gx == ow_scroll_vars0.xend, lx, mx);
+    FreeCameraStep(1, gy, camera_y_coord_scroll_hi, gy == ow_scroll_vars0.ystart || gy == ow_scroll_vars0.yend, ly, my);
+    int tx = g_free_cam[0], ty = g_free_cam[1];
     // Oltre il bordo solo dal lato in cui quella del gioco e' ferma
     if (gx != ow_scroll_vars0.xstart && tx < gx) tx = gx;
     if (gx != ow_scroll_vars0.xend && tx > gx) tx = gx;
@@ -2100,6 +2167,9 @@ static void DrawLoadedArea(AreaImage *img) {
         bool hf = (e & 0x4000) != 0, vf = (e & 0x8000) != 0;
         int ox = c * 16 + (q & 1) * 8, oy = r * 16 + (q >> 1) * 8;
         const uint16 *t = &ppu->vram[(chr_base + tile * 16) & 0x7fff];
+        const uint16 *it = HudIt_AreaChr(ppu, chr_base, &map8[m16 * 4], q);
+        if (it)
+          t = it, hf = vf = false;  // a letter of the weathervane in the dialogue language
         uint8 at = attr8[e & 0x1ff];
         bool water = HdWater_IsWaterAttr(at);
         bool cloud_tile = mountain && HdFx_IsCloudTile(e);
@@ -3256,6 +3326,13 @@ void HdWorld_MemoryLoaded(bool new_epoch) {
 
 // Dopo il caricamento di un salvataggio (il mondo persistente e' ripartito
 // da zero): chi seguiva Link resta sconfitto nella sua area
+// Every area image drawn again (the language changed: hud_it.c)
+void HdWorld_RedrawImages(void) {
+  for (int i = 0; i < kMaxImages; i++)
+    g_images[i].key = 0;
+  g_render_all_next = true;
+}
+
 void HdWorld_AfterLoad(void) {
   g_render_all_next = true;
   // the free view starts again from the loaded game (not from the old view)
@@ -3439,7 +3516,7 @@ static void RenderApart(const bool *sel, const GuestGfx *gfx, int width, int hei
   int n = 0;
   for (int i = y0 * width; i < y1 * width; i++) {
     uint32 c = g_guest_tmp[i], l = c >> 24 & 15;
-    if ((l == 4 || l == 6) && !g_guest_pix[i])
+    if (IsSpriteLayer(l) && !g_guest_pix[i])
       g_guest_pix[i] = c, n++;
   }
   if (n)
@@ -3539,7 +3616,7 @@ static inline bool SpriteBehindBg(uint32 c, int x, int y) {
   return (c >> 28) < 11 && BgHighAt(x, y);
 }
 
-// Pastes the sprite pixels (layer 4 or 6) of rows y0..y1-1 of src, drawn by
+// Pastes the sprite pixels (IsSpriteLayer) of rows y0..y1-1 of src, drawn by
 // a copy of the PPU, over the frame: behind the HUD, the real sprites and the
 // high-priority BG2 tiles
 // shadow (or NULL): pixels of pix that cast a soft shadow, marked in the
@@ -3552,7 +3629,7 @@ static void PasteSprites(uint8 *pixels, int pitch, int width, const uint32 *pix,
     const uint32 *src = pix + y * width;
     for (int x = 0; x < width; x++) {
       uint32 c = src[x], l = c >> 24 & 15, dl = row[x] >> 24;
-      if ((l != 4 && l != 6) || dl == 2 || dl == 4 || dl == 6 || SpriteBehindBg(c, x, y))
+      if (!IsSpriteLayer(l) || dl == 2 || IsSpriteLayer(dl) || SpriteBehindBg(c, x, y))
         continue;
       row[x] = OverlayBlend(ov, Dim(c & 0x0fffffff), x, y);
       if (shadow_out)

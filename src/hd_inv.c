@@ -34,16 +34,25 @@
 #include "hud_it.h"
 #include "snes/ppu.h"
 #include "util.h"
+#include "messaging.h"
+#include "load_gfx.h"
+#include "assets.h"
+#include "hd_menu.h"
 
 // ---------------------------------------------------------------------------
 // State
 
-enum { kPageItems, kPageQuest };
+// The Map page (modern dungeon map) is the third page only with X for items
+// (MapAsPage); otherwise the dungeon map opens by itself with X (MapScreen)
+enum { kPageItems, kPageQuest, kPageMap };
 enum { kSlideFrames = 10 };
 enum { kOpenFrames = 12 };  // frames of the opening (232 px of scroll)
 enum { kPopFrames = 8 };    // frames of the push of a side arrow
 
 static int g_page;              // page shown
+static int g_prev_page;         // page sliding out
+static int g_open_page = -1;    // page to open the menu on (the map button)
+static int g_map_floor;         // floor shown by the dungeon map
 static int g_slide;             // frames of the page slide still to go
 static int g_slide_dir;         // +1: the new page comes from the right
 static int g_qcur;              // cursor of the Quest page (index in kQuest)
@@ -68,6 +77,33 @@ bool HdInv_Option(void) {
 bool HdInv_Enabled(void) {
   return g_config.modern_items && main_module_index == 14 && submodule_index == 1 &&
          IsPlayModule(saved_module_for_menu);
+}
+
+// A dungeon map can be opened here (as Module07_00_PlayerControl)
+static bool MapAvailable(void) {
+  return (uint8)cur_palace_index_x2 != 0xff && (uint8)dungeon_room_index != 0;
+}
+
+// Modern dungeon map as the third page of the modern item menu: with X for
+// items (the map button is then SELECT once an item is on X, see
+// DidPressButtonForMap, and L/R reach the page)
+static bool MapAsPage(void) {
+  return g_config.modern_map && g_config.modern_items && Hud_ItemOnX() && MapAvailable();
+}
+
+static int NumPages(void) {
+  return MapAsPage() ? 3 : 2;
+}
+
+bool HdInv_OpenMapPage(void) {
+  if (!MapAsPage())
+    return false;
+  g_open_page = kPageMap;
+  return true;
+}
+
+bool HdInv_MapScreen(void) {
+  return g_config.modern_map && main_module_index == 14 && submodule_index == 3;
 }
 
 int HdInv_MenuStep(void) {
@@ -108,24 +144,36 @@ typedef struct QuestPlace {
   bool dungeon;   // only shown in a dungeon
 } QuestPlace;
 
-static QuestPlace kQuest[11 + 3 + 7];
+static QuestPlace kQuest[11 + 3 + 7 + 1];
 static int kQuestCount;
 
+// Index of the first crystal in kQuest
+enum { kQuestFirstCrystal = 11 + 3 };
+
+// Mushroom on the Quest page: once the Magic Powder has taken its slot
+// among the items (Hud_GetQuestIconTiles)
+static bool QuestMushroom(void) {
+  return Hud_GetQuestIconTiles(kHudQuest_Mushroom) != NULL;
+}
+
+// Built on every use: the third row of equipment has 2 places, 3 with the
+// mushroom
 static void BuildQuestLayout(void) {
-  if (kQuestCount)
-    return;
-  // left part: equipment in rows of 3, 3 and 2 (centred), dungeon items below
+  bool mush = QuestMushroom();
+  // left part: equipment in rows of 3, 3 and 2 (centred; 3 with the
+  // mushroom, first), dungeon items below
   static const struct { int what; float col; int row; } kGrid[11] = {
     { kHudQuest_Sword, 0, 0 }, { kHudQuest_Shield, 1, 0 }, { kHudQuest_Armor, 2, 0 },
     { kHudQuest_Boots, 0, 1 }, { kHudQuest_Gloves, 1, 1 }, { kHudQuest_Flippers, 2, 1 },
-    { kHudQuest_MoonPearl, 0.5f, 2 }, { kHudQuest_HeartPieces, 1.5f, 2 },
+    { kHudQuest_MoonPearl, 0.5f, 2 }, { kHudQuest_HeartPieces, 1.5f, 2 },  // +0.5 with the mushroom
     { kHudQuest_Map, 0, 3 }, { kHudQuest_Compass, 1, 3 }, { kHudQuest_BigKey, 2, 3 },
   };
   int n = 0;
   for (int i = 0; i < 11; i++) {
     int row = kGrid[i].row;
     float top = row < 3 ? kHeadH + row * (kSlot + kQRowGap) : kQDungeonHead + kHeadH;
-    kQuest[n++] = (QuestPlace){ kGrid[i].what, kGrid[i].col * (kSlot + kGap) + kSlot / 2.0f,
+    float col = kGrid[i].col + (mush && row == 2 ? 0.5f : 0);
+    kQuest[n++] = (QuestPlace){ kGrid[i].what, col * (kSlot + kGap) + kSlot / 2.0f,
                                 top + kSlot / 2.0f, 0, row == 3 };
   }
   // right part: pendants in a triangle, crystals 2-3-2 (as the original boxes)
@@ -140,6 +188,8 @@ static void BuildQuestLayout(void) {
   };
   for (int i = 0; i < 7; i++)
     kQuest[n++] = (QuestPlace){ kHudQuest_Crystal0 + i, cx + kCry[i][0], cy + kCry[i][1], 8 };
+  // the mushroom last, so that the places before keep their index
+  kQuest[n++] = (QuestPlace){ kHudQuest_Mushroom, kSlot / 2.0f, kHeadH + 2 * (kSlot + kQRowGap) + kSlot / 2.0f, 0 };
   kQuestCount = n;
 }
 
@@ -165,7 +215,25 @@ static bool QuestVisible(int i) {
     return PendantsKnown();
   if (w >= kHudQuest_Crystal0 && w < kHudQuest_Crystal0 + 7)
     return CrystalsKnown();
-  return !kQuest[i].dungeon || InDungeon();
+  if (w == kHudQuest_Mushroom)
+    return QuestMushroom();
+  // with the modern dungeon map the dungeon items are only on the map
+  return !kQuest[i].dungeon || (InDungeon() && !g_config.modern_map);
+}
+
+// A place the cursor stops on: shown and with something in it (empty ones
+// are skipped, as on the Items page)
+static bool QuestOwned(int i) {
+  return QuestVisible(i) && Hud_GetQuestIconTiles(kQuest[i].what) != NULL;
+}
+
+// Where the cursor goes when its place is not there: the first place with
+// something in it (the clothes are always there)
+static int QuestFirst(void) {
+  for (int i = 0; i < kQuestCount; i++)
+    if (QuestOwned(i))
+      return i;
+  return 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -248,6 +316,7 @@ static const char *QuestName(int what) {
   case kHudQuest_Flippers: return !link_item_flippers ? "" : it ? "PINNE DI ZORA" : "ZORA'S FLIPPERS";
   case kHudQuest_MoonPearl: return !link_item_moon_pearl ? "" : it ? "PERLA LUNARE" : "MOON PEARL";
   case kHudQuest_HeartPieces: return it ? "PEZZI DI CUORE" : "PIECES OF HEART";
+  case kHudQuest_Mushroom: return !QuestMushroom() ? "" : it ? "FUNGO" : "MUSHROOM";
   case kHudQuest_Map: return !Hud_GetQuestIconTiles(what) ? "" : it ? "MAPPA" : "MAP";
   case kHudQuest_Compass: return !Hud_GetQuestIconTiles(what) ? "" : it ? "BUSSOLA" : "COMPASS";
   case kHudQuest_BigKey: return !Hud_GetQuestIconTiles(what) ? "" : it ? "GRANDE CHIAVE" : "BIG KEY";
@@ -392,6 +461,9 @@ static void Block(int x, int y, int size, uint32 col, float a) {
 
 static void DecodeTile(uint16 entry, uint32 *out, int stride) {
   Ppu *ppu = g_zenv.ppu;
+  // over the dungeon map module the HUD colours are the map's
+  // (hud_palette 1): the game's ones (hud_palette 0) from the ROM
+  const uint16 *cg = HdInv_MapScreen() ? kHudPalData : ppu->cgram;
   int tile = entry & 0x3ff, pal = entry >> 10 & 7;
   bool hf = entry & 0x4000, vf = entry & 0x8000;
   uint16 base = ppu->bgLayer[2].tileAdr + tile * 8;
@@ -400,19 +472,24 @@ static void DecodeTile(uint16 entry, uint32 *out, int stride) {
     for (int c = 0; c < 8; c++) {
       int bit = hf ? c : 7 - c;
       int v = (w >> bit & 1) | (w >> (8 + bit) & 1) << 1;
-      out[r * stride + c] = v ? (HdFx_Bgr15ToRgb(ppu->cgram[pal * 4 + v]) | 0xff000000) : 0;
+      out[r * stride + c] = v ? (HdFx_Bgr15ToRgb(cg[pal * 4 + v]) | 0xff000000) : 0;
     }
   }
 }
 
 // 16x16 icon centred on (cx, cy) (SNES pixels, the centre of its visible
 // pixels), with a dark outline of one pixel as in the modern HUD
-static void DrawIcon(const uint16 *t, float cx, float cy) {
-  uint32 img[16 * 16];
+static void DecodeIcon(const uint16 *t, uint32 *img) {
   DecodeTile(t[0], img, 16);
   DecodeTile(t[1], img + 8, 16);
   DecodeTile(t[2], img + 8 * 16, 16);
   DecodeTile(t[3], img + 8 * 16 + 8, 16);
+}
+
+// 16x16 picture (0 = transparent) centred on (cx, cy) with the outline
+static void DrawIconImg(const uint32 *src, float cx, float cy) {
+  uint32 img[16 * 16];
+  memcpy(img, src, sizeof(img));
   int bx0 = 16, by0 = 16, bx1 = -1, by1 = -1;
   for (int i = 0; i < 256; i++) {
     uint32 c = img[i];
@@ -444,6 +521,12 @@ static void DrawIcon(const uint16 *t, float cx, float cy) {
   for (int i = 0; i < 256; i++)
     if (img[i])
       Block(ox + (i & 15) * s, oy + (i >> 4) * s, s, img[i], 1);
+}
+
+static void DrawIcon(const uint16 *t, float cx, float cy) {
+  uint32 img[16 * 16];
+  DecodeIcon(t, img);
+  DrawIconImg(img, cx, cy);
 }
 
 // ---------------------------------------------------------------------------
@@ -556,11 +639,28 @@ static void Text(const char *s, int x, int y, int fp, uint32 col) {
   }
 }
 
-// Small capitals of the inventory headers (3x5, HudIt_SmallGlyph)
+// Small capitals of the inventory headers (3x5, HudIt_SmallGlyph), with
+// digits and '^' for the degree sign of the Italian floors (1°P)
+static const char *const *SmallGlyph(char c) {
+  static const char *const kDigit[10][5] = {
+    { "###", "#.#", "#.#", "#.#", "###" }, { ".#.", "##.", ".#.", ".#.", "###" },
+    { "##.", "..#", ".#.", "#..", "###" }, { "##.", "..#", ".#.", "..#", "##." },
+    { "#.#", "#.#", "###", "..#", "..#" }, { "###", "#..", "##.", "..#", "##." },
+    { ".##", "#..", "###", "#.#", "###" }, { "###", "..#", ".#.", ".#.", ".#." },
+    { "###", "#.#", "###", "#.#", "###" }, { "###", "#.#", "###", "..#", "##." },
+  };
+  static const char *const kDegree[5] = { "##", "##", "..", "..", ".." };
+  if (c >= '0' && c <= '9')
+    return kDigit[c - '0'];
+  if (c == '^')
+    return kDegree;
+  return HudIt_SmallGlyph(c);
+}
+
 static int SmallW(const char *s) {
   int w = 0;
   for (; *s; s++) {
-    const char *const *g = HudIt_SmallGlyph(*s);
+    const char *const *g = SmallGlyph(*s);
     w += (g ? (int)strlen(g[0]) : 3) + 1;
   }
   return w ? w - 1 : 0;
@@ -569,7 +669,7 @@ static int SmallW(const char *s) {
 static void SmallText(const char *s, float x, float y, uint32 col) {
   int s_ = g_d.s, ox = (int)floorf(x * s_ + 0.5f), oy = (int)floorf(y * s_ + 0.5f);
   for (; *s; s++) {
-    const char *const *g = HudIt_SmallGlyph(*s);
+    const char *const *g = SmallGlyph(*s);
     if (!g) {
       ox += 4 * s_;
       continue;
@@ -689,15 +789,21 @@ static bool NameFits(const char *name) {
 }
 
 // Name bar: the name in capitals, centred, in the size of the longest name
-static void NameBar(float x, float y, const char *name) {
-  Slot(x, y, kGridW, kBarH);
+// (fp: output pixels a font pixel)
+static void NameBarSized(float x, float y, const char *name, int fp) {
+  // the bar only when there is something to name
   if (!*name)
     return;
-  int s = g_d.s, fp = NameFontPixel();
+  Slot(x, y, kGridW, kBarH);
+  int s = g_d.s;
   int w = TextW(name) * fp, h = TextH() * fp;
   int ox = (int)floorf((x + kGridW / 2.0f) * s - w / 2.0f + 0.5f);
   int oy = (int)floorf((y + kBarH / 2.0f) * s - h / 2.0f + 0.5f);
   Text(name, ox, oy, fp, kColInk);
+}
+
+static void NameBar(float x, float y, const char *name) {
+  NameBarSized(x, y, name, NameFontPixel());
 }
 
 // ---------------------------------------------------------------------------
@@ -807,13 +913,13 @@ static void DrawQuestPage(float x, float y) {
   const char *le = it ? "EQUIPAGGIAMENTO" : "EQUIPMENT", *ld = it ? "OGGETTI LABIRINTO" : "DUNGEON ITEMS";
   const char *lp = it ? "AMULETI" : "PENDANTS", *lc = it ? "CRISTALLI" : "CRYSTALS";
   SmallText(le, lcx - SmallW(le) / 2.0f, y, kColInkSoft);
-  if (InDungeon())
+  if (InDungeon() && !g_config.modern_map)
     SmallText(ld, lcx - SmallW(ld) / 2.0f, y + kQDungeonHead, kColInkSoft);
   if (PendantsKnown())
     SmallText(lp, rcx - SmallW(lp) / 2.0f, y, kColInkSoft);
   // crystals header just above the first row of crystals
   if (CrystalsKnown())
-    SmallText(lc, rcx - SmallW(lc) / 2.0f, y + kQuest[kQuestCount - 7].y - 8 - kHeadH - 1, kColInkSoft);
+    SmallText(lc, rcx - SmallW(lc) / 2.0f, y + kQuest[kQuestFirstCrystal].y - 8 - kHeadH - 1, kColInkSoft);
   for (int i = 0; i < kQuestCount; i++) {
     const QuestPlace *q = &kQuest[i];
     if (!QuestVisible(i))
@@ -831,8 +937,8 @@ static void DrawQuestPage(float x, float y) {
       Digits(buf, cx + kSlot / 2.0f - 2, cy + kSlot / 2.0f - 2, 0xf8f8f8);
     }
   }
-  if (g_qcur >= kQuestCount || !QuestVisible(g_qcur))
-    g_qcur = 0;
+  if (g_qcur >= kQuestCount || !QuestOwned(g_qcur))
+    g_qcur = QuestFirst();
   const QuestPlace *c = &kQuest[g_qcur];
   float cx = x + c->x, cy = y + c->y;
   // the cursor stays on the place also while a side arrow is lit
@@ -851,36 +957,313 @@ static void DrawQuestPage(float x, float y) {
   NameBar(x, y + kPageH + kBarGap, name);
 }
 
+// ---------------------------------------------------------------------------
+// Map page (option ModernDungeonMap), laid out as the map of The Minish Cap:
+// the floors on the left (Link pointing at his floor, the skull of the
+// boss beside its floor, the cursor of the menu on the floor shown), the
+// floor of the original map on the right (its tiles pixel for pixel, in the
+// colours of the menu), the dungeon items below and the name of the dungeon
+// in the bar. The tiles come from the ROM (LoadDungeonMapChr), so the page
+// draws the same in the item menu and over the dungeon map module.
+
+enum {
+  kMapColW = 60,      // floors column
+  kMapAreaH = 102,    // floors and map, above the dungeon items
+  kFloorW = 28, kFloorH = 11, kFloorX = 19,
+  kFloorMapW = 80,    // 5x5 rooms of 16 pixels
+};
+
+enum { kColMapGrid = 0x3a3a3a };
+
+static uint16 g_map_chr[0x1000];  // VRAM words 0x5000-0x5fff of the dungeon map:
+                                  // the rooms, the skull, Link's spot
+static int g_map_chr_dung = -1;   // dungeon of g_map_chr
+static uint32 g_dicon[3][256];    // map, compass, big key
+static bool g_dicon_have[3];
+
+static void MapChrLoad(void) {
+  int dung = cur_palace_index_x2 >> 1;
+  if (g_map_chr_dung == dung || dung < 0 || dung >= 14)
+    return;
+  LoadDungeonMapChr(dung, g_map_chr);
+  g_map_chr_dung = dung;
+}
+
+// The three dungeon items, from the HUD tiles (DecodeTile takes the game's
+// HUD colours also over the dungeon map module, which loads its own: so
+// they show also after loading a state saved with the map open)
+static void CaptureDungeonIcons(void) {
+  for (int i = 0; i < 3; i++) {
+    const uint16 *t = Hud_GetQuestIconTiles(kHudQuest_Map + i);
+    g_dicon_have[i] = t != NULL;
+    if (t)
+      DecodeIcon(t, g_dicon[i]);
+  }
+}
+
+// Pixel of a 4bpp tile (16 words, as in VRAM)
+static int Chr4(const uint16 *chr, int r, int c) {
+  uint16 a = chr[r], b = chr[r + 8];
+  int bit = 7 - c;
+  return (a >> bit & 1) | (a >> (8 + bit) & 1) << 1 | (b >> bit & 1) << 2 | (b >> (8 + bit) & 1) << 3;
+}
+
+// Colours of the original map turned into the colours of the menu (the
+// marks of the map keep theirs)
+static uint32 MapColour(uint32 rgb) {
+  switch (rgb & 0xffffff) {
+  case 0x397be7: return 0xa4a4b4;  // rooms Link has been in
+  case 0x00396b: return 0x4a4a5a;  // rooms only the map shows
+  }
+  return rgb & 0xffffff;
+}
+
+// One floor of the original map, its top left at (x, y)
+static void DrawFloorMap(int floor, float x, float y) {
+  uint16 t[100];
+  DungeonMap_FloorTiles(floor, t);
+  int s = g_d.s, ox = (int)floorf(x * s + 0.5f), oy = (int)floorf(y * s + 0.5f);
+  // the grid of the rooms, under them (another layer of the original map:
+  // its lines one pixel lower than the rooms' tiles)
+  for (int k = 0; k <= 5; k++)
+    for (int j = 0; j <= 80; j++) {
+      Block(ox + k * 16 * s, oy + (1 + j) * s, s, kColMapGrid, 1);
+      Block(ox + j * s, oy + (1 + k * 16) * s, s, kColMapGrid, 1);
+    }
+  for (int i = 0; i < 100; i++) {
+    uint16 e = t[i];
+    // BG2 tiles from VRAM 0x2000 (BG12NBA): those of the map are at 0x5000
+    int adr = 0x2000 + (e & 0x3ff) * 16 - 0x5000, pal = e >> 10 & 7;
+    if (adr < 0 || adr >= 0x1000 || pal < 2)
+      continue;
+    for (int r = 0; r < 8; r++)
+      for (int c = 0; c < 8; c++) {
+        int v = Chr4(g_map_chr + adr, (e & 0x8000) ? 7 - r : r, (e & 0x4000) ? 7 - c : c);
+        if (!v)
+          continue;
+        uint32 rgb = MapColour(HdFx_Bgr15ToRgb(kPalette_PalaceMapBg[(pal - 2) * 16 + v]));
+        Block(ox + ((i % 10) * 8 + c) * s, oy + ((i / 10) * 8 + r) * s, s, rgb, 1);
+      }
+  }
+}
+
+// 8x8 sprite of the second name table (the map sheets at VRAM 0x5000, as
+// the attributes of the map sprites pick) into a 16x16 picture, colours from pal
+static void SpriteImg(int chr, const uint16 *pal, int ncol, uint32 *img) {
+  memset(img, 0, 256 * sizeof(uint32));
+  for (int r = 0; r < 8; r++)
+    for (int c = 0; c < 8; c++) {
+      int v = Chr4(g_map_chr + chr * 16, r, c);
+      if (v && v <= ncol)
+        img[r * 16 + c] = HdFx_Bgr15ToRgb(pal[v - 1]) | 0xff000000;
+    }
+}
+
+// The skull of the boss (sprite 0x31 in palette 1, as DungeonMap_DrawBossIcon).
+// It uses colours 1 and 5 of that palette, white and the dark outline, as
+// the map module has them: fixed here, since the page in the item menu
+// is drawn over the game's palettes
+static void DrawSkull(float cx, float cy) {
+  static const uint16 kSkullPal[5] = { 0x7fff, 0, 0, 0, 0x14a5 };
+  uint32 img[256];
+  SpriteImg(0x31, kSkullPal, 5, img);
+  DrawIconImg(img, cx, cy);
+}
+
+// Link's spot (sprite 0x34 with the three colours of the map sprites, as
+// DungeonMap_DrawBlinkingIndicator): the 8x8 sprite with its top left at
+// (x, y), without the outline of the icons, as the SNES draws it
+static void DrawLinkSpot(float x, float y) {
+  static const uint8 kPal[4] = { 0, 1, 2, 1 };
+  uint32 img[256];
+  SpriteImg(0x34, kPalette_PalaceMapSpr + kPal[frame_counter >> 2 & 3] * 7, 7, img);
+  int s = g_d.s;
+  int px = (int)floorf(x * s + 0.5f), py = (int)floorf(y * s + 0.5f);
+  for (int i = 0; i < 256; i++)
+    if (img[i])
+      Block(px + (i & 15) * s, py + (i >> 4) * s, s, img[i], 1);
+}
+
+// Link pointing at his floor with his hand, as on the SNES map
+// (DungeonMap_DrawLinkPointing): the pose the dungeon map module loads
+// (link_dma_graphics_index 0x250, from 0xa9c0 in the ROM, tile 0x14e of
+// kLinkGraphics; 0x1fc is the one of the world map), in OBJ palette 7,
+// or 0 with palette_swap_flag. Drawn as the SNES shows it (OAM tile 0,
+// no flips): the face with the hand at the bottom right
+static void DrawLinkPointing(float cx, float cy) {
+  uint32 img[256];
+  const uint16 *pal = &g_zenv.ppu->cgram[palette_swap_flag ? 0x80 : 0xf0];
+  for (int r = 0; r < 16; r++)
+    for (int half = 0; half < 2; half++) {
+      const uint8 *t = kLinkGraphics + (0x14e + half + (r >> 3) * 16) * 32 + (r & 7) * 2;
+      for (int b = 0; b < 8; b++) {
+        int v = (t[0] >> (7 - b) & 1) | (t[1] >> (7 - b) & 1) << 1 |
+                (t[16] >> (7 - b) & 1) << 2 | (t[17] >> (7 - b) & 1) << 3;
+        img[r * 16 + half * 8 + b] = v ? (HdFx_Bgr15ToRgb(pal[v]) | 0xff000000) : 0;
+      }
+    }
+  DrawIconImg(img, cx, cy);
+}
+
+// Floor names as on the map: 1F 2F B1, in Italian PT 1°P PS1 (as on GBA)
+static void FloorLabel(int f, char *out, int size) {
+  if (HudIt_Active()) {
+    if (f == 0)
+      snprintf(out, size, "PT");
+    else if (f > 0)
+      snprintf(out, size, "%d^P", f);
+    else
+      snprintf(out, size, "PS%d", -f);
+  } else {
+    if (f >= 0)
+      snprintf(out, size, "%dF", f + 1);
+    else
+      snprintf(out, size, "B%d", -f);
+  }
+}
+
+static void UpperName(const char *s, char *out, int size) {
+  int n = 0;
+  for (; s && *s && n < size - 1; s++)
+    out[n++] = *s >= 'a' && *s <= 'z' ? *s - 32 : *s;
+  out[n] = 0;
+}
+
+// Size of the dungeon names: the size of the item names, smaller when the
+// longest dungeon name of the language does not fit in it
+static int MapNameFontPixel(void) {
+  int fp = NameFontPixel(), longest = 1;
+  char buf[48];
+  for (int d = 0; d < 14; d++) {
+    UpperName(HdMenu_DungeonName(d), buf, sizeof(buf));
+    longest = IntMax(longest, TextW(buf));
+  }
+  fp = IntMin(fp, (kGridW - 12) * g_d.s / longest);
+  return IntMax(fp, 1);
+}
+
+static void MapFloorRange(int *lo, int *hi) {
+  DungeonMap_FloorRange(lo, hi);
+  if (*hi < *lo)
+    *hi = *lo;
+}
+
+static void DrawMapPage(float x, float y) {
+  MapChrLoad();
+  CaptureDungeonIcons();
+  int lo, hi;
+  MapFloorRange(&lo, &hi);
+  g_map_floor = g_map_floor < lo ? lo : g_map_floor > hi ? hi : g_map_floor;
+  int boss_floor = -100, bx = 0, by = 0;
+  bool boss = DungeonMap_BossSpot(&boss_floor, &bx, &by);
+  bool blink_on = (frame_counter & 0xf) < 10;  // the boss icon blinks as on the SNES
+  // floors, the highest on top; more room between them when they are few
+  int n = hi - lo + 1, gap = n <= 6 ? 4 : 2;
+  float total = n * (kFloorH + gap) - gap;
+  float top = y + floorf((kMapAreaH - total) / 2);
+  char label[8];
+  float cur_y = top;
+  for (int f = hi; f >= lo; f--) {
+    float fy = top + (hi - f) * (kFloorH + gap), fx = x + kFloorX;
+    bool on = f == g_map_floor;
+    SlotColor(fx, fy, kFloorW, kFloorH, on ? kColTabOn : kColSlot, on ? 0x6e6e6e : kColSlotHi);
+    FloorLabel(f, label, sizeof(label));
+    SmallText(label, fx + floorf((kFloorW - SmallW(label)) / 2.0f), fy + 3, on ? kColTabOnInk : kColInkSoft);
+    if (f == (int8)dung_cur_floor)
+      DrawLinkPointing(x + 8, fy + kFloorH / 2.0f);
+    if (boss && f == boss_floor && blink_on)
+      DrawSkull(fx + kFloorW + 7, fy + kFloorH / 2.0f);
+    if (on)
+      cur_y = fy;
+  }
+  Cursor(x + kFloorX, cur_y, kFloorW, kFloorH);
+  // the floor shown, in the middle of its slot
+  float mx = x + kMapColW, mw = kGridW - kMapColW;
+  Slot(mx, y, mw, kMapAreaH);
+  float ox = mx + floorf((mw - kFloorMapW) / 2), oy = y + floorf((kMapAreaH - kFloorMapW) / 2);
+  DrawFloorMap(g_map_floor, ox, oy);
+  int lx, ly;
+  if (DungeonMap_LinkSpot(&lx, &ly)) {
+    // Link's room: four corners around it, his spot blinking inside. As on
+    // the SNES (DungeonMap_DrawLocationMarker) the corners blink on his
+    // floor, white and brown (OBJ palettes 4 and 5) 4 frames each, brown
+    // while his spot is yellow, and stay red (palette 6), still, in the
+    // same place on the other floors
+    bool here = g_map_floor == (int8)dung_cur_floor;
+    float rx = ox + (lx & ~15), ry = oy + (ly & ~15);
+    uint32 corner = !here ? 0xbd395a : (frame_counter >> 2 & 1) ? 0x735a42 : 0xffffff;
+    // a 21x21 frame with arms of 6, 3-4 pixels out of the room, measured
+    // on the SNES map
+    float x0 = rx - 3, x1 = rx + 17, y0 = ry - 2, y1 = ry + 18;
+    for (int i = 0; i < 4; i++) {
+      float hx = (i & 1) ? x1 - 5 : x0, vx = (i & 1) ? x1 : x0;
+      float hy = (i & 2) ? y1 : y0, vy = (i & 2) ? y1 - 5 : y0;
+      RoundRect(hx, hy, 6, 1, 0, 0, corner, corner, 1);
+      RoundRect(vx, vy, 1, 6, 0, 0, corner, corner, 1);
+    }
+    if (here)
+      DrawLinkSpot(ox + lx - 3, oy + ly - 3);  // where the SNES puts the sprite
+  }
+  if (boss && boss_floor == g_map_floor && blink_on)
+    DrawSkull(ox + bx + 4, oy + by + 4);
+  // the dungeon items, where the Quest page has them
+  for (int i = 0; i < 3; i++) {
+    float sx = x + i * (kSlot + kGap), sy = y + kQDungeonHead + kHeadH;
+    Slot(sx, sy, kSlot, kSlot);
+    if (g_dicon_have[i])
+      DrawIconImg(g_dicon[i], sx + kSlot / 2.0f, sy + kSlot / 2.0f);
+  }
+  if (g_arrow)
+    return;
+  char name[48];
+  UpperName(HdMenu_DungeonName(cur_palace_index_x2 >> 1), name, sizeof(name));
+  NameBarSized(x, y + kPageH + kBarGap, name, MapNameFontPixel());
+}
+
 static void DrawPage(int page, float x, float y) {
   if (page == kPageItems)
     DrawItemsPage(x, y);
-  else
+  else if (page == kPageQuest)
     DrawQuestPage(x, y);
+  else
+    DrawMapPage(x, y);
 }
 
 static const char *PageName(int page) {
   bool it = HudIt_Active();
-  return page == kPageItems ? (it ? "OGGETTI" : "ITEMS") : (it ? "MISSIONE" : "QUEST");
+  if (page == kPageMap)
+    return it ? "MAPPA" : "MAP";
+  return page == kPageItems ? (it ? "OGGETTI" : "ITEMS") : (it ? "IMPRESA" : "QUEST");
 }
 
 static int TabH(void) {
   return TextH() + 5;
 }
 
-// Tabs above the panel: Items, Quest
-static void DrawTabs(float cx, float y) {
+// Page dir steps away from the one shown (L/R and the side arrows go round)
+static int PageAt(int dir) {
+  int n = NumPages();
+  return ((g_page + dir) % n + n) % n;
+}
+
+// Tabs above the panel: Items, Quest (and Map); the map opened by itself
+// has its tab alone
+static void DrawTabs(float cx, float y, bool map_screen) {
   int s = g_d.s, th = TabH();
-  float pad = 7, gap = 5, w[2];
-  for (int i = 0; i < 2; i++)
-    w[i] = TextW(PageName(i)) + 2 * pad;
-  float x = cx - (w[0] + w[1] + gap) / 2;
-  for (int i = 0; i < 2; i++) {
-    bool on = i == g_page;
+  int first = map_screen ? kPageMap : 0, n = map_screen ? 1 : NumPages();
+  float pad = 7, gap = 5, w[3], sum = gap * (n - 1);
+  for (int i = 0; i < n; i++)
+    sum += w[i] = TextW(PageName(first + i)) + 2 * pad;
+  float x = cx - sum / 2;
+  for (int k = 0; k < n; k++) {
+    int i = first + k;
+    float wi = w[k];
+    bool on = map_screen || i == g_page;
     uint32 fill = on ? kColTabOn : kColTabOff;
-    RoundRect(x, y, w[i], th, th / 2.0f, 0, fill, fill, on ? 1.0f : 0.92f);
+    RoundRect(x, y, wi, th, th / 2.0f, 0, fill, fill, on ? 1.0f : 0.92f);
     int tx = (int)floorf((x + pad) * s + 0.5f), ty = (int)floorf((y + (th - TextH()) / 2.0f) * s + 0.5f);
     Text(PageName(i), tx, ty, s, on ? kColTabOnInk : kColTabInk);
-    x += w[i] + gap;
+    x += wi + gap;
   }
 }
 
@@ -918,13 +1301,19 @@ static float EaseInOut(float t) {
   return t < 0.5f ? 4 * t * t * t : 1 - powf(-2 * t + 2, 3) / 2;
 }
 
-void HdInv_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
-  if (!HdInv_Enabled())
-    return;
-  float open = OpenAmount();
-  // state 0/1: the menu is being built, nothing to show yet
-  if (open <= 0)
-    return;
+// How far the dungeon map opened by itself is open, from the fades of the
+// original map (INIDISP 15 frames each way), which the screen does not do
+// with this map (ZeldaDrawPpuFrame keeps the game on the screen)
+static float MapOpenAmount(void) {
+  switch (overworld_map_state) {
+  case 0: return 1 - INIDISP_copy / 15.0f;   // the game fades out: the panel comes
+  case 1: case 2: case 3: case 4: return 1;
+  case 5: return INIDISP_copy / 15.0f;       // the map fades out: the panel goes
+  }
+  return 0;
+}
+
+static void DrawMenu(uint8 *pixels, int pitch, int width, int height, int scale, float open, bool map_screen) {
   // the page slide and the arrow push go on one step per game frame
   // (HdFx_GameSteps: also the game frames of the turbo)
   int steps = HdFx_GameSteps(&g_last_frame);
@@ -951,7 +1340,7 @@ void HdInv_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
   // slots move together
   float top = floorf((ch - total) / 2) - floorf((1 - e) * 6 + 0.5f);
   float px = floorf((cw - kPanelW) / 2), py = top + TabH() + kTabGap;
-  DrawTabs(cw / 2, top);
+  DrawTabs(cw / 2, top, map_screen);
   // soft shadow under the panel
   for (int i = 4; i >= 1; i--)
     RoundRect(px - i * 0.7f, py + 2 - i * 0.7f + i * 0.5f, kPanelW + i * 1.4f, kPanelH + i * 1.4f, 5 + i * 0.7f, 0, 0x000000, 0x000000, 0.10f);
@@ -959,6 +1348,11 @@ void HdInv_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
   RoundRect(px + 0.5f, py + 0.5f, kPanelW - 1, kPanelH - 1, 4.5f, 1, kColBorder, kColBorder, 1);
   RoundRect(px + 1.6f, py + 1.6f, kPanelW - 3.2f, kPanelH - 3.2f, 3.5f, 1.0f / scale, kColInner, kColInner, 0.8f);
   float ax = px + kPad, ay = py + kPad;
+  if (map_screen) {
+    // the map opened by itself: no other pages, no side arrows
+    DrawPage(kPageMap, ax, ay);
+    return;
+  }
   // the pages, clipped to the inside of the panel while they slide
   g_d.cx0 = (int)((px + 2) * scale), g_d.cx1 = (int)((px + kPanelW - 2) * scale);
   g_d.cy0 = (int)((py + 2) * scale), g_d.cy1 = (int)((py + kPanelH - 2) * scale);
@@ -967,21 +1361,37 @@ void HdInv_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
   if (g_slide > 0) {
     float f = EaseInOut(1 - (float)g_slide / kSlideFrames);
     float off = floorf(f * kPanelW + 0.5f);
-    DrawPage(g_page ^ 1, ax - g_slide_dir * off, ay);
+    DrawPage(g_prev_page, ax - g_slide_dir * off, ay);
     DrawPage(g_page, ax + g_slide_dir * (kPanelW - off), ay);
   } else {
     DrawPage(g_page, ax, ay);
   }
   // on an arrow: the name of the page it leads to
   if (g_arrow && g_slide == 0)
-    NameBar(ax, ay + kPageH + kBarGap, PageName(g_page ^ 1));
-  // arrows to the other page, on the sides of the page area, over the
+    NameBar(ax, ay + kPageH + kBarGap, PageName(PageAt(g_arrow)));
+  // arrows to the other pages, on the sides of the page area, over the
   // pages (they come into the panel a little: drawn before, the sliding
   // pages covered them)
   g_d.cx0 = 0, g_d.cy0 = 0, g_d.cx1 = width, g_d.cy1 = height;
   float acy = floorf(ay + kPageH / 2.0f);
   SideArrow(px, acy, -1);
   SideArrow(px + kPanelW, acy, 1);
+}
+
+void HdInv_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
+  if (HdInv_MapScreen()) {
+    float open = MapOpenAmount();
+    if (open > 0)
+      DrawMenu(pixels, pitch, width, height, scale, open, true);
+    return;
+  }
+  if (!HdInv_Enabled())
+    return;
+  float open = OpenAmount();
+  // state 0/1: the menu is being built, nothing to show yet
+  if (open <= 0)
+    return;
+  DrawMenu(pixels, pitch, width, height, scale, open, false);
 }
 
 // ---------------------------------------------------------------------------
@@ -1005,7 +1415,7 @@ static int QuestStep(int from, int dx, int dy) {
   int best = -1;
   float best_d = 1e9f;
   for (int i = 0; i < kQuestCount; i++) {
-    if (i == from || !QuestVisible(i))
+    if (i == from || !QuestOwned(i))
       continue;
     float d = StepScore(kQuest[i].x - a->x, kQuest[i].y - a->y, dx, dy);
     // of two places just as near (the two lower pendants from the upper
@@ -1034,10 +1444,93 @@ static int ItemStep(int slot, int dx, int dy) {
   return best;
 }
 
+// Floor shown by the map one up (dir 1) or down, within the dungeon
+static void MapStepFloor(int dir) {
+  int lo, hi;
+  MapFloorRange(&lo, &hi);
+  int f = g_map_floor + dir;
+  if (f < lo || f > hi)
+    return;
+  g_map_floor = f;
+  sound_effect_2 = 32;
+}
+
+bool HdInv_MapHandleInput(void) {
+  if (!HdInv_MapScreen())
+    return false;
+  uint8 h = filtered_joypad_H;
+  if (h & (kJoypadH_Up | kJoypadH_Down))
+    MapStepFloor((h & kJoypadH_Up) ? 1 : -1);
+  return true;
+}
+
+// The game frame under the dungeon map opened by itself: while the
+// original map fades the game out (state 0) the frame is kept, and it is
+// put back while the map is on (the map module has wiped the game layers)
+// and while the game comes back (state 8: Link is drawn again only after
+// it). Before the menu blur, which then works as under the item menu
+static uint32 *g_map_shot;
+static int g_map_shot_w, g_map_shot_h;
+static bool g_map_shot_ok;
+static int g_map_shot_sx, g_map_shot_sy;  // BG2 scroll of the frame kept
+extern int g_render_bias_x, g_render_bias_y;
+
+void HdInv_MapBackdrop(uint8 *pixels, int pitch, int width, int height) {
+  if (!HdInv_MapScreen()) {
+    g_map_shot_ok = false;
+    return;
+  }
+  int st = overworld_map_state;
+  if (st == 0) {
+    if (!g_map_shot_ok) {
+      // the map opens: its floor is Link's, the cursor beat starts again
+      g_map_floor = (int8)dung_cur_floor;
+      g_cursor_frames = 0;
+    }
+    if (g_map_shot_w != width || g_map_shot_h != height) {
+      free(g_map_shot);
+      g_map_shot = (uint32 *)malloc(sizeof(uint32) * width * height);
+      g_map_shot_w = width, g_map_shot_h = height;
+    }
+    if (!g_map_shot)
+      return;
+    for (int y = 0; y < height; y++)
+      memcpy(g_map_shot + y * width, pixels + y * pitch, width * 4);
+    g_map_shot_sx = BG2HOFS_copy2 + g_render_bias_x;
+    g_map_shot_sy = BG2VOFS_copy2 + g_render_bias_y;
+    g_map_shot_ok = true;
+  } else if (st <= 8 && HdInv_MapHasGame() && g_map_shot_w == width && g_map_shot_h == height) {
+    for (int y = 0; y < height; y++)
+      memcpy(pixels + y * pitch, g_map_shot + y * width, width * 4);
+  } else if (st <= 7) {
+    // no frame of the game (a state loaded with the map open): black, as
+    // the original map fades the game to, not the original map
+    for (int y = 0; y < height; y++)
+      memset(pixels + y * pitch, 0, width * 4);
+  }
+}
+
+// The frame of the game is kept for the map opened by itself (false after
+// loading a state saved with the map open: then the game comes back with
+// the fade of the original map)
+bool HdInv_MapHasGame(void) {
+  return g_map_shot_ok && g_map_shot && g_map_shot_w > 0;
+}
+
+// The shader paints the frame kept as the game (HdFx_SceneModule), anchored
+// where it was: the map module moves the BG2 scroll
+bool HdInv_MapShotScroll(int *x, int *y) {
+  if (!HdInv_MapScreen() || !HdInv_MapHasGame())
+    return false;
+  *x = g_map_shot_sx, *y = g_map_shot_sy;
+  return true;
+}
+
 // Changes page; the new one comes in from side dir. Each page keeps its
 // cursor where it was (L/R or a side arrow)
 static void SwitchPage(int dir) {
-  g_page ^= 1;
+  g_prev_page = g_page;
+  g_page = PageAt(dir);
   g_slide = kSlideFrames;
   g_slide_dir = dir;
   g_arrow = 0;
@@ -1049,8 +1542,8 @@ bool HdInv_HandleInput(void) {
   if (!HdInv_Enabled())
     return false;
   BuildQuestLayout();
-  if (g_qcur >= kQuestCount || !QuestVisible(g_qcur))
-    g_qcur = 0;
+  if (g_qcur >= kQuestCount || !QuestOwned(g_qcur))
+    g_qcur = QuestFirst();
   uint8 h = filtered_joypad_H, l = filtered_joypad_L;
   // L and R change page when no item is on them
   if (!Hud_ItemOnLR() && (l & (kJoypadL_L | kJoypadL_R))) {
@@ -1066,6 +1559,17 @@ bool HdInv_HandleInput(void) {
       SwitchPage(g_arrow);
     } else if (dx == -g_arrow) {
       g_arrow = 0;
+      sound_effect_2 = 32;
+    }
+    return true;
+  }
+  if (g_page == kPageMap) {
+    // Map page: up and down change the floor shown; left and right go on
+    // the side arrow when L and R hold items
+    if (dy)
+      MapStepFloor(-dy);
+    else if (dx && Hud_ItemOnLR()) {
+      g_arrow = dx;
       sound_effect_2 = 32;
     }
     return true;
@@ -1132,13 +1636,20 @@ void HdInv_BeforeRender(Ppu *ppu) {
   if (on && !g_was_open)
     g_arrow = 0, g_slide = 0, g_pop = 0, g_cursor_frames = 0;  // the menu opens: cursor on the page
   if (on && !g_was_open) {
+    // opened by the map button (MapAsPage): on the Map page, at Link's floor
+    if (g_open_page >= 0)
+      g_page = g_open_page;
+    g_open_page = -1;
+    if (g_page >= NumPages())
+      g_page = kPageItems;
+    g_map_floor = (int8)dung_cur_floor;
     // the free cursor starts on the item on Y
     g_icur = Hud_MenuSlotOf(hud_cur_item);
     if (g_icur < 0)
       g_icur = 0;
   }
   g_was_open = on;
-  if (!on)
+  if (!on && !HdInv_MapScreen())
     return;
   // the original menu (and the classic HUD, in the same layer) is not drawn
   g_saved_tm[0] = ppu->screenEnabled[0];

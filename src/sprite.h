@@ -133,6 +133,11 @@ void Sprite_SpawnSecret(int k);
 void Sprite_Main();
 void Oam_ResetRegionBases();
 void Sprite_TimersAndOam(int k);
+// Meno flash GBA: invece del carosello di palette (risveglio dell'Armos,
+// carica del Beamos) il contatore del colpo vale il timer + 20, come su GBA:
+// il nemico e' grigio e trema come se fosse colpito. Torna true se la regola
+// e' attiva: chi chiama allora non fa girare le palette
+bool Sprite_GbaHitFlash(int k);
 void Sprite_Get16BitCoords(int k);
 void Sprite_ExecuteSingle(int k);
 void Sprite_inactiveSprite(int k);

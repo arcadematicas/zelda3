@@ -303,6 +303,10 @@ static void RoomSeamPatch(Ppu *ppu, int width, int height) {
 static void ClearHiddenBands(Ppu *ppu, uint8 *pixels, size_t pitch, int width, int height) {
   if (ppu->mode == 7 || HdWorld_Active())
     return;
+  // modern dungeon map: the frame of the game kept from its opening (it
+  // was cleared before being kept), not the map module's narrow screen
+  if (HdInv_MapScreen() && overworld_map_state >= 1 && overworld_map_state <= 8)
+    return;
   int ext = (width - 256) / 2;
   int x0 = ext - ppu->extraLeftCur, x1 = ext + 256 + ppu->extraRightCur;
   int y1 = IntMin(224 + ppu->extraBottomCur, height);
@@ -644,11 +648,21 @@ void ZeldaDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
 
   // Lampi della pioggia come su GBA: fusione al posto della somma a meta'
   g_zenv.ppu->gbaBlend = GbaFlash_RainBlend();
+  g_zenv.ppu->gbaTint = GbaFlash_NightTint();
   // Screen brightness (INIDISP fades), one rule for everything: the PPU and
   // every HD effect draw at full brightness and the whole picture is dimmed
   // at the end of this function, so rain, rays, embers, flames... fade
   // to black with the game. Not with the 4x Mode 7 picture (no HD effects).
   // Set before PpuBeginDrawing, which builds the PPU's brightness tables
+  // modern dungeon map: no fade to black, the game stays behind the panel
+  // (HdInv_MapBackdrop)
+  // (without that frame, after loading a state saved with the map open,
+  // the game comes back with the fade of the original map)
+  bool map_keep = HdInv_MapScreen() && (overworld_map_state < 8 || HdInv_MapHasGame());
+  bool map_fb = g_zenv.ppu->forcedBlank;
+  uint8 map_bri = g_zenv.ppu->brightness;
+  if (map_keep)
+    g_zenv.ppu->forcedBlank = false, g_zenv.ppu->brightness = 15;
   int screen_bri = g_zenv.ppu->forcedBlank ? 0 : g_zenv.ppu->brightness;
   g_hd_screen_bri = screen_bri;
   uint8 game_bri = g_zenv.ppu->brightness;
@@ -803,6 +817,10 @@ void ZeldaDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
     // specchio: onda e bianco del gioco su tutto, aggiunte HD comprese
     HdWorld_WarpPost(pixel_buffer, (int)pitch, frame_w, height);
     HdFx_SoftIris(pixel_buffer, (int)pitch, frame_w, height);
+    // the modern dungeon map keeps the frame as it is shown
+    if (HdInv_MapScreen() && overworld_map_state == 0)
+      ClearHiddenBands(g_zenv.ppu, pixel_buffer, pitch, frame_w, height);
+    HdInv_MapBackdrop(pixel_buffer, (int)pitch, frame_w, height);
     HdFx_MenuBlur(pixel_buffer, (int)pitch, frame_w, height);
   }
   if (bri_post) {
@@ -813,6 +831,8 @@ void ZeldaDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
         row[x] = HdFx_DimRgb(row[x], screen_bri);
     }
   }
+  if (map_keep)
+    g_zenv.ppu->forcedBlank = map_fb, g_zenv.ppu->brightness = map_bri;
   ClearHiddenBands(g_zenv.ppu, pixel_buffer, pitch, frame_w, height);
   RoomSeamRestore(g_zenv.ppu);
 }

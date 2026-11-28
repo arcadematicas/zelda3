@@ -2337,6 +2337,12 @@ void LoadOverworldFromDungeon() {  // 82e4a3
     overworld_unk1_neg = -overworld_unk1;
     overworld_unk3_neg = -overworld_unk3;
   }
+  // Reality overlap (MiscBugFixes): the world is the one of the area Link
+  // comes out in. Dying in the Dark World before Agahnim set it to the Light
+  // World (Death_Func15): Link came out in the Dark World as Link, with the
+  // Light World music, and walking on mixed the two worlds
+  if (enhanced_features0 & kFeatures0_MiscBugFixes)
+    savegame_is_darkworld = overworld_screen_index & 0x40;
   Overworld_LoadNewScreenProperties();
 }
 
@@ -3848,6 +3854,44 @@ void Ancilla_TerminateWaterfallSplashes() {  // 8ffd3c
   }
 }
 
+// Bug fixes: Death Mountain's sky (both worlds), the clouds and the open sky
+// around the plateaus, is floor for the game (map8 0x16f, 0x17f, 0x1e3, cloud
+// edges 0x1d6-0x1dd), so bombs, pots, rocks and Link himself stood on it. It
+// is a pit now (Overworld_GetTileAttributeAtLocation) and everything acts as
+// on the game's pits: bombs fall, thrown pots and rocks break, and Link falls
+// and is back on the last ground he walked on with half a heart less, as in
+// the pits of area 0x05 (Overworld_FallsIntoSky).
+// The point (px, py) of the world is on Death Mountain (areas 0x03, 0x05 and
+// 0x07 of both worlds), with this fix on
+static bool Overworld_SkyFallArea(uint16 px, uint16 py) {
+  if (player_is_indoors || !(enhanced_features0 & kFeatures0_MiscBugFixes) || overworld_screen_index >= 0x80)
+    return false;
+  int sq = (py >> 9 & 7) * 8 + (px >> 9 & 7);
+  return (sq >= 3 && sq <= 7) || (sq >= 11 && sq <= 14);
+}
+
+bool Overworld_IsSkyPit(uint16 px, uint16 py, uint16 map8) {
+  if (!Overworld_SkyFallArea(px, py))
+    return false;
+  map8 &= 0x1ff;
+  return map8 == 0x16f || map8 == 0x17f || map8 == 0x1e3 || (map8 >= 0x1d6 && map8 <= 0x1dd);
+}
+
+// Link falling into a pit with no hole below (no entry in kFallHole_Pos, where
+// Overworld_GetPitDestination would take him to Chris Houlihan's room): the
+// sky of Death Mountain
+bool Overworld_FallsIntoSky(void) {
+  uint16 x = link_x_coord & ~7, y = link_y_coord & ~7;
+  if (!Overworld_SkyFallArea(x, y))
+    return false;
+  uint16 pos = ((y - overworld_offset_base_y) & overworld_offset_mask_y) << 3;
+  pos += ((x >> 3) - overworld_offset_base_x) & overworld_offset_mask_x;
+  for (int i = 36 / 2; i >= 0; i--)  // as Overworld_GetPitDestination
+    if (kFallHole_Pos[i] == pos && kFallHole_Area[i] == overworld_area_index)
+      return false;
+  return true;
+}
+
 void Overworld_GetPitDestination() {  // 9bb860
   uint16 x = (link_x_coord & ~7);
   uint16 y = (link_y_coord & ~7);
@@ -3874,6 +3918,13 @@ void Overworld_GetPitDestination() {  // 9bb860
 void Overworld_UseEntrance() {  // 9bbbf4
   // mondo unico: gli ingressi sono quelli dell'area corrente
   if (HdWorld_OutsideArea(link_x_coord, link_y_coord + 7))
+    return;
+  // Backdoor lockup (MiscBugFixes): no entrance while Link hops off a ledge
+  // (states 11-14). Hopping backwards from Spectacle Rock into the cave below
+  // loaded the cave with Link still in the hop and he stayed frozen. He goes
+  // in as soon as he lands
+  if (enhanced_features0 & kFeatures0_MiscBugFixes &&
+      link_player_handler_state >= 11 && link_player_handler_state <= 14)
     return;
   uint16 xc = link_x_coord >> 3, yc = link_y_coord + 7;
   uint16 pos = ((yc - overworld_offset_base_y) & overworld_offset_mask_y) * 8 +

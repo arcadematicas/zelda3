@@ -118,6 +118,8 @@ void LinkItem_Rod();
 // true while the item button btn (0 = Y, 1 = X, 2 = L, 3 = R) is held
 bool Link_ItemButtonHeld(int btn);
 bool Link_RodWalks(void);
+bool Link_BowWalks(void);
+bool Link_ItemWalks(void);
 void LinkRod_CancelInDoorway(void);
 // charged hammer (FsaItems): true during the swing of a charged blow
 bool Link_HammerBlowCharged(void);
@@ -149,6 +151,7 @@ void LinkState_SpinAttack();
 void LinkItem_Mirror();
 void DoSwordInteractionWithTiles_Mirror();
 void LinkState_CrossingWorlds();
+void Link_BackToMirrorSpot();
 void Link_PerformDesertPrayer();
 void HandleFollowersAfterMirroring();
 void LinkItem_Hookshot();

@@ -1423,7 +1423,15 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y) {
             color2 = fixed_color, color_map = half_color_map;
           }
           uint32 r2 = (color2 & 0x1f), g2 = ((color2 >> 5) & 0x1f), b2 = ((color2 >> 10) & 0x1f);
-          if (math_enabled_cur & 0x200) {  // subtractColor?
+          if ((math_enabled_cur & 0x200) && ppu->gbaTint) {  // GBA night: alpha blend
+            uint32 t = ppu->gbaTint;
+            r = (r * 10 + (t & 0x1f) * 11) >> 4;
+            g = (g * 10 + ((t >> 5) & 0x1f) * 11) >> 4;
+            b = (b * 10 + ((t >> 10) & 0x1f) * 11) >> 4;
+            if (r > 31) r = 31;
+            if (g > 31) g = 31;
+            if (b > 31) b = 31;
+          } else if (math_enabled_cur & 0x200) {  // subtractColor?
             r = (r >= r2) ? r - r2 : 0;
             g = (g >= g2) ? g - g2 : 0;
             b = (b >= b2) ? b - b2 : 0;
@@ -1476,7 +1484,14 @@ static void ppu_handlePixel(Ppu* ppu, int x, int y) {
     }
     // TODO: subscreen pixels can be clipped to black as well
     // TODO: math for subscreen pixels (add/sub sub to main)
-    if (mathEnabled) {
+    if (mathEnabled && ppu->subtractColor && ppu->gbaTint) {  // GBA night (gbaTint)
+      r = (r * 10 + (ppu->gbaTint & 0x1f) * 11) >> 4;
+      g = (g * 10 + ((ppu->gbaTint >> 5) & 0x1f) * 11) >> 4;
+      b = (b * 10 + ((ppu->gbaTint >> 10) & 0x1f) * 11) >> 4;
+      if (r > 31) r = 31;
+      if (g > 31) g = 31;
+      if (b > 31) b = 31;
+    } else if (mathEnabled) {
       if (ppu->subtractColor) {
         r -= (ppu->addSubscreen && secondLayer != 5) ? r2 : ppu->fixedColorR;
         g -= (ppu->addSubscreen && secondLayer != 5) ? g2 : ppu->fixedColorG;

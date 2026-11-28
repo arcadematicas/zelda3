@@ -391,6 +391,7 @@ enum { kAncilla_LinkSlots = 15, kAncilla_Slots = 20 };
 #define g_snes_lag_key (*(uint8*)(g_ram+0x1F59C))        // ending part timed as on the SNES (ZeldaRunFrame)
 #define g_snes_lag_hold (*(uint8*)(g_ram+0x1F59D))       // SNES lag frames still to wait there
 #define g_snes_lag_poly (*(uint8*)(g_ram+0x1F59E))       // the 3D Triforce drawn every second frame
+#define g_world_sprite_pal ((uint8*)(g_ram+0x1F5A0))     // 4 bytes: sp5l+1, sp6l+1 of the Light, then Dark World (0 = none)
 #define ancilla_arr26 ((uint8*)(g_ram+0x1F298))
 #define ancilla_arr25 ((uint8*)(g_ram+0x1F2AC))
 #define ancilla_arr22 ((uint8*)(g_ram+0x1F2C0))

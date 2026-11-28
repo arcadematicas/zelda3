@@ -778,8 +778,8 @@ static void HudDraw(uint8 *pixels, int pitch, int width, int height, int scale) 
   bool in_dialog = false, in_menu = InItemMenu();
   if (!ModernHudOn() || (!in_menu && !HudContext(&in_dialog)))
     return;
-  // modern item menu: no HUD while it is open
-  if (HdInv_Enabled())
+  // modern item menu and modern dungeon map: no HUD while they are open
+  if (HdInv_Enabled() || HdInv_MapScreen())
     return;
   Ppu *ppu = g_zenv.ppu;
   if (!(ppu->screenEnabled[0] & 4) || ppu->mode == 7)
@@ -979,6 +979,8 @@ static int g_mt_seq[kMtLines][kMtSlots], g_mt_written;
 // posizione di ogni carattere nella riga, fissata quando il gioco lo scrive:
 // una scelta riscrive solo il cursore e gli spazi davanti, le parole restano
 static uint8 g_mt_x[kMtLines][kMtSlots];
+// colour of each character (MtColor: 0 = normal white)
+static uint8 g_mt_col[kMtLines][kMtSlots];
 static float g_mt_reveal;
 // caselle del riquadro originale nascoste mentre disegna la PPU; the icon of
 // the item to choose (g_mt_kept) is drawn again in the band by DrawKeptIcon
@@ -1035,14 +1037,216 @@ static void MtClearLine(int line) {
   memset(g_mt_chars[line], kMtSpace, kMtSlots);
   memset(g_mt_seq[line], 0, sizeof(g_mt_seq[line]));
   memset(g_mt_x[line], 0, kMtSlots);
+  memset(g_mt_col[line], 0, kMtSlots);
   g_mt_len[line] = 0;
+}
+
+// Coloured words, as in Ocarina of Time: red for items, weapons and other
+// things that matter, blue for people, green for places. Only in the modern
+// text: the original text keeps its own colours. Colours of the OoT message
+// box, exactly (codes 0x41-0x43 of its text format)
+// Yellow (0x46) is used for the gold potion only
+enum { kMtColNone, kMtColRed, kMtColGreen, kMtColBlue, kMtColYellow };
+static const uint32 kMtColRgb[8] = { 0, 0xff3c3c, 0x46ff50, 0x505aff, 0xe1e132 };
+
+typedef struct MtWord { uint8 col; const char *s; } MtWord;
+#define R kMtColRed
+#define G kMtColGreen
+#define B kMtColBlue
+// Written as in the dialogues (case matters); a space also matches a new line.
+// The longest name found wins (Libro di Mudora over Mudora)
+static const MtWord kMtWordsIt[] = {
+  // items and things that matter
+  {R, "Triforza"}, {R, "Spada Suprema"}, {R, "Amuleti"}, {R, "Amuleto"},
+  {R, "Amuleto del Coraggio"}, {R, "Amuleto della Saggezza"}, {R, "Amuleto della Forza"},
+  {R, "Perla Lunare"}, {R, "Libro di Mudora"}, {R, "Specchio Magico"}, {R, "Specchio"},
+  {R, "Martello Magico"}, {R, "Grande Chiave"}, {R, "Corazza Blu"}, {R, "Corazza Rossa"},
+  {R, "Pozione Magica"}, {R, "Pozione Vita"}, {R, "Pozione Curatutto"}, {R, "Pozione d'Oro"},
+  {R, "Ampolla Magica"}, {R, "Fungo"}, {R, "Pala"}, {R, "Lanterna"}, {R, "Boomerang"},
+  {R, "Boomerang Magico"}, {R, "Mantello Magico"}, {R, "Mantello"}, {R, "Polvere Magica"},
+  {R, "Pinne di Zora"}, {R, "Guanti della Forza"}, {R, "Bracciali del Titano"},
+  {R, "Bussola"}, {R, "Mappa"}, {R, "Bacchetta del Ghiaccio"}, {R, "Bacchetta del Fuoco"},
+  {R, "Medaglione"}, {R, "Medaglione della Fiamma"}, {R, "Medaglione Sisma"},
+  {R, "Medaglione dell'Etere"}, {R, "Bastone di Somaria"}, {R, "Bastone di Byrna"},
+  {R, "Retino"}, {R, "Scudo Specchio"}, {R, "Calzari di Pegaso"}, {R, "Arpione"},
+  {R, "Ocarina"}, {R, "ocarina"}, {R, "Arco"}, {R, "Frecce"}, {R, "Frecce d'Argento"},
+  {R, "Bombe"}, {R, "Bomba"}, {R, "Super Bomba"}, {R, "Rupie"}, {R, "Rupia"},
+  {R, "Frammento di Cuore"}, {R, "Portacuori"}, {R, "Cristalli"}, {R, "Cristallo"}, {R, "Magia"},
+  {R, "Barra della Magia"}, {R, "Energia Magica"}, {R, "Giare Magiche"},
+  {R, "Magia della Fiamma"}, {R, "Grande Cataclisma"},
+  // people
+  {B, "Sahasrahla"}, {B, "Ganon"}, {B, "Ganondorf"}, {B, "Zelda"}, {B, "Principessa Zelda"},
+  {B, "Agahnim"}, {B, "Zora"}, {B, "Re di Hyrule"}, {B, "Re delle Tenebre"}, {B, "Kiki"},
+  {B, "Aginah"}, {B, "Cavalieri"}, {B, "Cavalieri di Hylia"}, {B, "Cavaliere"},
+  {B, "Sette saggi"}, {B, "Sette Saggi"}, {B, "Eroe"}, {B, "Cieco"}, {B, "Cieco il Ladrone"},
+  {B, "Hinox"}, {B, "Gargoyle"}, {B, "Hylia"}, {B, "Chris Houlihan"},
+  // places
+  {G, "Hyrule"}, {G, "Castello di Hyrule"}, {G, "Regno di Hylia"}, {G, "Mondo delle Tenebre"},
+  {G, "Mondo della Luce"}, {G, "Terra d'Oro"}, {G, "Monte Morte"}, {G, "Santuario"},
+  {G, "Bosco Perduto"}, {G, "Cascata dei Desideri"}, {G, "Villaggio Calbarico"},
+  {G, "Villaggio dei Reietti"}, {G, "Lago Hylia"}, {G, "Bottega Magica"},
+  {G, "Bottega delle Bombe"}, {G, "Deserto Mistero"}, {G, "Roccia Belvedere"},
+  {G, "Piramide"}, {G, "Piramide del Mondo delle Tenebre"}, {G, "Torre di Hera"},
+  {G, "torre sul Monte Morte"}, {G, "Torre sul Monte"}, {G, "Torre di Ganon"},
+  {G, "Palazzo dell'Est"}, {G, "Castello di Sabbia"}, {G, "Dedalo d'Acqua"},
+  {G, "Palazzo Cupo"}, {G, "Malapalude"}, {G, "Bosco d'Ossa"}, {G, "Forte Ghiaccio"},
+  {G, "Tana dei Ladroni"}, {G, "Rocca Tartaruga"},
+};
+// English and Redux (both namings where they differ)
+static const MtWord kMtWordsEn[] = {
+  // items and things that matter
+  {R, "Triforce"}, {R, "Master Sword"}, {R, "Pendants"}, {R, "Pendant"},
+  {R, "Pendant of Courage"}, {R, "Pendant Of Courage"}, {R, "Pendant of Wisdom"},
+  {R, "Pendant Of Wisdom"}, {R, "Pendant of Power"}, {R, "Pendant Of Power"},
+  {R, "Moon Pearl"}, {R, "Book of Mudora"}, {R, "Book Of Mudora"}, {R, "Magic Mirror"},
+  {R, "Magic Hammer"}, {R, "Hammer"}, {R, "Big Key"}, {R, "Blue Mail"}, {R, "Red Mail"},
+  {R, "Medicine of Life"}, {R, "Medicine Of Life"}, {R, "Medicine of Magic"},
+  {R, "Medicine Of Magic"}, {R, "Red Potion"}, {R, "Green Potion"}, {R, "Blue Potion"},
+  {R, "Gold Potion"}, {R, "Magic Decanter"}, {R, "Mushroom"}, {R, "Shovel"}, {R, "Lamp"},
+  {R, "Boomerang"}, {R, "Magical Boomerang"}, {R, "Magic Cape"}, {R, "Magic Powder"},
+  {R, "Flippers"}, {R, "Zora's Flippers"}, {R, "Power Glove"}, {R, "Titan's Mitt"},
+  {R, "Compass"}, {R, "Map"}, {R, "Ice Rod"}, {R, "Fire Rod"}, {R, "Medallion"},
+  {R, "Ether Medallion"}, {R, "Bombos Medallion"}, {R, "Quake Medallion"},
+  {R, "Cane of Somaria"}, {R, "Cane Of Somaria"}, {R, "Cane of Byrna"}, {R, "Cane Of Byrna"},
+  {R, "Hook Shot"}, {R, "Hookshot"}, {R, "Magic Bottle"}, {R, "Bug Catching Net"},
+  {R, "Bug-Catching Net"}, {R, "Mirror Shield"}, {R, "Pegasus Shoes"}, {R, "Flute"},
+  {R, "Bow"}, {R, "Arrows"}, {R, "Silver Arrows"}, {R, "Silver Arrow"}, {R, "Bombs"},
+  {R, "Bomb"}, {R, "Super Bomb"}, {R, "Rupees"}, {R, "Rupee"}, {R, "Piece of Heart"},
+  {R, "Piece Of Heart"}, {R, "Heart Container"}, {R, "Crystals"}, {R, "Crystal"},
+  {R, "Magic Meter"}, {R, "Magic Power"}, {R, "Golden Power"}, {R, "Power of Gold"},
+  {R, "Power Of Gold"}, {R, "Great Cataclysm"}, {R, "Ether"}, {R, "Bombos"}, {R, "Quake"},
+  // people
+  {B, "Sahasrahla"}, {B, "Ganon"}, {B, "Ganondorf"}, {B, "Zelda"}, {B, "Princess Zelda"},
+  {B, "Agahnim"}, {B, "Agahnim the Dark Wizard"}, {B, "Zora"}, {B, "Zoras"},
+  {B, "King of Hyrule"}, {B, "King Of Hyrule"}, {B, "King of Darkness"},
+  {B, "King Of Darkness"}, {B, "Kiki"}, {B, "Aginah"}, {B, "Knights"},
+  {B, "Knights of Hyrule"}, {B, "Knights Of Hyrule"}, {B, "Hero"}, {B, "Blind"},
+  {B, "Blind the Thief"}, {B, "Skeleton Knight"}, {B, "Hinox"}, {B, "Gargoyle"},
+  {B, "Hylia"}, {B, "Hylian"}, {B, "Hylians"}, {B, "Wise Men"}, {B, "Sages"},
+  {B, "Chris Houlihan"},
+  // places
+  {G, "Hyrule"}, {G, "Hyrule Castle"}, {G, "Dark World"}, {G, "Light World"},
+  {G, "Golden Land"}, {G, "Sacred Realm"}, {G, "Death Mountain"}, {G, "Sanctuary"},
+  {G, "Lost Woods"}, {G, "Waterfall of Wishing"}, {G, "Waterfall Of Wishing"},
+  {G, "Kakariko"}, {G, "Kakariko Village"}, {G, "Kakariko Town"}, {G, "Village of Outcasts"},
+  {G, "Village Of Outcasts"}, {G, "Lake Hylia"}, {G, "Magic Shop"}, {G, "Bomb Shop"},
+  {G, "Desert of Mystery"}, {G, "Desert Of Mystery"}, {G, "Spectacle Rock"},
+  {G, "Pyramid"}, {G, "Pyramid of Power"}, {G, "House of Lumberjacks"},
+  {G, "House Of Lumberjacks"}, {G, "Tower of Hera"}, {G, "Tower Of Hera"},
+  {G, "Tower of Ganon"}, {G, "Tower Of Ganon"}, {G, "Ganon's Tower"}, {G, "Agahnim's Tower"},
+  {G, "East Palace"}, {G, "Eastern Palace"}, {G, "Desert Palace"}, {G, "Swamp Palace"},
+  {G, "Palace of Darkness"}, {G, "Misery Mire"}, {G, "Skull Woods"}, {G, "Ice Palace"},
+  {G, "Thieves' Town"}, {G, "Turtle Rock"},
+};
+// The potion shop (assistant's list of the potions, messages 78 and 398):
+// only the colour of each potion is coloured (the names are not), gold in
+// yellow
+#define Y kMtColYellow
+static const MtWord kMtShopIt[] = {
+  {R, "rossa"}, {G, "verde"}, {B, "blu"}, {Y, "Oro"},
+};
+static const MtWord kMtShopEn[] = {
+  {R, "Red"}, {G, "Green"}, {B, "Blue"}, {Y, "Gold"},
+};
+#undef Y
+#undef R
+#undef G
+#undef B
+
+// A name in letter codes of the dialogue font (kTextAlphabet_US): 0-25 A-Z,
+// 26-51 a-z, 52-61 digits, 64 '-', 81 apostrophe, 89 space
+static int MtEncode(const char *s, uint8 *out, int max) {
+  int n = 0;
+  for (; *s && n < max; s++) {
+    char c = *s;
+    out[n++] = c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? 26 + c - 'a' :
+               c >= '0' && c <= '9' ? 52 + c - '0' : c == '-' ? 64 : c == '\'' ? 81 : kMtSpace;
+  }
+  return n;
+}
+
+// letters and digits, also the accented letters of the Italian font (95-104)
+static bool MtIsLetter(int c) {
+  return c < 62 || (c >= 95 && c <= 104);
+}
+
+// Colours of the names found in s (n codes) into col
+static void MtFindWords(const uint8 *s, int n, uint8 *col) {
+  const char *l = g_config.language;
+  bool it = l && StringEqualsNoCase(l, "it");
+  const MtWord *words = it ? kMtWordsIt : kMtWordsEn;
+  int count = it ? countof(kMtWordsIt) : countof(kMtWordsEn);
+  if (dialogue_message_index == 78 || dialogue_message_index == 398) {
+    words = it ? kMtShopIt : kMtShopEn;
+    count = it ? countof(kMtShopIt) : countof(kMtShopEn);
+  }
+  memset(col, 0, n);
+  for (int i = 0; i < n;) {
+    if (!MtIsLetter(s[i]) || (i && MtIsLetter(s[i - 1]))) {
+      i++;
+      continue;
+    }
+    int best = 0, best_col = 0;
+    for (int w = 0; w < count; w++) {
+      uint8 k[48];
+      if (MtEncode(words[w].s, k, 1) != 1 || k[0] != s[i])
+        continue;
+      int kn = MtEncode(words[w].s, k, sizeof(k)), j = i, m = 0;
+      for (; m < kn && j < n; m++) {
+        if (k[m] == kMtSpace) {
+          // a space matches one or more spaces or new lines
+          if (s[j] != kMtSpace)
+            break;
+          while (j < n && s[j] == kMtSpace)
+            j++;
+        } else if (s[j++] != k[m]) {
+          break;
+        }
+      }
+      if (m == kn && (j >= n || !MtIsLetter(s[j])) && j - i > best)
+        best = j - i, best_col = words[w].col;
+    }
+    if (best) {
+      memset(col + i, best_col, best);
+      i += best;
+    } else {
+      i++;
+    }
+  }
+}
+
+// Colours of the letters of the loaded message, in the order the game writes
+// them (g_mt_msg_col[n], see MtChar); worked out again only when the message
+// or the language changes
+static uint8 g_mt_msg_col[0x800];
+static int g_mt_ord;
+
+static void MtMessageColours(void) {
+  static uint8 s[0x800], real[0x800], col[0x800];
+  static uint32 last_hash;
+  static const char *last_lang;
+  int n = Text_MessageLetters(s, real, sizeof(s));
+  uint32 h = 2166136261u;
+  for (int i = 0; i < n; i++)
+    h = (h ^ s[i]) * 16777619u;
+  h ^= dialogue_message_index;
+  if (h == last_hash && last_lang == g_config.language)
+    return;
+  last_hash = h, last_lang = g_config.language;
+  MtFindWords(s, n, col);
+  int k = 0;
+  for (int i = 0; i < n; i++)
+    if (real[i])
+      g_mt_msg_col[k++] = col[i];
 }
 
 static int MtAdvance(int c);
 
 static void MtChar(int line, int slot, int c) {
+  int ord = g_mt_ord++;
   if ((unsigned)line >= kMtLines || (unsigned)slot >= kMtSlots)
     return;
+  g_mt_col[line][slot] = ord < (int)sizeof(g_mt_msg_col) ? g_mt_msg_col[ord] : 0;
   // come VWF_RenderSingle: subito dopo il carattere scritto prima
   g_mt_x[line][slot] = slot ? IntMin(g_mt_x[line][slot - 1] + MtAdvance(g_mt_chars[line][slot - 1]), 255) : 0;
   g_mt_chars[line][slot] = c;
@@ -1056,6 +1260,7 @@ static void MtLinesUp(void) {
     memcpy(g_mt_chars[i], g_mt_chars[i + 1], kMtSlots);
     memcpy(g_mt_seq[i], g_mt_seq[i + 1], sizeof(g_mt_seq[i]));
     memcpy(g_mt_x[i], g_mt_x[i + 1], kMtSlots);
+    memcpy(g_mt_col[i], g_mt_col[i + 1], kMtSlots);
     g_mt_len[i] = g_mt_len[i + 1];
   }
   MtClearLine(kMtLines - 1);
@@ -1090,7 +1295,22 @@ static void MtRebuild(void) {
     for (int j = 0; j < g_mt_len[i]; j++)
       g_mt_seq[i][j] = -1;  // gia' comparse
   }
+  // lines kept under a choice: their names found in the lines themselves
+  if (g_mt_len[0] | g_mt_len[1] | g_mt_len[2]) {
+    uint8 s[kMtLines * (kMtSlots + 1)], col[sizeof(s)];
+    int n = 0;
+    for (int i = 0; i < kMtLines; i++) {
+      memcpy(s + n, g_mt_chars[i], g_mt_len[i]);
+      n += g_mt_len[i];
+      s[n++] = kMtSpace;
+    }
+    MtFindWords(s, n, col);
+    for (int i = 0, p = 0; i < kMtLines; p += g_mt_len[i++] + 1)
+      memcpy(g_mt_col[i], col + p, g_mt_len[i]);
+  }
+  MtMessageColours();
   g_mt_written = 0;
+  g_mt_ord = 0;
   Text_ReplayMessage(MtChar, MtLinesUp);
   // pagine delle fanciulle (Correzioni minori GBA): le lettere spariscono da
   // sinistra a destra insieme alla cancellazione del testo classico (168 pixel
@@ -1271,6 +1491,8 @@ static void DrawModernLine(Canvas *cv, int x, int y, int line, int clip0, int cl
       const uint16 *g = kModernTextFont[c];
       // tasti A B X Y: colori SNES come i tasti dell'HUD (HdHud_ButtonColor)
       uint32 ink = c >= 91 && c <= 94 ? HdHud_ButtonColor("ABXY"[c - 91]) : 0;
+      // coloured names: the OoT colour on every line of the letter
+      uint32 word = kMtColRgb[g_mt_col[line][i] & 7];
       for (int r = 0; r < kModernTextRows; r++) {
         int yy = y + r + (pass == 0);
         if (yy < clip0 || yy >= clip1)
@@ -1281,7 +1503,8 @@ static void DrawModernLine(Canvas *cv, int x, int y, int line, int clip0, int cl
           if (pass == 0)
             BandPx(cv, px + b + 1, yy, 0x000000, 150 * alpha >> 8);
           else
-            BandPx(cv, px + b, yy, ink ? ink : r <= 1 ? 0xffffff : 0xeef2e4, alpha >= 256 ? -1 : alpha);
+            BandPx(cv, px + b, yy, ink ? ink : word ? word :
+                   r <= 1 ? 0xffffff : 0xeef2e4, alpha >= 256 ? -1 : alpha);
         }
       }
     }

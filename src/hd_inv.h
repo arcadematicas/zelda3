@@ -22,7 +22,24 @@ bool HdInv_HandleInput(void);
 // Around the PPU drawing: the original menu (BG3) is hidden
 void HdInv_BeforeRender(Ppu *ppu);
 void HdInv_AfterRender(Ppu *ppu);
-// Draws the menu in the frame (at the SNES resolution times scale)
+// Draws the menu in the frame (at the SNES resolution times scale); also
+// the modern dungeon map opened by itself
 void HdInv_Draw(uint8 *pixels, int pitch, int width, int height, int scale);
+
+// Modern dungeon map (option ModernDungeonMap). With X for items and the
+// modern item menu it is the third page of the menu: from
+// Module07_00_PlayerControl, true = the map button opens the menu on it.
+bool HdInv_OpenMapPage(void);
+// Otherwise it is drawn over the dungeon map module (14/3), with the game
+// kept on the screen behind it instead of the fades to black
+bool HdInv_MapScreen(void);
+bool HdInv_MapHasGame(void);
+bool HdInv_MapShotScroll(int *x, int *y);
+// From DungeonMap_HandleMovementInput: the arrows choose the floor; true =
+// the original floor scroll does not run
+bool HdInv_MapHandleInput(void);
+// From ZeldaDrawPpuFrame before the menu blur: keeps the game frame while
+// the map opens and puts it back while the map is on
+void HdInv_MapBackdrop(uint8 *pixels, int pitch, int width, int height);
 
 #endif  // ZELDA3_HD_INV_H_

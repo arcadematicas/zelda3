@@ -1250,6 +1250,19 @@ void Oam_ResetRegionBases() {  // 8683d3
   memcpy(oam_region_base, kOam_ResetRegionBases, 12);
 }
 
+// Fewer flashes (GBA): where the SNES runs an enemy through its palettes
+// with sprite_delay_main (Armos waking up, GBA 0x80e8066; Beamos charging,
+// 0x80f7cc2) the GBA sets the hit timer to that timer + 20 every frame: the
+// timer code turns it grey while above 20 and the OAM writer shakes it by
+// 2 pixels, as a hit enemy (Sprite_TimersAndOam, HdFx_GreyBeforeRender)
+bool Sprite_GbaHitFlash(int k) {
+  if (!(enhanced_features0 & kFeatures0_DimFlashesGba))
+    return false;
+  if (sprite_delay_main[k])
+    sprite_hit_timer[k] = sprite_delay_main[k] + 20;
+  return true;
+}
+
 void Sprite_TimersAndOam(int k) {  // 8683f2
   Sprite_Get16BitCoords(k);
 
@@ -1993,7 +2006,12 @@ bool Sprite_PrepOamCoordOrDoubleRet(int k, PrepOamCoordsRet *ret) {  // 86e41e
     // mondo continuo tutto attivo: i nemici dell'area continuano a muoversi
     // anche fuori dalla vista (senza disegnarsi, vedi Sprite_Main)
     // (nel gioco normale restano gli oggetti caduti, fino al loro tempo)
-    if (live ? HdWorld_KeepOffscreen(k) : HdWorld_KeepDropNormal(k)) {
+    // Invisible rock (MiscBugFixes): what Link holds is never culled. Jumping
+    // off a high ledge lifted it out of the camera and it vanished, leaving
+    // Link with his arms up and nothing to throw
+    if (enhanced_features0 & kFeatures0_MiscBugFixes && sprite_state[k] == 10) {
+      g_sprite_offscreen[k] = 1;
+    } else if (live ? HdWorld_KeepOffscreen(k) : HdWorld_KeepDropNormal(k)) {
       g_sprite_offscreen[k] = 1;
     } else {
       sprite_pause[k]++;

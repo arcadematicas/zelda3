@@ -20,6 +20,7 @@
 #include "assets.h"
 #include "hd_menu.h"
 #include "hd_hud.h"
+#include "hd_inv.h"
 #include "config.h"
 
 static void WorldMap_AddSprite(int spr, uint8 big, uint8 flags, uint8 ch, uint16 x, uint16 y);
@@ -288,7 +289,10 @@ void Module0E_Interface() {  // 80f800
   bool skip_run = false;
   if (player_is_indoors) {
     if (submodule_index == 3) {
-      skip_run = (overworld_map_state != 0 && overworld_map_state != 7);
+      // port fix: as on the SNES the room fades in (DungMap_RestoreOld,
+      // step 8) with Link and the sprites, paused, as in step 7; the port
+      // ran them only in step 7 and they showed up at the end of the fade
+      skip_run = (overworld_map_state != 0 && overworld_map_state < 7);
     } else {
       Dungeon_PushBlock_Handler();
     }
@@ -811,7 +815,10 @@ void Death_Func15(bool count_as_death) {  // 89f50f
   if (player_is_indoors)
     Dungeon_FlagRoomData_Quadrants();
   AdjustLinkBunnyStatus();
-  if (sram_progress_indicator < 3) {
+  // Reality overlap (MiscBugFixes): in a Dark World palace Link starts again
+  // at its entrance, still in the Dark World
+  if (sram_progress_indicator < 3 && !((enhanced_features0 & kFeatures0_MiscBugFixes) &&
+      player_is_indoors && cur_palace_index_x2 != 0xff && savegame_is_darkworld)) {
     savegame_is_darkworld = 0;
     if (!link_item_moon_pearl)
       ForceNonbunnyStatus();
@@ -2327,12 +2334,14 @@ void DungeonMap_DrawDungeonLayout(int pd) {  // 8ae579
     DungeonMap_DrawSingleRowOfRooms(i, ((292 + 128 * i + pd) & 0xfff) >> 1);
 }
 
-void DungeonMap_DrawSingleRowOfRooms(int i, int arg_x) {  // 8ae5bc
+// One row (i) of the rooms of a floor: 2x2 tile entries per room, rows of
+// stride entries (the floor number is passed: the modern map reads any floor)
+static void DungeonMap_RoomTilesRow(int floor, int i, uint16 *dst, int stride) {  // 8ae5bc
   uint16 t5 = kDungMap_Tab5[cur_palace_index_x2 >> 1];
   int dungmask = kUpperBitmasks[cur_palace_index_x2 >> 1];
 
-  for (int j = 0; j < 5; j++, arg_x += 2) {
-    int r14 = (uint8)(dungmap_cur_floor + (t5 & 0xf));
+  for (int j = 0; j < 5; j++, dst += 2) {
+    int r14 = (uint8)(floor + (t5 & 0xf));
     const uint8 *curp = GetDungmapFloorLayout();
     uint8 v = curp[r14 * 25 + i * 5 + j];
     uint16 yv, av;
@@ -2361,7 +2370,7 @@ void DungeonMap_DrawSingleRowOfRooms(int i, int arg_x) {  // 8ae5bc
     }
     av = ((link_dungeon_map & dungmask) || (r14 & 8)) ? r12 + r12_org : 0xb00;
   write_3:
-    messaging_buf[arg_x] = av;
+    dst[0] = av;
 
     r12 = kDungMap_Tab23[yv * 4 + 1], r12_org = r12;
     if (r12 != 0xB00 && (r14 & 4) == 0) {
@@ -2378,7 +2387,7 @@ void DungeonMap_DrawSingleRowOfRooms(int i, int arg_x) {  // 8ae5bc
     }
     av = ((link_dungeon_map & dungmask) || (r14 & 4)) ? r12 + r12_org : 0xb00;
   write_4:
-    messaging_buf[arg_x + 1] = av;
+    dst[1] = av;
 
     r12 = kDungMap_Tab23[yv * 4 + 2], r12_org = r12;
     if (r12 != 0xB00 && (r14 & 2) == 0) {
@@ -2395,7 +2404,7 @@ void DungeonMap_DrawSingleRowOfRooms(int i, int arg_x) {  // 8ae5bc
     }
     av = ((link_dungeon_map & dungmask) || (r14 & 2)) ? r12 + r12_org : 0xb00;
   write_5:
-    messaging_buf[arg_x + 32] = av;
+    dst[stride] = av;
 
     r12 = kDungMap_Tab23[yv * 4 + 3], r12_org = r12;
     if (r12 != 0xB00 && (r14 & 1) == 0) {
@@ -2412,8 +2421,66 @@ void DungeonMap_DrawSingleRowOfRooms(int i, int arg_x) {  // 8ae5bc
     }
     av = ((link_dungeon_map & dungmask) || (r14 & 1)) ? r12 + r12_org : 0xb00;
   write_6:
-    messaging_buf[arg_x + 33] = av;
+    dst[stride + 1] = av;
   }
+}
+
+void DungeonMap_DrawSingleRowOfRooms(int i, int arg_x) {
+  DungeonMap_RoomTilesRow(dungmap_cur_floor, i, &messaging_buf[arg_x], 32);
+}
+
+// Modern dungeon map (hd_inv.c): what the original map shows, read for any
+// floor. Floors of the dungeon: lowest and highest (0 = 1F, -1 = B1)
+void DungeonMap_FloorRange(int *lo, int *hi) {
+  uint16 t5 = kDungMap_Tab5[cur_palace_index_x2 >> 1];
+  *lo = -(t5 & 0xf);
+  *hi = (t5 >> 4 & 0xf) - 1;
+}
+
+// Tile entries of a floor: 10 rows of 10 (the 5x5 rooms of the original map)
+void DungeonMap_FloorTiles(int floor, uint16 *out) {
+  for (int i = 0; i < 5; i++)
+    DungeonMap_RoomTilesRow(floor, i, out + i * 20, 10);
+}
+
+// Link on the map of his floor (pixels of the 80x80 floor), as in
+// DungeonMap_DrawRoomMarkers
+bool DungeonMap_LinkSpot(int *x, int *y) {
+  int dung = cur_palace_index_x2 >> 1;
+  uint16 room = dungeon_room_index;
+  for (int i = 0; i != 3; i++) {
+    if (room == kDungMap_Tab21[i])
+      room = kDungMap_Tab22[i];
+  }
+  const uint8 *curp = GetDungmapFloorLayout() + (uint8)((kDungMap_Tab5[dung] & 0xf) + dung_cur_floor) * 25;
+  for (int i = 0; i < 25; i++) {
+    if (curp[i] == (uint8)room) {
+      *x = (i % 5) * 16 + ((link_x_coord & 0x1e0) >> 5);
+      *y = (i / 5) * 16 + ((link_y_coord & 0x1e0) >> 5);
+      return true;
+    }
+  }
+  return false;
+}
+
+// The boss icon (compass, boss not beaten): its floor and the top left of
+// the icon on that floor, as in DungeonMap_DrawBossIcon
+bool DungeonMap_BossSpot(int *floor, int *x, int *y) {
+  int dung = cur_palace_index_x2 >> 1;
+  if (save_dung_info[kDungMap_Tab25[dung]] & 0x800 || !(link_compass & kUpperBitmasks[dung]) || kDungMap_Tab28[dung] < 0)
+    return false;
+  int f = (int8)kDungMap_Tab28[dung];
+  const uint8 *curp = GetDungmapFloorLayout() + (uint8)((kDungMap_Tab5[dung] & 0xf) + f) * 25;
+  for (int j = 24; j >= 0; j--) {
+    if (curp[j] != 0xf && curp[j] == kDungMap_Tab25[dung]) {
+      uint16 xy = kDungMap_Tab37[dung];
+      *floor = f;
+      *x = (j % 5) * 16 + (xy >> 8);
+      *y = (j / 5) * 16 + (xy & 0xff);
+      return true;
+    }
+  }
+  return false;
 }
 
 void DungeonMap_DrawRoomMarkers() {  // 8ae823
@@ -2490,6 +2557,9 @@ void DungeonMap_HandleInput() {  // 8ae95b
 }
 
 void DungeonMap_HandleMovementInput() {  // 8ae979
+  // modern dungeon map: the arrows choose the floor shown (hd_inv.c)
+  if (HdInv_MapHandleInput())
+    return;
   DungeonMap_HandleFloorSelect();
   // Cambio di piano piu' rapido con la mappa del dungeon migliorata: tre
   // passi per frame
@@ -3009,6 +3079,26 @@ void Text_ReplayMessage(void (*on_char)(int line, int slot, int c), void (*on_li
     prev = k;
     pos += 1 + TEXTCMD_MULTIBYTE(cmd);
   }
+}
+
+// Modern text: the letters of the whole loaded message in the order
+// Text_ReplayMessage gives them (out[i], real[i] = 1), with a space (real[i]
+// = 0) for every new line or scroll, so that a name split over two lines is
+// still one name. Returns how many were written
+int Text_MessageLetters(uint8 *out, uint8 *real, int max) {
+  int n = 0;
+  for (int pos = 0; pos < 0x7f0 && n < max;) {
+    uint32 cmd = Text_DecodeCmd(messaging_text_buffer[pos], &messaging_text_buffer[pos + 1]);
+    int k = TEXTCMD_CMD(cmd);
+    if (k == kTextCmd_EndMessage)
+      break;
+    if (k == kTextCmd_IsLetter)
+      out[n] = TEXTCMD_PARAM(cmd), real[n++] = 1;
+    else if (k == kTextCmd_1 || k == kTextCmd_2 || k == kTextCmd_3 || k == kTextCmd_Scroll)
+      out[n] = 89, real[n++] = 0;
+    pos += 1 + TEXTCMD_MULTIBYTE(cmd);
+  }
+  return n;
 }
 
 // Testo moderno: larghezza delle righe di un pezzo di messaggio non ancora

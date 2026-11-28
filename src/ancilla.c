@@ -7,6 +7,7 @@
 #include "overworld.h"
 #include "tile_detect.h"
 #include "player.h"
+#include "player_oam.h"
 #include "misc.h"
 #include "messaging.h"
 #include "dungeon.h"
@@ -717,6 +718,45 @@ static const uint8 kRodPuffFlight[4] = {6, 6, 7, 8};
 static uint8 g_rod_puff[kAncilla_Slots];
 static uint16 g_rod_fire[kAncilla_Slots];  // each Fire Rod shot is a fire of its own (HdBurn_NewFire)
 
+// The FsaItems streams hurt an enemy kept in them as often as the SNES rod
+// can shoot it: one hit every kRodStreamHitEvery frames, the rod's swing
+// (LinkItem_Rod: delays 3, 3, 5, each one frame more) after which the next
+// press shoots again. Before this every flame restarted sprite_hit_timer and
+// the damage, given when it gets down to 24 (Sprite_MiniMoldorm_Recoil),
+// never came while the button was held. One rule for the flying flames or
+// ice puffs (Ancilla_CheckSpriteCollision_Single) and the burning flames
+// (Ancilla_CheckBasicSpriteCollision_Single)
+enum { kRodStreamHitEvery = 14 };
+static uint8 g_rod_stream_wait[16];  // per sprite slot, frames to the next hit
+
+static void RodStream_Tick(void) {
+  if (submodule_index)
+    return;
+  for (int j = 0; j < 16; j++)
+    if (g_rod_stream_wait[j])
+      g_rod_stream_wait[j]--;
+}
+
+// ancilla k is a flame or an ice puff of a stream. They look for enemies
+// every frame, not one frame in four as the game's shots: a puff lives a few
+// frames only and, with Link close to the enemy, it was gone before its frame
+// came; nor do the burning flames skip a flashing enemy, as a new shot of the
+// SNES rod hits it (the cadence is RodStream_MayHit's)
+static bool RodStream_Puff(int k) {
+  return (ancilla_type[k] == 2 || ancilla_type[k] == 0xb) && g_rod_puff[k];
+}
+
+// false: ancilla k is a flame or ice puff of a stream and sprite j was hit by
+// the stream less than kRodStreamHitEvery frames ago (it is touched, not hurt)
+static bool RodStream_MayHit(int k, int j) {
+  if (!RodStream_Puff(k))
+    return true;
+  if (g_rod_stream_wait[j])
+    return false;
+  g_rod_stream_wait[j] = kRodStreamHitEvery;
+  return true;
+}
+
 void AncillaAdd_FireRodShot(uint8 type, uint8 y) {  // 8880b3
   static const int8 kFireRod_X[4] = {0, 0, -8, 16};
   static const int8 kFireRod_Y[4] = {-8, 16, 3, 3};
@@ -809,9 +849,11 @@ void AncillaAdd_FireRodPuff(void) {
 
 // The Ice Rod held as the Fire Rod (FsaItems): a stream of short Ice Rod
 // shots, each one bursting as on a wall (Ancilla11_IceRodWallHit) after a few
-// steps of 3 pixels, about as far as the flames reach. Kept in g_rod_puff:
-// the steps left (0 = an ordinary shot)
-static const uint8 kIcePuffFlight[4] = {8, 9, 10, 10};
+// steps of 3 pixels, as far as the flames reach: a flame stops 53-61 pixels
+// ahead of Link (kRodPuffFlight steps of 4 from 16, then its drift), an ice
+// puff starts 20 ahead and bursts 53-59 ahead. Kept in g_rod_puff: the steps
+// left (0 = an ordinary shot)
+static const uint8 kIcePuffFlight[4] = {11, 11, 12, 13};
 
 static void IceRodPuff_Burst(int k) {
   ancilla_type[k] = 0x11;
@@ -906,6 +948,7 @@ void Ancilla_Main() {  // 888242
     return;
   HdBurn_Update();
   HdBurn_Bombs();
+  RodStream_Tick();
   Link_HammerRingTick();
   Ancilla_WeaponTink();
   Ancilla_ExecuteAll();
@@ -1478,7 +1521,8 @@ void Ancilla04_BeamHit(int k) {  // 888d19
 
 int Ancilla_CheckSpriteCollision(int k) {  // 888d68
   for (int j = 15; j >= 0; j--) {
-    if (ancilla_type[k] == 9 || ancilla_type[k] == 0x1f || ((j ^ frame_counter) & 3 | sprite_pause[j]) == 0) {
+    if (ancilla_type[k] == 9 || ancilla_type[k] == 0x1f || ((j ^ frame_counter) & 3 | sprite_pause[j]) == 0 ||
+        RodStream_Puff(k) && !sprite_pause[j]) {
       if ((sprite_state[j] >= 9 && (sprite_defl_bits[j] & 2 || !ancilla_objprio[k])) && ancilla_floor[k] == sprite_floor[j]) {
         if (Ancilla_CheckSpriteCollision_Single(k, j))
           return j;
@@ -1535,6 +1579,8 @@ skip:
     static const int8 kAncilla_CheckSpriteColl_RecoilY[4] = {-64, 64, 0, 0};
     if (sprite_type[j] == 0x92 && sprite_C[j] < 3)
       goto return_true_set_alert;
+    if (!RodStream_MayHit(k, j))
+      goto return_true_set_alert;
     i = ancilla_dir[k] & 3;
     sprite_x_recoil[j] = kAncilla_CheckSpriteColl_RecoilX[i];
     sprite_y_recoil[j] = kAncilla_CheckSpriteColl_RecoilY[i];
@@ -1576,6 +1622,17 @@ ProjectSpeedRet Ancilla_ProjectSpeedTowardsPlayer(int k, uint8 vel) {  // 888eed
 
   PairU8 right = Ancilla_IsRightOfLink(k);
   uint8 r13 = sign8(right.b) ? -right.b : right.b;
+  if (enhanced_features0 & kFeatures0_MiscBugFixes) {
+    // The distances were cut to 8 bits: with Link more than 127 pixels away
+    // the direction came out wrong and the returning boomerang wandered off
+    // (boomerang glitch, worse while dashing). Same ratio from the real
+    // distances, halved until they fit
+    int dy = (int16)(link_y_coord - Ancilla_GetY(k)), dx = (int16)(link_x_coord - Ancilla_GetX(k));
+    dy = dy < 0 ? -dy : dy, dx = dx < 0 ? -dx : dx;
+    while (dx > 127 || dy > 127)
+      dx >>= 1, dy >>= 1;
+    r12 = dy, r13 = dx;
+  }
   uint8 t;
   bool swapped = false;
   if (r13 < r12) {
@@ -1982,20 +2039,6 @@ static int Bomb_FizzleInRain(int k) {
   return 2;
 }
 
-// Various GBA fixes: Death Mountain's sky (both worlds), the clouds and the
-// open sky around the plateaus, is floor for the game (map8 0x16f, 0x17f,
-// 0x1e3, cloud edges 0x1d6-0x1dd): a bomb put or thrown there lay on the sky,
-// now it falls as into a pit
-static bool Bomb_OverSky(int k) {
-  if (player_is_indoors || !(enhanced_features0 & kFeatures0_GbaMinorFixes))
-    return false;
-  int si = BYTE(overworld_screen_index) & ~0x40;
-  if (si != 3 && si != 5 && si != 7)
-    return false;
-  uint16 e = Overworld_GetMap8AtLocation(Ancilla_GetX(k) >> 3, Ancilla_GetY(k)) & 0x1ff;
-  return e == 0x16f || e == 0x17f || e == 0x1e3 || (e >= 0x1d6 && e <= 0x1dd);
-}
-
 void Ancilla07_Bomb(int k) {  // 88955a
   if (submodule_index) {
     if (submodule_index == 8 || submodule_index == 16) {
@@ -2053,7 +2096,7 @@ label1:
         old_y = Ancilla_GetY(k) + dung_floor_y_vel;
         Ancilla_SetX(k, Ancilla_GetX(k) + dung_floor_x_vel);
       }
-    } else if (a == 0x20 || ((a & 0xf0) == 0xb0 && a != 0xb6 && a != 0xbc) || Bomb_OverSky(k)) {
+    } else if (a == 0x20 || ((a & 0xf0) == 0xb0 && a != 0xb6 && a != 0xbc)) {
       if (!(link_state_bits & 0x80)) {
         if (k + 1 == flag_is_ancilla_to_pick_up)
           flag_is_ancilla_to_pick_up = 0;
@@ -4059,8 +4102,10 @@ static const int8 kHammerHead_Y[4] = {-7, -5, -5, -5};
 static void ChargeTip(int *x, int *y) {
   int j = link_direction_facing >> 1;
   bool hammer = (link_item_in_hand & 2) != 0;
-  *x = link_x_coord + (hammer ? kHammerHead_X[j] : kBowTip_X[j]);
-  *y = link_y_coord + (hammer ? kHammerHead_Y[j] : kBowTip_Y[j]);
+  int dx, dy;
+  LinkOam_ItemWalkShift(&dx, &dy);  // the bow walking (Link_BowWalks)
+  *x = link_x_coord + dx + (hammer ? kHammerHead_X[j] : kBowTip_X[j]);
+  *y = link_y_coord + dy + (hammer ? kHammerHead_Y[j] : kBowTip_Y[j]);
 }
 
 // The bow drawn facing up (FsaItems): its flash and sparkles behind Link
@@ -5503,6 +5548,16 @@ void Ancilla27_Duck(int k) {  // 88dde8
         link_visibility_status = 0;
         tagalong_var5 = 0;
         link_pose_for_item = 0;
+        // Swim on land (MiscBugFixes): the bird always puts Link down on the
+        // ground. Taken while hopping into the water he landed swimming
+        if (enhanced_features0 & kFeatures0_MiscBugFixes) {
+          link_is_in_deep_water = 0;
+          link_auxiliary_state = 0;
+          link_incapacitated_timer = 0;
+          Link_ResetSwimmingState();
+          if (link_player_handler_state == kPlayerState_Swimming || link_player_handler_state == 6)
+            link_player_handler_state = kPlayerState_Ground;
+        }
         ancilla_y_vel[k] = 0;
         flag_is_link_immobilized = 0;
         link_disable_sprite_damage = 0;
@@ -5540,6 +5595,11 @@ void Ancilla27_Duck(int k) {  // 88dde8
   }
   link_state_bits = 0;
   link_picking_throw_state = 0;
+
+  // The bird took Link while the Pegasus Boots were charging or running and
+  // he landed still running: stairs then gave him the dash speed (flute glitch)
+  if (enhanced_features0 & kFeatures0_MiscBugFixes)
+    Link_CancelDash();
 
   bg1_x_offset = 0;
   bg1_y_offset = 0;
@@ -5691,7 +5751,7 @@ void SomariaBlock_CheckForTransitTile(int k) {  // 88e191
 
 int Ancilla_CheckBasicSpriteCollision(int k) {  // 88e1f9
   for (int j = 15; j >= 0; j--) {
-    if (((j ^ frame_counter) & 3 | sprite_pause[j] | sprite_hit_timer[j]) != 0)
+    if (RodStream_Puff(k) ? sprite_pause[j] != 0 : ((j ^ frame_counter) & 3 | sprite_pause[j] | sprite_hit_timer[j]) != 0)
       continue;
     if (sprite_state[j] < 9 || !(sprite_defl_bits[j] & 2) && ancilla_objprio[k])
       continue;
@@ -5719,6 +5779,8 @@ bool Ancilla_CheckBasicSpriteCollision_Single(int k, int j) {  // 88e23d
   }
   if (sprite_ignore_projectile[j])
     return false;
+  if (!RodStream_MayHit(k, j))
+    return true;
 
   int x = Ancilla_GetX(k) - 8, y = Ancilla_GetY(k) - 8 - ancilla_z[k];
   ProjectSpeedRet pt = Sprite_ProjectSpeedTowardsLocation(j, x, y, 80);
@@ -6363,7 +6425,9 @@ void RevivalFairy_Dust() {  // 88f3cf
 
 void RevivalFairy_MonitorHP() {  // 88f430
   if ((link_health_current == link_health_capacity || link_health_current == 0x38) && !is_doing_heart_animation) {
-    if (link_is_in_deep_water) {
+    // Metamorphosis fairy (MiscBugFixes): a bunny revived on deep water stays
+    // a bunny (he came back as Link in the Dark World without the Moon Pearl)
+    if (link_is_in_deep_water && !(link_is_bunny && (enhanced_features0 & kFeatures0_MiscBugFixes))) {
       link_some_direction_bits = 4;
       link_player_handler_state = kPlayerState_Swimming;
     } else if (link_is_bunny) {
@@ -6962,7 +7026,9 @@ void AncillaAdd_NockedArrow(void) {
   ancilla_H[k] = 0;
   ancilla_objprio[k] = 0;
   ancilla_floor[k] = link_is_on_lower_level;
-  Ancilla_SetXY(k, link_x_coord + kNockBow_X[j], link_y_coord + 8 + kShootBow_Y[j]);
+  int dx, dy;
+  LinkOam_ItemWalkShift(&dx, &dy);  // the bow walking (Link_BowWalks)
+  Ancilla_SetXY(k, link_x_coord + dx + kNockBow_X[j], link_y_coord + dy + 8 + kShootBow_Y[j]);
 }
 
 // The arrow just shot (FsaItems): it leaves from the string, where it was

@@ -88,5 +88,7 @@ enum {
   kHudQuest_Map, kHudQuest_Compass, kHudQuest_BigKey,
   kHudQuest_Pendant0, kHudQuest_Pendant1, kHudQuest_Pendant2,
   kHudQuest_Crystal0,  // + 0..6, the bits of link_has_crystals
+  // the mushroom, once the Magic Powder has taken its place among the items
+  kHudQuest_Mushroom = kHudQuest_Crystal0 + 7,
 };
 const uint16 *Hud_GetQuestIconTiles(int what);

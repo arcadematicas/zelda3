@@ -50,6 +50,8 @@ bool HdMenu_ButtonHintsOn(void);
 // Link entra da una porta del mondo esterno: se e' la porta principale di un
 // dungeon ne mostra il nome al centro
 void HdMenu_ShowDungeonName(void);
+// Name of dungeon d (cur_palace_index_x2 / 2), NULL out of range
+const char *HdMenu_DungeonName(int d);
 // Scritta del dungeon visibile: i nemici restano fermi finche' Link non si muove
 bool HdMenu_FreezeEnemies(void);
 // Input del fotogramma con la scritta del dungeon: tutto fermo, il primo tasto

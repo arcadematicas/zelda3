@@ -7,6 +7,7 @@
 #include "sprite.h"
 #include "assets.h"
 #include "hd_art.h"
+#include "config.h"
 
 // Allow this to be overwritten
 uint16 kGlovesColor[2] = {0x52f6, 0x376};
@@ -852,6 +853,17 @@ void InitializeTilesets() {  // 80e19b
   LoadBackgroundGraphics(&g_zenv.vram[0x3400], aux_bg_subset_2, 2, &g_ram[0x6c00]);
   LoadBackgroundGraphics(&g_zenv.vram[0x3800], aux_bg_subset_3, 1, &g_ram[0x7200]);
   LoadBackgroundGraphics(&g_zenv.vram[0x3c00], mt[7], 0, &g_ram[0x14000]);
+}
+
+// Modern dungeon map (hd_inv.c): the tiles of the rooms of the dungeon map
+// of dungeon dung, which the map module loads as sprite sheets at VRAM
+// 0x5000 (sprite_graphics_index 0x80 | dung), into dst (0x1000 words,
+// VRAM 0x5000-0x5fff), without touching VRAM
+void LoadDungeonMapChr(int dung, uint16 *dst) {
+  static uint8 tmp[0x4000];
+  const uint8 *p = kSpriteTilesets[0x80 | dung];
+  for (int i = 0; i < 4; i++)
+    LoadSpriteGraphics(dst + i * 0x400, p[i], tmp);
 }
 
 void LoadDefaultGraphics() {  // 80e2d0
@@ -1838,10 +1850,24 @@ void Overworld_LoadPalettes(uint8 bg, uint8 spr) {  // 8ed5a8
     overworld_palette_aux3_bp7_lo = d[2];
 
   d = kOwSprPalInfo + spr * 2;
+  // Color-changing soldiers (MiscBugFixes): an area without sprite colors of
+  // its own (-1) keeps the last ones of its world, not the last ones loaded.
+  // Out of a Dark World palace (Palace of Darkness, Misery Mire, Turtle Rock,
+  // Ganon's Tower) the green soldiers of the Light World came out gold,
+  // purple or orange
+  int w = (overworld_screen_index & 0x40) ? 2 : 0;
+  if (enhanced_features0 & kFeatures0_MiscBugFixes) {
+    if (d[0] < 0 && g_world_sprite_pal[w])
+      palette_sp5l = g_world_sprite_pal[w] - 1;
+    if (d[1] < 0 && g_world_sprite_pal[w + 1])
+      palette_sp6l = g_world_sprite_pal[w + 1] - 1;
+  }
   if (d[0] >= 0)
     palette_sp5l = d[0];
   if (d[1] >= 0)
     palette_sp6l = d[1];
+  g_world_sprite_pal[w] = palette_sp5l + 1;
+  g_world_sprite_pal[w + 1] = palette_sp6l + 1;
   Palette_Load_OWBG1();
   Palette_Load_OWBG2();
   Palette_Load_OWBG3();
@@ -2323,9 +2349,28 @@ void GbaFlash_RainStep(void) {
   CGADSUB_copy = 0x72;
 }
 
+// With the improved rain the game's layer stays at the GBA's 10/16 (the dark
+// storm) and the flash is the improved one, with these same times
+// (GbaFlash_RainLevel, StepLightning in hd_fx.c)
 uint8 GbaFlash_RainBlend(void) {
-  return (enhanced_features0 & kFeatures0_DimFlashesGba) && main_module_index == 9 &&
-         Overworld_RainActive() ? g_gba_rain_blend : 0;
+  if (!(enhanced_features0 & kFeatures0_DimFlashesGba) || main_module_index != 9 || !Overworld_RainActive())
+    return 0;
+  return g_config.fx_rain ? 10 : g_gba_rain_blend;
+}
+
+// Night at the start (Link's house before the uncle leaves): the SNES takes
+// the fixed colour (16,16,0) away from the scene, dark blue; the GBA
+// (0x8070f6c) lays a violet layer (colour 0x580c) over it at 11/16 with the
+// scene at 10/16 (BLDCNT 0x3c42, BLDALPHA 0x0a0b): violet pink
+uint16 GbaFlash_NightTint(void) {
+  if (!(enhanced_features0 & kFeatures0_DimFlashesGba) || !player_is_indoors || sram_progress_indicator ||
+      (sram_progress_flags & 0x10) || CGWSEL_copy != 2 || CGADSUB_copy != 0xb3)
+    return 0;
+  return 0x580c;
+}
+
+uint8 GbaFlash_RainLevel(void) {
+  return g_gba_rain_blend;
 }
 
 // SNES 0x30 + (frame_counter & 6): cambia palette ogni 2 fotogrammi. GBA:

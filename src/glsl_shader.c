@@ -3,6 +3,7 @@
 #include "glsl_shader.h"
 #include "hd_fx.h"
 #include "hd_world.h"
+#include "hd_inv.h"
 #include "util.h"
 #include "config.h"
 #include <stdio.h>
@@ -602,6 +603,9 @@ static void GlslShader_SetShaderVars(GlslShader *gs, RenderCtx *ctx, int pass) {
     float scroll_offset[2] = { (float)(ZELDA_BG2HOFS + g_render_bias_x), (float)(ZELDA_BG2VOFS + g_render_bias_y) };
     if (ZELDA_MAIN_MODULE == 20)  // prologo: sala del trono che scorre (Attract_ThroneRoom)
       scroll_offset[0] = (float)ZELDA_BG2HOFS_REG, scroll_offset[1] = (float)ZELDA_BG2VOFS_REG;
+    int msx, msy;  // modern dungeon map: where the frame of the game was kept
+    if (HdInv_MapShotScroll(&msx, &msy))
+      scroll_offset[0] = (float)msx, scroll_offset[1] = (float)msy;
     glUniform2fv(p->unif.ScrollOffset, 1, scroll_offset);
   }
   if (p->unif.GameModule >= 0)

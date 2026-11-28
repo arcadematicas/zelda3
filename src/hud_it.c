@@ -906,10 +906,212 @@ static void FloorLabelsToItalian(Ppu *ppu) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Weathervane of Kakariko: the letters N, E, S and W on the ground, written
+// with the initials of the dialogue language (west is "Ovest" in Italian, east
+// is "Osten" in German...). A new letter is drawn in the style of the game's
+// (letter colour on the badge colour, strokes 2 pixels wide, rows 3-12) on the
+// badge of the letter it replaces. The letters share their 8x8 tiles (the N is
+// the W turned), so only the four map entries of a letter point to four other
+// tiles, while the PPU draws the frame (HudIt_BeforeRender) or while an area
+// image is drawn (HudIt_AreaChr). Polish keeps N E S W, as its compasses do
+// (north and south both begin with P).
+
+enum { kCompassE, kCompassS, kCompassW, kCompassLetters };
+
+// Map entries (priority aside) of each letter, top left to bottom right, and
+// a checksum of its two 8x8 tiles in that order
+typedef struct CompassLetter {
+  uint16 entry[4];
+  uint16 tile[2];
+  uint32 sum;
+} CompassLetter;
+static const CompassLetter kCompassLetter[kCompassLetters] = {
+  { { 0x096f, 0x093f, 0x896f, 0x893f }, { 0x16f, 0x13f }, 0xebb566b1 },  // E
+  { { 0x093c, 0x093d, 0xc93d, 0xc93c }, { 0x13c, 0x13d }, 0xe9121131 },  // S
+  { { 0x093a, 0x493a, 0x093b, 0x493b }, { 0x13a, 0x13b }, 0x4cea61e1 },  // W
+};
+
+// New letters, 16 x 16 ('#' letter, the rest stays the badge)
+enum { kGlyphO, kGlyphOUml, kGlyphV, kGlyphL, kGlyphZ, kGlyphs };
+static const char *const kCompassGlyph[kGlyphs][10] = {  // rows 3-12
+  { ".....######.....", "....########....", "...###....###...", "...##......##...",
+    "...##......##...", "...##......##...", "...##......##...", "...###....###...",
+    "....########....", ".....######....." },  // O
+  { ".....##..##.....", ".....##..##.....", "................", ".....######.....",
+    "...###....###...", "...##......##...", "...##......##...", "...##......##...",
+    "...###....###...", ".....######....." },  // O with umlaut
+  { "...##......##...", "...##......##...", "...##......##...", "....##....##....",
+    "....##....##....", ".....##..##.....", ".....##..##.....", "......####......",
+    "......####......", ".......##......." },  // V
+  { "....####........", "....####........", ".....##.........", ".....##.........",
+    ".....##.........", ".....##.........", ".....##.........", ".....##.........",
+    "....#######.....", "....#######....." },  // L
+  { "....########....", "....########....", ".........###....", "........###.....",
+    ".......###......", "......###.......", ".....###........", "....###.........",
+    "....########....", "....########...." },  // Z
+};
+
+// The letter that takes the place of E, S and W in each language (-1: kept)
+typedef struct CompassLang {
+  const char *lang;
+  int8 glyph[kCompassLetters];
+} CompassLang;
+static const CompassLang kCompassLang[] = {
+  { "it", { -1, -1, kGlyphO } },
+  { "fr", { -1, -1, kGlyphO } },
+  { "fr-c", { -1, -1, kGlyphO } },
+  { "es", { -1, -1, kGlyphO } },
+  { "pt", { kGlyphL, -1, kGlyphO } },
+  { "de", { kGlyphO, -1, -1 } },
+  { "nl", { kGlyphO, kGlyphZ, -1 } },
+  { "sv", { kGlyphOUml, -1, kGlyphV } },
+};
+
+static const CompassLang *CompassLanguage(void) {
+  const char *l = g_config.language;
+  for (int i = 0; l && i < (int)countof(kCompassLang); i++)
+    if (StringEqualsNoCase(l, kCompassLang[i].lang))
+      return &kCompassLang[i];
+  return NULL;
+}
+
+static int Pixel4bpp(const uint16 *t, int x, int y) {
+  int b = 7 - x;
+  return (t[y] >> b & 1) | (t[y] >> (b + 8) & 1) << 1 |
+         (t[y + 8] >> b & 1) << 2 | (t[y + 8] >> (b + 8) & 1) << 3;
+}
+
+static bool IsCompassEntry(uint16 e, int letter, int q) {
+  return (e & ~0x2000) == kCompassLetter[letter].entry[q];
+}
+
+// The four 8x8 tiles (top left to bottom right, not flipped) of glyph g drawn
+// on the badge of letter `letter`, from the tiles at chr_base: false if they
+// are not the game's
+static bool MakeCompassTiles(const Ppu *ppu, int chr_base, int letter, int g, uint16 out[4][16]) {
+  const CompassLetter *cl = &kCompassLetter[letter];
+  uint16 t[2][16];
+  uint32 sum = 0;
+  for (int i = 0; i < 32; i++)
+    sum = sum * 31 + (t[i >> 4][i & 15] = ppu->vram[(chr_base + cl->tile[i >> 4] * 16 + (i & 15)) & 0x7fff]);
+  if (sum != cl->sum)
+    return false;
+  // the letter as the game draws it, and its two colours (the badge's is
+  // the most used one)
+  uint8 pix[16][16];
+  int count[16] = { 0 };
+  for (int q = 0; q < 4; q++) {
+    uint16 e = cl->entry[q];
+    const uint16 *tile = t[(e & 0x3ff) == cl->tile[0] ? 0 : 1];
+    for (int y = 0; y < 8; y++)
+      for (int x = 0; x < 8; x++) {
+        int p = Pixel4bpp(tile, e & 0x4000 ? 7 - x : x, e & 0x8000 ? 7 - y : y);
+        pix[(q >> 1) * 8 + y][(q & 1) * 8 + x] = p;
+        count[p]++;
+      }
+  }
+  int badge = 1, letter_col = 1;
+  for (int c = 1; c < 16; c++)
+    if (count[c] > count[badge])
+      badge = c;
+  for (int c = 1; c < 16; c++)
+    if (c != badge && (letter_col == badge || count[c] > count[letter_col]))
+      letter_col = c;
+  memset(out, 0, 4 * 16 * sizeof(uint16));
+  for (int y = 0; y < 16; y++)
+    for (int x = 0; x < 16; x++) {
+      if (!pix[y][x])
+        continue;  // outside the badge
+      bool on = y >= 3 && y < 13 && kCompassGlyph[g][y - 3][x] == '#';
+      int p = on ? letter_col : badge, b = 7 - (x & 7);
+      uint16 *o = out[(y >> 3) * 2 + (x >> 3)];
+      o[y & 7] |= (p & 1) << b | (p >> 1 & 1) << (b + 8);
+      o[(y & 7) + 8] |= (p >> 2 & 1) << b | (p >> 3 & 1) << (b + 8);
+    }
+  return true;
+}
+
+const uint16 *HudIt_AreaChr(const Ppu *ppu, int chr_base, const uint16 *entries, int q) {
+  static uint16 o[4][16];
+  const CompassLang *cl = CompassLanguage();
+  if (!cl)
+    return NULL;
+  for (int letter = 0; letter < kCompassLetters; letter++) {
+    if (cl->glyph[letter] < 0)
+      continue;
+    int i = 0;
+    while (i < 4 && IsCompassEntry(entries[i], letter, i))
+      i++;
+    if (i == 4)
+      return MakeCompassTiles(ppu, chr_base, letter, cl->glyph[letter], o) ? o[q] : NULL;
+  }
+  return NULL;
+}
+
+static uint16 *BgEntry(Ppu *ppu, int layer, int x, int y) {
+  const BgLayer *l = &ppu->bgLayer[layer];
+  int adr = l->tilemapAdr + (y & 31) * 32 + (x & 31);
+  if ((x & 32) && l->tilemapWider)
+    adr += 0x400;
+  if ((y & 32) && l->tilemapHigher)
+    adr += l->tilemapWider ? 0x800 : 0x400;
+  return &ppu->vram[adr & 0x7fff];
+}
+
+static void CompassToLanguage(Ppu *ppu) {
+  const CompassLang *cl = CompassLanguage();
+  if (!cl || ppu->mode != 1 || player_is_indoors || ppu->bgLayer[0].tileAdr != ppu->bgLayer[1].tileAdr)
+    return;
+  int chr = ppu->bgLayer[1].tileAdr;
+  struct { uint8 layer, x, y, letter; } found[4];
+  int n = 0;
+  for (int layer = 0; layer < 2; layer++)
+    for (int y = 0; y < 64; y++)
+      for (int x = 0; x < 64; x++)
+        for (int letter = 0; letter < kCompassLetters && n < 4; letter++)
+          if (cl->glyph[letter] >= 0 && IsCompassEntry(*BgEntry(ppu, layer, x, y), letter, 0) &&
+              IsCompassEntry(*BgEntry(ppu, layer, x + 1, y), letter, 1) &&
+              IsCompassEntry(*BgEntry(ppu, layer, x, y + 1), letter, 2) &&
+              IsCompassEntry(*BgEntry(ppu, layer, x + 1, y + 1), letter, 3))
+            found[n].layer = layer, found[n].x = x, found[n].y = y, found[n++].letter = letter;
+  if (!n)
+    return;
+  // four tiles for each letter, among those that no entry of BG1 and BG2
+  // shows, below the animated tiles (0x1c0) and the sprite graphics
+  uint8 used[0x400 / 8] = { 0 };
+  for (int layer = 0; layer < 2; layer++)
+    for (int i = 0; i < 64 * 64; i++) {
+      int t = *BgEntry(ppu, layer, i & 63, i >> 6) & 0x3ff;
+      used[t >> 3] |= 1 << (t & 7);
+    }
+  int limit = 0x1c0, spare[4 * 4], k = 0;
+  if (ppu->objTileAdr1 > chr && (ppu->objTileAdr1 - chr) / 16 < limit)
+    limit = (ppu->objTileAdr1 - chr) / 16;
+  for (int t = 1; t < limit && k < 4 * n; t++)
+    if (!(used[t >> 3] >> (t & 7) & 1))
+      spare[k++] = t;
+  for (int j = 0; j < n && 4 * j + 4 <= k; j++) {
+    uint16 o[4][16];
+    if (!MakeCompassTiles(ppu, chr, found[j].letter, cl->glyph[found[j].letter], o))
+      continue;
+    for (int q = 0; q < 4; q++) {
+      int adr = (chr + spare[4 * j + q] * 16) & 0x7fff;
+      SaveChr(ppu, adr);
+      SaveChr(ppu, (adr + 8) & 0x7fff);
+      for (int i = 0; i < 16; i++)
+        ppu->vram[(adr + i) & 0x7fff] = o[q][i];
+      uint16 *e = BgEntry(ppu, found[j].layer, found[j].x + (q & 1), found[j].y + (q >> 1));
+      SetMap(ppu, (int)(e - ppu->vram), (*e & 0x3c00) | spare[4 * j + q]);
+    }
+  }
+}
+
 void HudIt_BeforeRender(Ppu *ppu) {
   g_it_saved_chr_n = g_it_saved_map_n = 0;
   g_map_oam_changed = false;
   ScreensIt_BeforeRender(ppu);
+  CompassToLanguage(ppu);  // every language
   if (!HudIt_Active() || ppu->mode != 1)
     return;
   int tileadr = ppu->bgLayer[2].tileAdr;

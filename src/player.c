@@ -20,6 +20,10 @@
 #include "hd_cheats.h"
 
 static bool g_ApplyLinksMovementToCamera_called;
+// Pages (link coordinate >> 8) already applied to the quadrant in this frame
+static bool g_quadrant_pages_done;
+static uint8 g_quadrant_pages_frame;  // frame_counter of those pages (stairs call it outside Link_Main)
+static uint8 g_quadrant_page_x, g_quadrant_page_y;
 
 static const uint8 kSpinAttackDelays[] = { 1, 0, 0, 0, 0, 3, 0, 0, 1, 0, 3, 3, 3, 3, 4, 4, 1, 5 };
 static const uint8 kFireBeamSounds[] = { 1, 2, 3, 4, 0, 9, 18, 27 };
@@ -191,6 +195,7 @@ void Link_Main() {  // 878000
 
 
 
+  g_quadrant_pages_done = false;  // a new frame: no page change applied yet
   link_x_coord_prev = link_x_coord;
   link_y_coord_prev = link_y_coord;
   flag_unk1 = 0;
@@ -312,6 +317,16 @@ void HandleLink_From1D() {  // 878130
 }
 
 static void LinkRod_WalkEnd(void);
+static bool Link_ChargeHeldStill(void);
+
+// The mirror stops Link's move in the frame it is used: started in the same
+// frame as a ledge hop, he was warped while hopping (mirror on a dungeon
+// ledge: under the floor at the entrance, exploration glitch; on a Dark World
+// side ledge: back in mid-air, untouchable and drawn above everything).
+static bool Link_MirrorJustStarted() {
+  return main_module_index == 7 && submodule_index == 25 ||
+         link_player_handler_state == kPlayerState_Mirror;
+}
 
 void PlayerHandler_00_Ground_3() {  // 8781a0
   g_ApplyLinksMovementToCamera_called = false;
@@ -328,6 +343,7 @@ void PlayerHandler_00_Ground_3() {  // 8781a0
       // down don't assume this and change the module indexes randomly.
       // This also fixes a bug where bombos, ether, quake get aborted if you use spin attack at the same time.
       if ((enhanced_features0 & kFeatures0_MiscBugFixes) && (
+          Link_MirrorJustStarted() ||
           main_module_index == 14 && submodule_index != 2 ||
           link_player_handler_state == kPlayerState_Bombos ||
           link_player_handler_state == kPlayerState_Ether ||
@@ -362,7 +378,7 @@ void PlayerHandler_00_Ground_3() {  // 8781a0
     link_direction = 0;
   } else if (!link_is_transforming && (link_grabbing_wall & ~2) == 0 && (link_state_bits & 0x7f) == 0 &&
              ((link_state_bits & 0x80) == 0 || (link_picking_throw_state & 1) == 0) &&
-             (!link_item_in_hand || Link_RodWalks()) && !link_position_mode &&
+             (!link_item_in_hand || Link_ItemWalks()) && !link_position_mode &&
              (button_b_frames >= 9 || (button_mask_b_y & 0x20) != 0 || (button_mask_b_y & 0x80) == 0)) {
     // if_4
 
@@ -404,7 +420,10 @@ endif_3:
   Link_HandleDiagonalCollision();
   Link_HandleVelocity();
   Link_HandleCardinalCollision();
-  Link_HandleMovingAnimation_FullLongEntry();
+  if (Link_ChargeHeldStill())
+    link_animation_steps = 0;
+  else
+    Link_HandleMovingAnimation_FullLongEntry();
   if (link_unk_master_sword) getout_clear_vel: {
     link_y_vel = link_x_vel = 0;
   }
@@ -526,6 +545,12 @@ void Link_TempBunny_Func2() {  // 8783fa
 
   ResetAllAcceleration();
   Link_HandleYItem();
+  if ((enhanced_features0 & kFeatures0_MiscBugFixes) && Link_MirrorJustStarted()) {
+    link_x_vel = link_y_vel = 0;
+    fallhole_var1 = 0;
+    HandleIndoorCameraAndDoors();
+    return;
+  }
   uint8 dir;
   if (!(dir = force_move_any_direction & 0xf) && !(dir = joypad1H_last & kJoypadH_AnyDir)) {
     link_x_vel = link_y_vel = 0;
@@ -1643,7 +1668,8 @@ endif_1:
     if (player_is_indoors) {
       HandleLayerOfDestination();
     } else {
-      if ((uint8)overworld_screen_index != 5) {
+      // Bug fixes: also the sky of Death Mountain (Overworld_IsSkyPit)
+      if ((uint8)overworld_screen_index != 5 && !Overworld_FallsIntoSky()) {
         Overworld_GetPitDestination();
         main_module_index = 17;
         submodule_index = 0;
@@ -2544,7 +2570,8 @@ static bool Link_PayMagicQuietly(uint8 x) {
 enum { kRodPuffEvery = 4, kRodStreamPay = 32, kRodStreamSfx = 16 };
 static uint16 g_rod_stream;
 static bool g_rod_shot_waits;
-static bool g_rod_walk_speed;  // the stream gave Link the speed of the charged sword
+static bool g_rod_walk_speed;  // the stream or the bow gave Link the speed of the charged sword
+static uint8 g_bow_charge;
 
 // FsaItems: during the stream Link walks with the rod held out, at the speed
 // and with the steps of the charged sword (player_oam.c draws the rod)
@@ -2553,23 +2580,80 @@ bool Link_RodWalks(void) {
          Link_ItemButtonHeld(g_item_btn);
 }
 
+// FsaItems: the bow kept drawn while charging and once charged, Link walks
+// with it as with the charged sword (player_oam.c: the charged sword's body
+// walking, the bow moved with its steps, as the rod)
+bool Link_BowWalks(void) {
+  return g_config.fsa_items && (link_item_in_hand & 0x10) && player_handler_timer == 2 && g_bow_charge != 0 &&
+         Link_ItemButtonHeld(g_item_btn);
+}
+
+bool Link_ItemWalks(void) {
+  return Link_RodWalks() || Link_BowWalks();
+}
+
+// FsaItems, one rule for every item that charges (hammer, bow, rod stream):
+// held charging with Link not walking, no steps, so the tall grass at his feet
+// stays still (Link_HandleMovingAnimation_StartWithDash went on stepping from
+// the last walk, the item in hand skipping the reset of the steps)
+static uint8 g_hammer_charge;
+static bool Link_ChargeHeldStill(void) {
+  if (!g_config.fsa_items || Link_ItemWalks())
+    return false;
+  return (link_item_in_hand & 2) && player_handler_timer == 0 && g_hammer_charge != 0 ||
+         (link_item_in_hand & 0x10) && player_handler_timer == 2 && g_bow_charge != 0 ||
+         (link_item_in_hand & 1) && player_handler_timer == 2 && g_rod_stream != 0;
+}
+
+// The same walk for the rod stream and the drawn bow: the charged sword's
+// speed, the direction kept (LinkRod_WalkEnd gives them back)
+static void LinkItem_WalkStart(void) {
+  link_speed_setting = 12;
+  link_cant_change_direction |= 1;
+  g_rod_walk_speed = true;
+}
+
 // Walking into a door, or anything that starts a passage (doors, entrances,
 // stairs, scrolling to the next room or area), puts the rod away at once: Link
 // comes out at rest, as without the rod (the game's passages only clear
 // button_mask_b_y and left him with the rod in hand). Also from LinkOam_Main,
 // which runs in the passages too, where Link_Main does not
+
+// The dungeon's pauses that leave Link where he is (shutters opening when the
+// room is cleared, a door unlocked or blown open, pegs, floor plates, water,
+// brightness): the stream stops with the game and goes on after, the button
+// still held, as the flames (which wait for submodule_index 0)
+static bool LinkRod_PauseInPlace(void) {
+  if (main_module_index != 7)
+    return false;
+  switch (submodule_index) {
+  case 0x03: case 0x04: case 0x05: case 0x09: case 0x0a: case 0x0b:
+  case 0x0c: case 0x0d: case 0x16: case 0x17: case 0x1a:
+    return true;
+  }
+  return false;
+}
+
 void LinkRod_CancelInDoorway(void) {
-  if (!g_config.fsa_items || !(link_item_in_hand & 1) || !g_rod_stream ||
-      !(is_standing_in_doorway || submodule_index != 0 || (main_module_index != 7 && main_module_index != 9) ||
-        !(button_mask_b_y & 0x40)))
+  // the same for the bow walking drawn (Link_BowWalks)
+  bool rod = (link_item_in_hand & 1) && g_rod_stream;
+  bool bow = (link_item_in_hand & 0x10) && g_bow_charge && player_handler_timer == 2;
+  if (!g_config.fsa_items || !(rod || bow) ||
+      !(is_standing_in_doorway || (submodule_index != 0 && !LinkRod_PauseInPlace()) ||
+        (main_module_index != 7 && main_module_index != 9) || !(button_mask_b_y & 0x40)))
     return;
-  link_item_in_hand &= ~1;
+  link_item_in_hand &= rod ? ~1 : ~0x10;
   button_mask_b_y &= ~0x40;
   player_handler_timer = 0;
   link_delay_timer_spin_attack = 0;
-  link_debug_value_2 = 0;
+  if (rod)
+    link_debug_value_2 = 0;
   g_rod_stream = 0;
   g_rod_shot_waits = false;
+  if (bow) {
+    g_bow_charge = 0;
+    link_cant_change_direction &= ~1;
+  }
   if (g_rod_walk_speed) {
     g_rod_walk_speed = false;
     if (link_speed_setting == 12)
@@ -2580,7 +2664,7 @@ void LinkRod_CancelInDoorway(void) {
 
 // the stream over (or cut short: damage, falls), the sword's speed goes
 static void LinkRod_WalkEnd(void) {
-  if (!g_rod_walk_speed || Link_RodWalks())
+  if (!g_rod_walk_speed || Link_ItemWalks())
     return;
   g_rod_walk_speed = false;
   if (link_speed_setting == 12)
@@ -2651,9 +2735,7 @@ void LinkItem_Rod() {  // 879eef
     g_rod_shot_waits = false;
     if (LinkRod_Stream()) {
       link_delay_timer_spin_attack = 0;
-      link_speed_setting = 12;
-      link_cant_change_direction |= 1;
-      g_rod_walk_speed = true;
+      LinkItem_WalkStart();
       return;
     }
   }
@@ -2679,7 +2761,6 @@ out:
 // on what the hammer itself touches (sprite.c), a stronger shock in the
 // ground (HdFx_HammerWave) and, as the user asked (in FSA Force Gems come
 // out), outdoors a prize out of the ground hit, as often as with the shovel
-static uint8 g_hammer_charge;
 static bool g_hammer_blow_charged;
 
 static void Ground_RandomPrizeAt(int x, int y);
@@ -2833,8 +2914,6 @@ void LinkItem_Hammer() {  // 879f7b
 // up to 48; there two sparkle effects light up on the tip with a sound and the
 // arrow shot then is a charged one (its sparkles: Ancilla09_Arrow). In FSA the
 // charged arrow flies as fast as the plain one; here, as asked, twice as fast
-static uint8 g_bow_charge;
-
 static bool LinkBow_Charge(void) {
   if (!g_config.fsa_items || !Link_ItemButtonHeld(g_item_btn) || archery_game_out_of_arrows ||
       !link_num_arrows && !archery_game_arrows_left)
@@ -2868,6 +2947,7 @@ void LinkItem_Bow() {  // 87a006
   // the bow kept drawn while charging (FsaItems)
   if (player_handler_timer == 2 && LinkBow_Charge()) {
     link_delay_timer_spin_attack = 0;
+    LinkItem_WalkStart();  // walking with the bow drawn (Link_BowWalks)
     return;
   }
   player_handler_timer++;
@@ -3588,6 +3668,13 @@ void DoSwordInteractionWithTiles_Mirror() {  // 87a95c
   }
 }
 
+// Link back on the Dark World spot where he used the mirror (kept in the bird
+// travel slot 15, DoSwordInteractionWithTiles_Mirror)
+void Link_BackToMirrorSpot() {
+  link_x_coord = bird_travel_x_lo[15] | bird_travel_x_hi[15] << 8;
+  link_y_coord = bird_travel_y_lo[15] | bird_travel_y_hi[15] << 8;
+}
+
 void LinkState_CrossingWorlds() {  // 87a9b1
   uint8 t;
 
@@ -3609,6 +3696,13 @@ void LinkState_CrossingWorlds() {  // 87a9b1
     }
     if ((overworld_screen_index & 0x40) != last_light_vs_dark_world) {
 do_mirror:
+      // Death Mountain descent (MiscBugFixes): bounced back to the Dark World
+      // Link keeps the spot where he used the mirror. Moving one pixel while
+      // bounced he came back one pixel further each time, until the Light
+      // World spot was free on the bridge; from there the portal let him out
+      // over the gap of the Dark World bridge
+      if ((enhanced_features0 & kFeatures0_MiscBugFixes) && last_light_vs_dark_world)
+        Link_BackToMirrorSpot();
       submodule_index = 44;
       link_need_for_pullforrupees_sprite = 0;
       link_triggered_by_whirlpool_sprite = 1;
@@ -6692,7 +6786,7 @@ void Link_HandleMovingAnimation_StartWithDash() {  // 87e704
   } else if (submodule_index != kPlayerState_JumpOffLedgeDiag && (link_state_bits & 0x80) == 0) {
     if (bitmask_of_dragstate & 0x8d) {
       x = 12;
-    } else if (!draw_water_ripples_or_grass && !button_b_frames && !Link_RodWalks()) {
+    } else if (!draw_water_ripples_or_grass && !button_b_frames && !Link_ItemWalks()) {
       // else_6
       x = link_animation_steps;
       if (link_speed_setting == 6)
@@ -6844,6 +6938,18 @@ void ApplyLinksMovementToCamera() {  // 87e9d3
 
   link_y_page_movement_delta = (link_y_coord >> 8) - link_y_coord_safe_return_hi;
   link_x_page_movement_delta = (link_x_coord >> 8) - link_x_coord_safe_return_hi;
+  if (enhanced_features0 & kFeatures0_MiscBugFixes) {
+    // Quadrant glitch: called again in the same frame (spin attack with a
+    // recoil, a conveyor or a Somaria platform) the same page change was
+    // applied twice, flipping the quadrant back and moving the camera bounds
+    // twice. Only what changed since the last call of this frame counts
+    if (g_quadrant_pages_done && g_quadrant_pages_frame == frame_counter) {
+      link_y_page_movement_delta = (link_y_coord >> 8) - g_quadrant_page_y;
+      link_x_page_movement_delta = (link_x_coord >> 8) - g_quadrant_page_x;
+    }
+    g_quadrant_pages_done = true, g_quadrant_pages_frame = frame_counter;
+    g_quadrant_page_x = link_x_coord >> 8, g_quadrant_page_y = link_y_coord >> 8;
+  }
 
   if (link_x_page_movement_delta) {
     if (sign8(link_x_page_movement_delta))

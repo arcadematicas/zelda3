@@ -53,6 +53,9 @@ uint8 Overworld_GetTileAttributeAtLocation(uint16 x, uint16 y) {  // 80882e
   // acqua congelata (hd_burn.c): ghiaccio come quello del Palazzo del
   // Ghiaccio, per Link, i nemici e gli oggetti
   rv = TileDetect_FrozenWaterAttr(rv, x, y);
+  // Bug fixes: Death Mountain's sky is a pit (Overworld_IsSkyPit)
+  if (Overworld_IsSkyPit(x << 3, y, t))
+    rv = 0x20;
   // Correzioni minori GBA: scale della Torre di Ganon (area 0x43). Sotto il
   // bordo del balcone le caselle della scalinata (map8 0x12e/0x13e/0x13f, x
   // 2288-2319, y 104-127) sono pavimento: Link, coperto dal balcone, ci andava

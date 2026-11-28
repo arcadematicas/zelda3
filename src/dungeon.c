@@ -2,6 +2,7 @@
 #include "snes/snes_regs.h"
 #include "variables.h"
 #include "dungeon.h"
+#include "hd_inv.h"
 #include "nmi.h"
 #include "hud.h"
 #include "load_gfx.h"
@@ -3721,6 +3722,10 @@ void Dungeon_LoadHeader() {  // 81b564
   palette_sp0l = dpi->pal1;
   palette_sp5l = dpi->pal2;
   palette_sp6l = dpi->pal3;
+  // remembered for the areas of the same world without colors of their own
+  // (Overworld_LoadPalettes)
+  g_world_sprite_pal[savegame_is_darkworld ? 2 : 0] = palette_sp5l + 1;
+  g_world_sprite_pal[savegame_is_darkworld ? 3 : 1] = palette_sp6l + 1;
   aux_tile_theme_index = hdr_ptr[2];
   sprite_graphics_index = hdr_ptr[3] + 0x40;
   dung_hdr_collision_2 = hdr_ptr[4];
@@ -6676,7 +6681,8 @@ void Module07_00_PlayerControl() {  // 8288de
     } else if (DidPressButtonForMap()) {  // x
       if ((uint8)cur_palace_index_x2 != 0xff && (uint8)dungeon_room_index) {
         overworld_map_state = 0;
-        submodule_index = 3;
+        // modern dungeon map as a page of the modern item menu: the menu opens on it
+        submodule_index = HdInv_OpenMapPage() ? 1 : 3;
         saved_module_for_menu = main_module_index;
         main_module_index = 14;
         return;
@@ -6691,6 +6697,39 @@ void Module07_00_PlayerControl() {  // 8288de
     Hud_HandleItemSwitchInputs();
   }
   Link_Main();
+  Dungeon_KeepQuadrantWithLink();
+}
+
+// Quadrant glitch, every other way in (moving diagonally across a quadrant
+// line on the frame an edge transition starts while hurt or casting a
+// medallion, as in the Desert Palace): on an axis where the room is split in
+// two quadrants the camera bounds of the quadrant (room_bounds a0/a1) start on
+// Link's 256-pixel page, in every entrance and room (checked on all of them).
+// When they do not, the quadrant went wrong: each bound goes back to Link's
+// page (keeping its low byte) and the quadrant flips with every odd page a0 moved
+static bool Dungeon_KeepQuadrantAxis(RoomBounds *r, uint16 coord, uint8 *quadrant, uint8 flip) {
+  uint16 page = coord & 0xff00;
+  if ((r->a0 & 0xff00) == page && (r->a1 & 0xff00) == page)
+    return false;
+  if (((r->a0 ^ page) >> 8) & 1)
+    *quadrant ^= flip;
+  r->a0 = page | (r->a0 & 0xff), r->a1 = page | (r->a1 & 0xff);
+  return true;
+}
+
+void Dungeon_KeepQuadrantWithLink() {
+  if (!(enhanced_features0 & kFeatures0_MiscBugFixes) || main_module_index != 7 || submodule_index != 0 ||
+      !player_is_indoors || is_standing_in_doorway)
+    return;
+  bool changed = false;
+  if (!(quadrant_fullsize_x >> 1))
+    changed |= Dungeon_KeepQuadrantAxis(&room_bounds_x, link_x_coord, &link_quadrant_x, 1);
+  if (!(quadrant_fullsize_y >> 1))
+    changed |= Dungeon_KeepQuadrantAxis(&room_bounds_y, link_y_coord, &link_quadrant_y, 2);
+  if (changed) {
+    Dungeon_AdjustQuadrant();
+    SetAndSaveVisitedQuadrantFlags();
+  }
 }
 
 // Transizioni veloci: le fasi in cui il gioco prepara il passaggio con Link

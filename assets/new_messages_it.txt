@@ -1,3 +1,4 @@
 # Messaggi aggiunti da Zelda3 HD, in fondo al file dei dialoghi se mancano
-# (compile_resources.py, add_new_messages). 398: pozione d'oro (GoldPotion)
-398: Ih ih, grazie! Questa è una[2]medicina molto efficace. Ne do[3]solo una al giorno, ma ridà[Waitkey][Scroll]energia e Magia, e fa caricare[Scroll]più in fretta la spada.
+# (compile_resources.py, add_new_messages). 398: pozione d'oro (GoldPotion), 399: bottega con la pozione d'oro in vendita
+398: Eh eh! Grazie mille! E' una[2]medicina molto efficace. Ne[3]preparo solo una al giorno![Waitkey][Scroll]Ridà energia e Magia, e per[Scroll]un po' caricherai la spada[Scroll]più in fretta.
+399: La Pozione Vita, rossa, ridà[2]energia. La Pozione Magica,[3]verde, ridà Magia. La blu le[Waitkey][Scroll]ridà entrambe.[Scroll]La Pozione d'Oro, una al[Scroll]giorno, ridà energia e Magia[Waitkey][Scroll]e per un po' la spada si[Scroll]carica più in fretta.[Scroll]Ecco, assaggia un sorso di[Waitkey][Scroll]Pozione Vita, gratis. Eh eh!

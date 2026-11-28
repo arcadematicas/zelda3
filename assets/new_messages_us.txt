@@ -1,3 +1,4 @@
 # Messaggi aggiunti da Zelda3 HD, in fondo al file dei dialoghi se mancano
-# (compile_resources.py, add_new_messages). 398: pozione d'oro (GoldPotion)
-398: Hee hee, thank you! This is a[2]very effective medicine.[3]There's only one per day,[Waitkey][Scroll]but it recovers life and magic[Scroll]power, and helps you charge[Scroll]sword power faster.
+# (compile_resources.py, add_new_messages). 398: pozione d'oro (GoldPotion), 399: bottega con la pozione d'oro in vendita
+398: Heh heh heh[...]  Thank you![2]This is a very potent medicine.[3]I make only one a day![Waitkey][Scroll]It renews both Life and magic,[Scroll]and for a while your sword[Scroll]charges faster.
+399: Red is the medicine of life.[2]Green is the medicine of magic.[3]Blue renews both life and[Waitkey][Scroll]magic.[Scroll]Gold, only one a day, renews[Scroll]both, and for a while your[Waitkey][Scroll]sword charges faster.[Scroll]Here, taste a sample of the[Scroll]Red Potion[...]  He he!

@@ -339,9 +339,19 @@ static bool IsFireAncilla(int type, float *radius) {
 // telecamera puo' mostrare: oltre i muri la mappa 64x64 della stanza ha tile
 // vecchi, mai disegnati, che possono sembrare lava o torce
 static bool InRoomView(int wx, int wy) {
-  int qx = quadrant_fullsize_x >> 1, qy = quadrant_fullsize_y >> 1;
-  return wx >= room_bounds_x.v[qx] && wx < room_bounds_x.v[qx + 2] + 256 &&
-         wy >= room_bounds_y.v[qy] && wy < room_bounds_y.v[qy + 2] + 240;
+  // Leaving a room for the outside (circle closing, module 15) the game has
+  // already set the bounds of the outdoor area while the room is still on
+  // the screen: the room's own bounds, kept from before, are used until it
+  // is gone (the torches went dark as soon as Link stepped out)
+  static int x0, x1, y0, y1;
+  static bool kept;
+  if (main_module_index != 15 || !kept) {
+    int qx = quadrant_fullsize_x >> 1, qy = quadrant_fullsize_y >> 1;
+    x0 = room_bounds_x.v[qx], x1 = room_bounds_x.v[qx + 2] + 256;
+    y0 = room_bounds_y.v[qy], y1 = room_bounds_y.v[qy + 2] + 240;
+    kept = main_module_index != 15;
+  }
+  return wx >= x0 && wx < x1 && wy >= y0 && wy < y1;
 }
 
 // Vero se intorno al punto dello schermo (x, y) e' tutto nero: la mappa della

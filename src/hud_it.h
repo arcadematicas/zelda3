@@ -39,5 +39,9 @@ typedef struct Ppu Ppu;
 // e "LEVEL" nella mappa dei labirinti, solo mentre la PPU disegna il fotogramma
 void HudIt_BeforeRender(Ppu *ppu);
 void HudIt_AfterRender(Ppu *ppu);
+// The letters of the weathervane in the dialogue language: the 8x8 tile to
+// use, not flipped, for quadrant q of a map16 block with these four map8
+// entries (the tile graphics at chr_base), or NULL to use the game's tile
+const uint16 *HudIt_AreaChr(const Ppu *ppu, int chr_base, const uint16 *entries, int q);
 
 #endif  // ZELDA3_HUD_IT_H_

@@ -24,6 +24,7 @@
 #include "hd_inv.h"
 #include "hd_art.h"
 #include "hud_it.h"
+#include "hd_world.h"
 #include "assets.h"
 
 void ZeldaApuLock();
@@ -388,6 +389,7 @@ static const char *Tr(const char *it) {
     { "Inventario esteso", "Extended inventory" },
     { "Mappa migliorata", "Improved map" },
     { "Mappa dei labirinti migliorata", "Improved dungeon map" },
+    { "Mappa dei labirinti moderna", "Modern dungeon map" },
     { "Mappa progressiva", "Progressive map" },
     { "Sterzata durante la corsa", "Allow turning while dashing" },
     { "Pi\xc3\xb9 bombe attive", "More active bombs" },
@@ -599,6 +601,7 @@ static void SaveSettings() {
   AddIni(v, &n, "[Features]", "ItemOnLR", "%d", g_config.item_on_lr);
   AddIni(v, &n, "[Features]", "GbaHud", "%d", g_config.gba_hud);
   AddIni(v, &n, "[Features]", "ModernItemMenu", "%d", g_config.modern_items);
+  AddIni(v, &n, "[Features]", "ModernDungeonMap", "%d", g_config.modern_map);
   // La lingua si scrive solo se cambiata dal menu (altrimenti resta quella
   // dell'ini, anche de, fr...)
   if (g_lang_dirty)
@@ -674,8 +677,8 @@ static bool GfxAvailable(int id) {
     return false;  // servono gli strati e lo spostamento della vista
   if (id == 19 && g_config.link_graphics)
     return false;  // Link biondo: non con un Link personalizzato
-  if (id == 11 && (g_config.features0 & (kFeatures0_DimFlashes | kFeatures0_DimFlashesGba)))
-    return false;  // pioggia e lampi: non con meno flash
+  if (id == 11 && (g_config.features0 & kFeatures0_DimFlashes))
+    return false;  // pioggia e lampi: non con meno flash VC (con GBA si')
   if (id == 15 && g_zenv.ppu->extraLeftRight == 0)
     return false;  // suggerimenti dei tasti: solo schermo largo
   return true;
@@ -810,6 +813,7 @@ static void BuildItemsRaw(void) {
     AddHeader("Mappe");
     AddFeature(kFeatures0_ImprovedWorldMap);
     AddFeature(kFeatures0_ImprovedDungeonMap);
+    AddItem(112, "Mappa dei labirinti moderna", YesNo(g_config.modern_map));
     AddFeature(kFeatures0_ProgressiveMap);
     AddGfx(23, kGfxInGame);
     AddHeader("Interfaccia");
@@ -952,8 +956,8 @@ static void Activate(int id, int dir) {
       SetFeature(kFeatures0_DimFlashes | kFeatures0_DimFlashesGba, false);
       SetFeature(bit, on);
       Palette_ApplyDimFlashFloor((g_config.features0 & kFeatures0_DimFlashes) != 0);
-      // con meno flash niente pioggia e lampi migliorati
-      if (on)
+      // con meno flash VC niente pioggia e lampi migliorati (con GBA restano)
+      if (on && bit == kFeatures0_DimFlashes)
         g_config.fx_rain = false;
     } else if (id >= 7 && id <= 17) {
       bool *opt[11] = { &g_config.fx_heat, &g_config.fx_window_rays, &g_config.fx_item_glow,
@@ -972,6 +976,7 @@ static void Activate(int id, int dir) {
       g_lang_dirty = true;
       ZeldaSetLanguage(g_config.language);
       Font_Load();
+      HdWorld_RedrawImages();  // the letters of the weathervane (hud_it.c)
     } else if (id == 102) {
       g_config.flipper_dive = !g_config.flipper_dive;
     } else if (id == 103) {
@@ -980,6 +985,11 @@ static void Activate(int id, int dir) {
       g_config.hurricane_spin = !g_config.hurricane_spin;
     } else if (id == 111) {
       g_config.modern_items = !g_config.modern_items;
+    } else if (id == 112) {
+      // modern or improved dungeon map, not both
+      g_config.modern_map = !g_config.modern_map;
+      if (g_config.modern_map)
+        SetFeature(kFeatures0_ImprovedDungeonMap, false);
     } else if (id == 110) {
       // GBA HUD or modern HUD, not both
       g_config.gba_hud = !g_config.gba_hud;
@@ -1010,6 +1020,8 @@ static void Activate(int id, int dir) {
         g_config.item_on_lr = false;
       if (bit == kFeatures0_ModernHud && (g_config.features0 & bit))
         g_config.gba_hud = false;
+      if (bit == kFeatures0_ImprovedDungeonMap && (g_config.features0 & bit))
+        g_config.modern_map = false;
     }
     break;
   case kPage_Audio:
@@ -1486,7 +1498,7 @@ static void DrawButtonHints(Canvas *cv) {
       Hint h[2] = { { kBtn_L, "Ingrandisci" }, { map_btn, "Chiudi" } };
       DrawHints(cv, h, 2, 22);
     }
-  } else if (sub == 3 && overworld_map_state >= 2 && overworld_map_state <= 5) {  // mappa del labirinto (fades with it)
+  } else if (sub == 3 && overworld_map_state >= 2 && overworld_map_state <= 5 && !HdInv_MapScreen()) {  // mappa del labirinto (fades with it)
     Hint h[2] = { { kBtn_Dpad, "Cambia piano" }, { map_btn, "Chiudi" } };
     DrawHints(cv, h, 2, 22);  // in basso al centro (il nome del labirinto sta in alto)
   }
@@ -1520,12 +1532,18 @@ static const DungeonEntry kDungeons[14] = {
   { "Torre di Ganon", 8, true },
 };
 
+// Name of dungeon d (cur_palace_index_x2 / 2) in the language of the menus
+const char *HdMenu_DungeonName(int d) {
+  return d >= 0 && d < 14 ? Tr(kDungeons[d].name) : NULL;
+}
+
 // Nome del labirinto mostrato sulla mappa del dungeon, in alto al centro
 // (parte della mappa dei labirinti migliorata, ImprovedDungeonMap)
 static void DrawDungeonMapStatus(Canvas *cv) {
   if (!(enhanced_features0 & kFeatures0_ImprovedDungeonMap))
     return;
-  if (main_module_index != 14 || submodule_index != 3 || overworld_map_state < 2 || overworld_map_state > 5)
+  if (main_module_index != 14 || submodule_index != 3 || overworld_map_state < 2 || overworld_map_state > 5 ||
+      HdInv_MapScreen())
     return;
   int dung = cur_palace_index_x2 >> 1;
   if (dung < 0 || dung >= 14)

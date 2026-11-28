@@ -358,7 +358,7 @@ static const PlainOption kPlainOptions[] = {
   OPT(4, "FsaItems", fsa_items), OPT(4, "EnchantedRocks", enchanted_rocks), OPT(4, "LakeClearing", lake_clearing),
   BIT(4, "GbaMinorFixes", GbaMinorFixes), BIT(4, "BirdTravelPoint9", BirdTravel9),
   BIT(4, "FastTransitions", FastTransitions), BIT(4, "ContinuousWorld", ContinuousWorld),
-  BIT(4, "ModernHud", ModernHud), OPT(4, "ModernItemMenu", modern_items), BIT(4, "DungeonNames", DungeonNames),
+  BIT(4, "ModernHud", ModernHud), OPT(4, "ModernItemMenu", modern_items), OPT(4, "ModernDungeonMap", modern_map), BIT(4, "DungeonNames", DungeonNames),
   BIT(4, "ExtendedInventory", ExtendedInventory), BIT(4, "ImprovedWorldMap", ImprovedWorldMap),
   BIT(4, "ImprovedDungeonMap", ImprovedDungeonMap), BIT(4, "ProgressiveMap", ProgressiveMap),
   BIT(4, "BurnAndFreezeInteraction", BurnAndFreeze),
@@ -441,6 +441,13 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
                                                                         kOutputMethod_SDL;
       return true;
     } else if (StringEqualsNoCase(key, "LinearFiltering")) {
+      // 0 sharp, 1 soft, 2 soft + black frames, 3 soft + CRT beam (white page)
+      if ((value[0] == '2' || value[0] == '3') && value[1] == 0) {
+        g_config.linear_filtering = true;
+        g_config.motion_clarity = value[0] - '1';
+        return true;
+      }
+      g_config.motion_clarity = 0;
       return ParseBool(value, &g_config.linear_filtering);
     } else if (StringEqualsNoCase(key, "NoSpriteLimits")) {
       return ParseBool(value, &g_config.no_sprite_limits);
@@ -671,8 +678,9 @@ static void ApplyConfigRules(void) {
   // meno flash: GBA o Virtual Console, non tutti e due
   if (g_config.features0 & kFeatures0_DimFlashesGba)
     g_config.features0 &= ~kFeatures0_DimFlashes;
-  // con meno flash niente pioggia e lampi migliorati (sono lampi anche loro)
-  if (g_config.features0 & (kFeatures0_DimFlashes | kFeatures0_DimFlashesGba))
+  // con meno flash VC niente pioggia e lampi migliorati (sono lampi anche
+  // loro); con meno flash GBA restano, e il lampo migliorato ha i tempi del GBA
+  if (g_config.features0 & kFeatures0_DimFlashes)
     g_config.fx_rain = false;
   if (!g_config.new_renderer) {
     g_config.enhanced_mode7 = false;

@@ -13,6 +13,7 @@
 #include "player.h"
 #include "misc.h"
 #include "config.h"
+#include "messaging.h"
 #include <time.h>
 
 #define byte_7FFE01 (*(uint8*)(g_ram+0x1FE01))
@@ -2468,7 +2469,9 @@ void Sprite_61_Beamos(int k) {  // 858f54
     } else {
       if (sprite_delay_main[k] == 15)
         Beamos_FireLaser(k);
-      sprite_oam_flags[k] ^= (sprite_delay_main[k] >> 1 & 0xe);
+      // Meno flash GBA: grigio e tremolio invece del carosello
+      if (!Sprite_GbaHitFlash(k))
+        sprite_oam_flags[k] ^= (sprite_delay_main[k] >> 1 & 0xe);
     }
     break;
   default:
@@ -2635,7 +2638,8 @@ void Sprite_5B_Spark_Clockwise(int k) {  // 85933f
   SpriteDraw_SingleLarge(k);
   if (Sprite_ReturnIfInactive(k))
     return;
-  if (!(frame_counter & 1))
+  // Meno flash GBA (0x80d94d0): the Spark keeps its palette, only the flips turn
+  if (!(frame_counter & 1) && !(enhanced_features0 & kFeatures0_DimFlashesGba))
     sprite_oam_flags[k] ^= 6;
   if (!sprite_ai_state[k]) {
     sprite_ai_state[k] = 1;
@@ -4095,6 +4099,8 @@ void Sprite_51_ArmosStatue(int k) {  // 85b703
       sprite_flags2[k] &= ~0x80;
       sprite_flags3[k] &= ~0x40;
       sprite_oam_flags[k] = 0xb;
+      if (enhanced_features0 & kFeatures0_DimFlashesGba)
+        sprite_hit_timer[k] = 0;  // GBA 0x80e80d2: awake, no longer grey
     } else {
       if (!((k ^ frame_counter) & 3) &&
           (uint16)(link_x_coord - cur_sprite_x + 31) < 62 &&
@@ -4106,7 +4112,8 @@ void Sprite_51_ArmosStatue(int k) {  // 85b703
         Sprite_NullifyHookshotDrag();
         Sprite_RepelDash();
       }
-      if (sprite_delay_main[k])
+      // Meno flash GBA: grigio e tremolio invece del carosello
+      if (!Sprite_GbaHitFlash(k) && sprite_delay_main[k])
         sprite_oam_flags[k] ^= (sprite_delay_main[k] >> 1) & 0xe;
     }
   } else {
@@ -4490,8 +4497,9 @@ void SpriteBomb_ExplosionIncoming(int k) {  // 85bed3
     sprite_flags2[k] = 3;
     return;
   }
+  // GBA (0x80e55a4): the palette follows the timer << 1, a new one each frame
   if (sprite_delay_aux1[k] < 64)
-    sprite_oam_flags[k] = sprite_oam_flags[k] & ~0xe | (sprite_delay_aux1[k] >> 1) & 0xe;
+    sprite_oam_flags[k] = sprite_oam_flags[k] & ~0xe | ((enhanced_features0 & kFeatures0_DimFlashesGba) ? sprite_delay_aux1[k] << 1 : sprite_delay_aux1[k] >> 1) & 0xe;
   if (Sprite_ReturnIfInactive(k))
     return;
   if (!sprite_delay_aux3[k])
@@ -7104,6 +7112,11 @@ void Sprite_MagicShopAssistant_Main(int k) {  // 85f893
     msg = 0x4e;
   else
     msg = 0x4d;
+  // the gold potion on sale today: the list of the potions names it too, as
+  // in BS Zelda (where the assistant says it in the same message)
+  if (msg == 0x4e && (enhanced_features0 & kFeatures0_GoldPotion) &&
+      gold_potion_day != GoldPotion_Today() && Dialogue_HasMessage(kMsg_GoldPotionShop))
+    msg = kMsg_GoldPotionShop;
   if (Sprite_ShowSolicitedMessage(k, msg) & 0x100)
     sprite_ai_state[k] = 1;
 }
@@ -16380,7 +16393,12 @@ void Sprite_TrinexxD_Draw(int k) {  // 9daf84
     sprite_oam_flags[k] = 1;
     if (i == 4 && sprite_ai_state[k] != 0) {
       Sprite_Trinexx_CheckDamageToFlashingSegment(k);
-      sprite_oam_flags[k] = (sprite_subtype2[k] & 6) ^ sprite_oam_flags[k];
+      // Meno flash GBA (0x81097f6): the weak segment stays on palette 7
+      // instead of going through four palettes
+      if (enhanced_features0 & kFeatures0_DimFlashesGba)
+        sprite_oam_flags[k] |= 0xe;
+      else
+        sprite_oam_flags[k] = (sprite_subtype2[k] & 6) ^ sprite_oam_flags[k];
     }
     sprite_graphics[k] = kSprite_TrinexxD_Gfx2[i];
     if (sprite_graphics[k] != 3) {

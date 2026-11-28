@@ -1160,6 +1160,8 @@ const uint16 *Hud_GetQuestIconTiles(int what) {
     return palace >= 0 && (link_compass << palace) & 0x8000 ? kCompass : NULL;
   case kHudQuest_BigKey:
     return palace >= 0 && (link_bigkey << palace) & 0x8000 ? kPalaceItem[CheckPalaceItemPosession() & 1] : NULL;
+  case kHudQuest_Mushroom:
+    return link_item_mushroom >= 2 ? kHudItemMushroom[1].v : NULL;
   case kHudQuest_Pendant0: case kHudQuest_Pendant1: case kHudQuest_Pendant2:
     return link_which_pendants >> (what - kHudQuest_Pendant0) & 1 ? kPendants[what - kHudQuest_Pendant0] : NULL;
   }

@@ -223,6 +223,10 @@ struct Ppu {
   // se non e' 0 prende il posto della somma a meta' (halfColor) fra schermo
   // principale e secondario. Lampi della pioggia con Meno flash GBA
   uint8_t gbaBlend, lastGbaBlend, lastGbaBlendBrightness;
+  // Notte dell'inizio come il GBA (0x8070f6c): al posto della sottrazione del
+  // colore fisso, il colore gbaTint (BGR555, 0 = spento) a 11/16 piu' la
+  // scena a 10/16 (BLDALPHA 0x0a0b)
+  uint16_t gbaTint;
   uint8_t brightnessMultBlend[32 * 2];
   uint16_t cgram[0x100];
   uint8_t mosaicModulo[kPpuXPixels];

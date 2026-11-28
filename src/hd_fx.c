@@ -5,6 +5,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include "hd_fx.h"
+#include "hd_inv.h"
 #include "tile_detect.h"
 #include "hd_light.h"
 #include "zelda_rtl.h"
@@ -1854,6 +1855,11 @@ int HdFx_SceneModule(void) {
     // ricarica e si riaccende (dalla fase 6)
     if (sub == 3 && (overworld_map_state == 0 || overworld_map_state >= 6))
       return saved_module_for_menu;
+    // modern dungeon map: the frame of the game stays behind the panel the
+    // whole time, as under the item menu (none after loading a state saved
+    // with the map open: black)
+    if (sub == 3 && HdInv_MapHasGame())
+      return saved_module_for_menu;
     return 14;
   }
   // cerchio che si chiude (15) o si riapre (16): la scena dentro o fuori
@@ -2025,6 +2031,9 @@ void HdFx_MarkWater(uint8 *pixels, int pitch, int width, int height, int bias_x,
             uint16 e = Overworld_GetMap8AtLocation((uint16)wx >> 3, (uint16)wy);
             if (HdFx_IsCloudTile(e))
               cloud_e = e;
+            // the sky as a pit (Overworld_IsSkyPit) is drawn as the game's tile
+            if (attr == 0x20 && Overworld_IsSkyPit((uint16)wx, (uint16)wy, e))
+              attr = GetMap8toTileAttr()[e & 0x1ff];
           }
         }
         bool water = HdWater_IsWaterAttr(attr);
@@ -2150,20 +2159,35 @@ static void ApplyRain(uint8 *pixels, int pitch, int width, int height, int cam_x
 }
 
 static void StepLightning(int steps) {
-  // Con l'effetto attivo il gioco non fa piu' i suoi lampeggi rapidi
-  // (OverworldOverlay_HandleRain): resta un solo lampo, sul tuono, che si
-  // accende in pochi frame e si spegne lentamente.
-  for (int s = 0; s < steps; s++) {
-    if ((uint8)(frame_counter - (steps - 1 - s)) == 36)
-      g_flash_rise = true;
-    if (g_flash_rise) {
-      g_flash += 0.25f;
-      if (g_flash >= 1.0f)
-        g_flash = 1.0f, g_flash_rise = false;
-    } else {
-      g_flash *= 0.95f;
-    }
+  // Meno flash GBA: the flash follows the GBA's times (GbaFlash_RainStep): on
+  // at frame 3 with the thunder and at 92, full while its level goes from 31
+  // down to 16 (30 frames), then out by 16 -> 10 (12 frames)
+  if (enhanced_features0 & kFeatures0_DimFlashesGba) {
+    int lv = GbaFlash_RainLevel();
+    g_flash = (IntMin(lv, 16) - 10) / 6.0f;
+    if (g_flash < 0)
+      g_flash = 0;
+    g_flash_rise = false;
+    return;
   }
+  // As the SNES (OverworldOverlay_HandleRain): three flashes in each cycle of
+  // 256 frames, where the game's ones start: at 3 and 88 short (2 frames on
+  // the SNES) and at 36 the long one with the thunder (8 frames). Each comes
+  // on in a few frames and goes out softly. Worked out from frame_counter, as
+  // the thunder: always in step with it, also after a rewind or a quick load
+  static const struct { uint8 start, rise, hold; float fall; } kFlashes[3] = {
+    { 3, 2, 0, 0.85f }, { 36, 4, 4, 0.95f }, { 88, 2, 0, 0.85f },
+  };
+  (void)steps;
+  float f = 0;
+  for (int i = 0; i < 3; i++) {
+    int t = (uint8)(frame_counter - kFlashes[i].start), r = kFlashes[i].rise;
+    float v = t < r ? (t + 1) / (float)r :
+              t < r + kFlashes[i].hold ? 1.0f : powf(kFlashes[i].fall, (float)(t - r - kFlashes[i].hold + 1));
+    if (v > f)
+      f = v;
+  }
+  g_flash = f, g_flash_rise = false;
 }
 
 // Lo schiarimento del lampo va dopo l'acqua HD (hd_water.c) e le lastre di
@@ -3253,7 +3277,8 @@ void HdFx_MenuBlur(uint8 *pixels, int pitch, int width, int height) {
   int mod = main_module_index, sub = submodule_index;
   // inventario (1), menu di salvataggio (11) e menu opzioni; non i dialoghi
   bool want = g_config.fx_menu_blur &&
-      ((mod == 14 && (sub == 1 || sub == 11)) || HdMenu_IsOpen());
+      ((mod == 14 && (sub == 1 || sub == 11)) || HdMenu_IsOpen() ||
+       (HdInv_MapScreen() && overworld_map_state < 5));
   // menu closed: the blur fades out as it faded in (at once if turned off)
   if (!want && (!g_config.fx_menu_blur || amount <= 0)) {
     g_blur_amount = 0;
@@ -3827,6 +3852,8 @@ static bool IsNotWalkingType(uint8 t) {
     0xc2,        // falling rock: it touches the ground (z = 0) for one frame at
                  // each bounce, and its soft shadow flashed while its game
                  // shadow went; it always keeps the game shadow
+    0xd3,        // Stal awake: it hops and touches the ground for one frame
+                 // at each bounce, the same flashing shadow as the falling rock
   };
   for (int i = 0; i < (int)sizeof(kTypes); i++)
     if (kTypes[i] == t)
@@ -3837,14 +3864,27 @@ static bool IsNotWalkingType(uint8 t) {
 // Nemici travestiti o nascosti: finche' sembrano un oggetto o non sono usciti
 // non fanno ombra morbida, altrimenti l'ombra li tradirebbe (restano col
 // disegno originale); la fanno solo da attivi
-static bool HiddenEnemy(int k) {
+// Enemies disguised as a piece of the scenery: while they look like it the
+// Four Swords shader also paints them as the scenery (HdFx_AsBgBeforeRender)
+static bool DisguisedAsScenery(int k) {
   int ai = sprite_ai_state[k];
   switch (sprite_type[k]) {
-  case 0x17: case 0x3e: return ai == 0;  // Hoarder sotto un cespuglio o una roccia
+  // Hoarder under a bush or a rock, only while still: with Link near it runs
+  // with its cover on while sprite_delay_main counts (Sprite_Hoarder_Covered)
+  case 0x17: case 0x3e: return ai == 0 && !sprite_delay_main[k];
   case 0xd3: return ai == 0;             // Stal, il sasso a teschio, mentre dorme
+  case 0xa1: return ai < 2;              // Freezor: statua nel muro finche' non si stacca
+  }
+  return false;
+}
+
+static bool HiddenEnemy(int k) {
+  int ai = sprite_ai_state[k];
+  if (DisguisedAsScenery(k))
+    return true;
+  switch (sprite_type[k]) {
   case 0x8f: return ai < 2;              // Zol: nascosto o mentre esce dal pavimento
   case 0x64: return ai != 2;             // Debirando: fuori solo quando sputa fuoco
-  case 0xa1: return ai < 2;              // Freezor: statua nel muro finche' non si stacca
   case 0x73: return sprite_E[k] == 2;    // non e' un nemico: il blocco del Santuario
   case 0x56: return sprite_B[k] < 2;     // walking Zora under water or surfacing: its whirlpool
                                          // is the river Zora's (Zora_Draw), no shadow as 0x55
@@ -4059,8 +4099,14 @@ void HdFx_OamAsBackground(const void *oam, int n) {
 }
 
 void HdFx_AsBgBeforeRender(Ppu *ppu) {
-  for (int i = 0; i < 128; i++)
-    ppu->objAsBg[i] = g_oam_as_bg[i] == (frame_counter | 0x100);
+  bool disguised[16];
+  for (int k = 0; k < 16; k++)
+    disguised[k] = sprite_state[k] && DisguisedAsScenery(k);
+  for (int i = 0; i < 128; i++) {
+    int o = g_sprite_oam_owner[i];
+    ppu->objAsBg[i] = g_oam_as_bg[i] == (frame_counter | 0x100) ||
+                      (o < 16 && !g_link_oam_mask[i] && disguised[o]);
+  }
 }
 
 // Immersione al chiuso come su GBA (0x80a5298): Link resta sopra il fondale

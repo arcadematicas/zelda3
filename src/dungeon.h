@@ -302,6 +302,7 @@ void Module07_Dungeon();
 void Dungeon_TryScreenEdgeTransition();
 void Dungeon_HandleEdgeTransitionMovement(int dir);
 void Module07_00_PlayerControl();
+void Dungeon_KeepQuadrantWithLink();
 void Module07_01_SubtileTransition();
 void DungeonTransition_Subtile_ResetShutters();
 void DungeonTransition_Subtile_PrepTransition();

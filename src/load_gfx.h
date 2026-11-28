@@ -60,6 +60,7 @@ void LoadBackgroundGraphics(uint16 *vram_ptr, int gfx_pack, int slot, uint8 *dec
 void LoadCommonSprites();
 int Decomp_spr(uint8 *dst, int gfx);
 int Decomp_bg(uint8 *dst, int gfx);
+void LoadDungeonMapChr(int dung, uint16 *dst);
 int Decompress(uint8 *dst, const uint8 *src);
 void ResetHUDPalettes4and5();
 void PaletteFilterHistory();
@@ -188,6 +189,11 @@ int GbaFlash_PaletteLightning(GbaLightning *l, const uint8 *idx, const uint16 *f
 // per la PPU (Ppu.gbaBlend, 0 = somma a meta' dello SNES)
 void GbaFlash_RainStep(void);
 uint8 GbaFlash_RainBlend(void);
+// Livello del lampo GBA nella pioggia: 10 a riposo, 31 sul lampo (oltre 16
+// vale 16), scende di 1 nei fotogrammi dispari
+uint8 GbaFlash_RainLevel(void);
+// Notte dell'inizio come il GBA: colore della fusione (Ppu.gbaTint), 0 se no
+uint16 GbaFlash_NightTint(void);
 // Numero scelto nella mappa dell'uccello: attributi dello sprite (palette)
 uint8 GbaFlash_FluteNumberFlags(void);
 

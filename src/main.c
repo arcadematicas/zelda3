@@ -132,6 +132,15 @@ static bool HighRefreshActive() {
   return g_config.high_refresh && g_display_refresh > 62;
 }
 
+void OpenGLRenderer_MotionCompose(bool on);
+void OpenGLRenderer_MotionPresent(int64 cycle, float raster, float fph, bool white);
+
+// Black / white page (LinearFiltering 2 / 3): needs OpenGL and at least
+// 100 Hz, so that each 60 Hz picture has more than one refresh
+static bool MotionClarityActive() {
+  return g_config.motion_clarity && Host_IsOpenGL() && g_display_refresh >= 100;
+}
+
 void NORETURN Die(const char *error) {
 #if defined(NDEBUG) && defined(_WIN32)
   SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, kWindowTitle, error, NULL);
@@ -794,6 +803,53 @@ int main(int argc, char** argv) {
     // vsync) disegna lo scorrimento interpolato fra gli ultimi due frame.
     if ((frameCtr & 127) == 0)
       UpdateDisplayRefresh();
+    // Black / white page: one loop per refresh of the screen (vsync). The
+    // simulated CRT refreshes 60 times a second, counted in refreshes
+    // (FRAMES_PER_HZ = Hz / 60); a game frame runs at the start of each of its
+    // refreshes and the picture is shown in pieces by the motion pass
+    if (MotionClarityActive() && !g_turbo) {
+      static double refresh;
+      static int64 last_cycle = -1;
+      uint64 now = SDL_GetPerformanceCounter();
+      double freq = (double)SDL_GetPerformanceFrequency();
+      double fph = g_display_refresh / 60.0;
+      // LCD anti-retention of the Blur Busters simulator: never an even
+      // integer, or the black refreshes beat with the LCD polarity inversion
+      if (fph == floor(fph) && fmod(fph, 2.0) == 0.0)
+        fph += 0.001;
+      int64 cycle = (int64)floor(refresh / fph);
+      float raster = (float)((refresh - cycle * fph) / fph);
+      if (cycle != last_cycle) {
+        int frames = (last_cycle < 0 || cycle < last_cycle) ? 1 : (int)IntMin((int)(cycle - last_cycle), 3);
+        for (int i = 0; i < frames; i++) {
+          int hr_inputs = g_input1_state;
+          if (g_input1_state & 0xf0)
+            g_gamepad_buttons = 0;
+          hr_inputs |= g_gamepad_buttons;
+          SDL_LockMutex(g_audio_mutex);
+          TurboAudio_Set(false);
+          StickCircle_Expire();
+          ZeldaRunFrame(hr_inputs);
+          if (RewindBound())
+            RewindRecord();
+          HdMenu_AfterFrame();
+          SDL_UnlockMutex(g_audio_mutex);
+          frameCtr++;
+        }
+        last_cycle = cycle;
+        OpenGLRenderer_MotionCompose(true);
+        DrawPpuFrameWithPerf();
+        OpenGLRenderer_MotionCompose(false);
+      }
+      OpenGLRenderer_MotionPresent(cycle, raster, (float)fph, g_config.motion_clarity == 2);
+      refresh += 1.0;
+      // without a working vsync the game would run too fast
+      double spent = (SDL_GetPerformanceCounter() - now) / freq;
+      double interval = 1.0 / g_display_refresh;
+      if (spent < interval * 0.9)
+        SDL_Delay((uint32)((interval * 0.9 - spent) * 1000.0));
+      continue;
+    }
     if (HighRefreshActive() && !g_turbo) {
       static uint64 last_counter;
       static double acc;
