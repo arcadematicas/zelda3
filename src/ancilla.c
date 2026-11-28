@@ -4108,6 +4108,8 @@ static void ChargeTip(int *x, int *y) {
   *y = link_y_coord + dy + (hammer ? kHammerHead_Y[j] : kBowTip_Y[j]);
 }
 
+static void NockedArrow_Place(int k);
+
 // The bow drawn facing up (FsaItems): its flash and sparkles behind Link
 static bool BowTip_BehindLink(void) {
   return (link_item_in_hand & 0x10) && link_direction_facing == 0;
@@ -4135,6 +4137,8 @@ void Ancilla3C_SpinAttackChargeSparkle(int k) {  // 88c1ea
       Ancilla_AllocateOamFromRegion_B_or_E(8);
     else
       ancilla_oam_idx[k] = Ancilla_AllocateOamFromRegion_A_or_D_or_F(k, 8);
+    if (link_item_in_hand & 0x10)
+      NockedArrow_Place(k);
     Arrow_Draw(k);
     return;
   }
@@ -7026,7 +7030,14 @@ void AncillaAdd_NockedArrow(void) {
   ancilla_H[k] = 0;
   ancilla_objprio[k] = 0;
   ancilla_floor[k] = link_is_on_lower_level;
-  int dx, dy;
+  NockedArrow_Place(k);
+}
+
+// The nocked arrow on the string of the drawn bow, from where Link is now:
+// also when it is drawn, after Link moved in this frame (walking with the bow,
+// Link_BowWalks, it was a step behind him and shook)
+static void NockedArrow_Place(int k) {
+  int j = ancilla_dir[k] & 3, dx, dy;
   LinkOam_ItemWalkShift(&dx, &dy);  // the bow walking (Link_BowWalks)
   Ancilla_SetXY(k, link_x_coord + dx + kNockBow_X[j], link_y_coord + dy + 8 + kShootBow_Y[j]);
 }
