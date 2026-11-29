@@ -331,6 +331,8 @@ static const LakeTile kLakeClearing1b[] = {
   {0, 58, 0xaf}, {1, 58, 0x7e},
 };
 
+enum { kLakeDarkRock = 0x239 };  // small rock: a dark skull in the Dark World
+
 static void Overworld_LakeClearing(bool live) {
   if (!g_config.lake_clearing)
     return;
@@ -340,6 +342,7 @@ static void Overworld_LakeClearing(bool live) {
   if (overworld_screen_index >= 0x80)
     return;
   uint8 area = overworld_screen_index & ~0x40;
+  bool dark = overworld_screen_index & 0x40;
   if (area == 0x22) {
     p = kLakeClearing22, n = countof(kLakeClearing22);
     // il palo e' l'ultimo aggiunto: cosi' arriva anche nei salvataggi rapidi
@@ -348,7 +351,12 @@ static void Overworld_LakeClearing(bool live) {
       return;
   } else if (area == 0x1b) {
     p = kLakeClearing1b, n = countof(kLakeClearing1b);
-    if (dung_bg2[XY(2, 56)] == 0x338 && dung_bg2[XY(1, 55)] == 0x39b)
+    // Dark World: a dark skull rock in the opened gap next to the flowers
+    // (block 2,57), also in quick saves made before it. Plain grass there
+    // means it is missing; once lifted the block changes and the rock is not
+    // put back
+    bool no_rock = dark && dung_bg2[XY(2, 57)] == 0x34;
+    if (dung_bg2[XY(2, 56)] == 0x338 && dung_bg2[XY(1, 55)] == 0x39b && !no_rock)
       return;
   } else {
     return;
@@ -367,6 +375,8 @@ static void Overworld_LakeClearing(bool live) {
     for (int i = 0; i < m; i++)
       PutMap16(XY(q[i].x, q[i].y) * 2, q[i].t, live);
   }
+  if (area == 0x1b && dark)
+    PutMap16(XY(2, 57) * 2, kLakeDarkRock, live);
   if (live)
     nmi_load_bg_from_vram = 1;
 }
