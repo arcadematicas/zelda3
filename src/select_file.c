@@ -468,7 +468,7 @@ void CopyFile_SelectionAndBlinker() {  // 8cd13f
     uint8 k = selectfile_R16;
     if (a & 8) {
       do {
-        if (--k < 0) {
+        if (sign8(--k)) {  // k is unsigned: --k < 0 was never true
           k = 3;
           break;
         }

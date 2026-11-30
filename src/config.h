@@ -37,6 +37,8 @@ enum {
   kKeys_HdMenu,
   kKeys_CheatKillLink,
   kKeys_Rewind,
+  kKeys_LT,
+  kKeys_RT,
   kKeys_Total,
 };
 
@@ -157,8 +159,8 @@ enum {
   kGamepadBtn_DpadDown,
   kGamepadBtn_DpadLeft,
   kGamepadBtn_DpadRight,
-  kGamepadBtn_L2,
-  kGamepadBtn_R2,
+  kGamepadBtn_LT,
+  kGamepadBtn_RT,
   kGamepadBtn_Count,
 };
 
@@ -174,7 +176,10 @@ int FindCmdForGamepadButton(int button, uint32 modifiers);
 const char *Config_GetFilename();
 int Config_GetKeyForCmd(int cmd);
 void Config_KeyName(int key, char *buf, size_t size);
-void Config_SetKeyForCmd(int cmd, SDL_Keycode code, SDL_Keymod mod);
+// 0 when assigned, otherwise the command that already has the key (*key_out: the key)
+int Config_SetKeyForCmd(int cmd, SDL_Keycode code, SDL_Keymod mod, int *key_out);
+const char *Config_CmdName(int cmd);
+void Config_ClearKeyForCmd(int cmd);
 int Config_GetPadButtonForCmd(int cmd);
 const char *Config_PadButtonName(int button);
 void Config_SetPadButtonForCmd(int cmd, int button);

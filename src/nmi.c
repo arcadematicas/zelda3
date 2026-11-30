@@ -154,7 +154,15 @@ void Interrupt_NMI(uint16 joypad_input) {  // 8080c9
   WritePpuRegisters();
 }
 
+// LT and RT of modern pads (input bits 12-13), as kJoypadL_L and kJoypadL_R:
+// what L and R do when they hold no item
+uint8 joypad_lr2_last, filtered_joypad_lr2;
+
 void NMI_ReadJoypads(uint16 joypad_input) {  // 8083d1
+  uint8 lr2 = (joypad_input & 1 << 12 ? kJoypadL_L : 0) | (joypad_input & 1 << 13 ? kJoypadL_R : 0);
+  filtered_joypad_lr2 = lr2 & ~joypad_lr2_last;
+  joypad_lr2_last = lr2;
+  joypad_input &= 0xfff;
   uint16 both = joypad_input;
   uint16 reversed = 0;
   for (int i = 0; i < 16; i++, both >>= 1)

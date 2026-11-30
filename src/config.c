@@ -46,6 +46,8 @@ static const uint16 kDefaultKbdControls[kKeys_Total] = {
   // VolumeUp, VolumeDown, HdMenu, CheatKillLink, Rewind (M only when no other
   // command has it: RegisterDefaultKeys comes after the ini and a taken key is skipped)
   N, N, _(SDLK_ESCAPE), C(SDLK_k), _(SDLK_m),
+  // LT, RT of the controller on the keyboard: Y and U (skipped when taken)
+  _(SDLK_y), _(SDLK_u),
 };
 #undef _
 #undef A
@@ -66,7 +68,7 @@ static const KeyNameId kKeyNameId[] = {
   S(CheatLife), S(CheatKeys), S(CheatEquipment), S(CheatWalkThroughWalls),
   S(ClearKeyLog), S(StopReplay), S(Fullscreen), S(Reset),
   S(Pause), S(PauseDimmed), S(Turbo), S(ReplayTurbo), S(WindowBigger), S(WindowSmaller), S(VolumeUp), S(VolumeDown), S(DisplayPerf), S(ToggleRenderer),
-  S(HdMenu), S(CheatKillLink), S(Rewind),
+  S(HdMenu), S(CheatKillLink), S(Rewind), S(LT), S(RT),
 };
 #undef S
 #undef M
@@ -210,12 +212,12 @@ static int ParseGamepadButtonName(const char **value) {
   // Longest substring first
   static const char *const kGamepadKeyNames[] = {
     "Back", "Guide", "Start", "L3", "R3",
-    "L1", "R1", "DpadUp", "DpadDown", "DpadLeft", "DpadRight", "L2", "R2",
+    "L1", "R1", "DpadUp", "DpadDown", "DpadLeft", "DpadRight", "LT", "RT",
     "Lb", "Rb", "A", "B", "X", "Y"
   };
   static const uint8 kGamepadKeyIds[] = {
     kGamepadBtn_Back, kGamepadBtn_Guide, kGamepadBtn_Start, kGamepadBtn_L3, kGamepadBtn_R3,
-    kGamepadBtn_L1, kGamepadBtn_R1, kGamepadBtn_DpadUp, kGamepadBtn_DpadDown, kGamepadBtn_DpadLeft, kGamepadBtn_DpadRight, kGamepadBtn_L2, kGamepadBtn_R2,
+    kGamepadBtn_L1, kGamepadBtn_R1, kGamepadBtn_DpadUp, kGamepadBtn_DpadDown, kGamepadBtn_DpadLeft, kGamepadBtn_DpadRight, kGamepadBtn_LT, kGamepadBtn_RT,
     kGamepadBtn_L1, kGamepadBtn_R1, kGamepadBtn_A, kGamepadBtn_B, kGamepadBtn_X, kGamepadBtn_Y,
   };
   for (size_t i = 0; i != countof(kGamepadKeyNames); i++) {
@@ -679,9 +681,8 @@ static void ApplyConfigRules(void) {
   // L e R restano al cambio rapido
   if (!g_item_on_x_seen)
     g_config.item_on_x = (g_config.features0 & kFeatures0_SwitchLR) != 0;
-  // cambio oggetti con L e R oppure oggetti su L e R, non tutti e due
-  if (g_config.item_on_lr)
-    g_config.features0 &= ~kFeatures0_SwitchLR;
+  // items on L and R together with "Switch items": kept, the switching is on
+  // LT and RT and works only with a pad that has them or keys for them (ZeldaRunFrame)
   if (!(g_config.features0 & kFeatures0_SwitchLR))
     g_config.features0 &= ~kFeatures0_SwitchLRLimit;
   // modern HUD or GBA HUD, not both: the modern one wins
@@ -776,7 +777,7 @@ static void KeyMap_Assign(int cmd, int key) {
   KeyMapHash_Add(key, cmd);
 }
 
-void Config_SetKeyForCmd(int cmd, SDL_Keycode code, SDL_Keymod mod) {
+int Config_SetKeyForCmd(int cmd, SDL_Keycode code, SDL_Keymod mod, int *key_out) {
   int key = 0;
   if (code != SDLK_LALT && code != SDLK_RALT)
     key |= mod & KMOD_ALT ? kKeyMod_Alt : 0;
@@ -785,8 +786,28 @@ void Config_SetKeyForCmd(int cmd, SDL_Keycode code, SDL_Keymod mod) {
   if (code != SDLK_LSHIFT && code != SDLK_RSHIFT)
     key |= mod & KMOD_SHIFT ? kKeyMod_Shift : 0;
   key |= REMAP_SDL_KEYCODE(code);
-  // Il tasto viene tolto da qualunque altro comando lo usasse
+  if (key_out)
+    *key_out = key;
+  // A key already used by another command is refused (as in the launcher):
+  // the caller tells who has it
+  int owner = KeyMapHash_Find(key);
+  if (owner != 0 && owner != cmd)
+    return owner;
   KeyMap_Assign(cmd, key);
+  return 0;
+}
+
+// Name in zelda3.ini of a command ([KeyMap]), for the messages
+const char *Config_CmdName(int cmd) {
+  for (size_t i = 1; i < countof(kKeyNameId); i++)
+    if (cmd >= kKeyNameId[i].id && cmd < kKeyNameId[i].id + kKeyNameId[i].size)
+      return kKeyNameId[i].name;
+  return "?";
+}
+
+// cmd is left with no key
+void Config_ClearKeyForCmd(int cmd) {
+  KeyMapHash_Rebuild(cmd, -1);
 }
 
 int Config_GetPadButtonForCmd(int cmd) {
@@ -802,7 +823,7 @@ int Config_GetPadButtonForCmd(int cmd) {
 const char *Config_PadButtonName(int button) {
   static const char *const kNames[kGamepadBtn_Count] = {
     "A", "B", "X", "Y", "Back", "Guide", "Start", "L3", "R3",
-    "L1", "R1", "DpadUp", "DpadDown", "DpadLeft", "DpadRight", "L2", "R2",
+    "L1", "R1", "DpadUp", "DpadDown", "DpadLeft", "DpadRight", "LT", "RT",
   };
   return (button >= 0 && button < kGamepadBtn_Count) ? kNames[button] : "-";
 }
@@ -850,6 +871,14 @@ void Config_ResetControlsToDefault() {
   else
     KeyMapHash_Rebuild(kKeys_Rewind, -1);
   GamepadMap_Rebuild(kKeys_Rewind, -1);
+  // LT and RT: Y and U, each only if no other command has it
+  for (int cmd = kKeys_LT; cmd <= kKeys_RT; cmd++) {
+    int key = kDefaultKbdControls[cmd], had = KeyMapHash_Find(key);
+    if (had == 0 || had == cmd)
+      KeyMap_Assign(cmd, key);
+    else
+      KeyMapHash_Rebuild(cmd, -1);
+  }
 }
 
 static bool LineIsKey(const char *line, const char *key) {

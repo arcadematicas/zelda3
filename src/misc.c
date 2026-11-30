@@ -495,7 +495,9 @@ void Dungeon_LightTorch() {  // 81f3ec
   nmi_copy_packets_flag = 1;
   if (dung_want_lights_out) {
     if (dung_num_lit_torches++ < 3) {
-      TS_copy = 0;
+      // GBA minor fixes: the Lantern cone stays until the room is fully lit
+      if (!(enhanced_features0 & kFeatures0_GbaMinorFixes) || dung_num_lit_torches >= 3)
+        TS_copy = 0;
       overworld_fixed_color_plusminus = kLitTorchesColorPlus[dung_num_lit_torches];
       submodule_index = 10;
       subsubmodule_index = 0;

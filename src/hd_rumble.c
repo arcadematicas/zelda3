@@ -6,7 +6,8 @@
 #include "variables.h"
 #include "player.h"
 #include "hd_fx.h"
-#include <stdlib.h>
+#include "sprite.h"
+#include "ancilla.h"
 
 // Strength (at "Strong", Host_Rumble scales it for Medium and Light) and
 // duration in ms of each kind. As in FSA a new rumble replaces the running one
@@ -22,10 +23,11 @@ static const struct { float strength; int ms; } kRumble[kRumble_Count] = {
   [kRumble_Link] = { MEDIUM(50), kFsaLevel1 },
   [kRumble_LinkStrong] = { MEDIUM(50), kFsaLevel2 },
   [kRumble_Light] = { MEDIUM(15), kFsaLevel1 },
-  [kRumble_BossIce] = { MEDIUM(15), kShort },
-  [kRumble_Rock] = { MEDIUM(50), kShort },
-  [kRumble_Bomb] = { MEDIUM(70), kFsaLevel1 },
-  [kRumble_SuperBomb] = { MEDIUM(70), kFsaLevel3 },
+  // the kinds from a place (HdRumble_At): strength right on Link
+  [kRumble_BossIce] = { MEDIUM(30), kShort },
+  [kRumble_Rock] = { MEDIUM(70), kShort },
+  [kRumble_Bomb] = { MEDIUM(100), kFsaLevel1 },
+  [kRumble_SuperBomb] = { MEDIUM(100), kFsaLevel3 },
   [kRumble_BossDefeat] = { MEDIUM(70), 2700 },  // FSA SLK2: 160 frames
   [kRumble_DungeonOpen] = { MEDIUM(100), 100 },  // renewed while the screen shakes
   [kRumble_DungeonBoom] = { MEDIUM(100), kFsaLevel1 },
@@ -33,20 +35,59 @@ static const struct { float strength; int ms; } kRumble[kRumble_Count] = {
 };
 #undef MEDIUM
 
-void HdRumble(int kind) {
-  // only while playing: not in the title, file select or attract demo
-  if (!g_config.rumble || (unsigned)kind >= kRumble_Count || !HdFx_GameLoaded())
+// Distance falloff: full within kNear px of Link, nothing from kFar px on
+// (about the edge of the 4:3 screen), squared in between so a far blast is a
+// faint tap and a near one is strong
+enum { kNear = 20, kFar = 168 };
+#define kMinStrength 0.05f  // below this the motor barely turns: no rumble
+
+// The running rumble: a weaker one does not cut a stronger one short
+static uint32 s_until;
+static float s_strength;
+
+static void Play(float strength, int ms) {
+  uint32 now = SDL_GetTicks();
+  if ((int32)(s_until - now) > 0 && strength < s_strength * 0.9f)
     return;
+  s_until = now + ms, s_strength = strength;
   // the GameCube pad has one motor: only the heavy (left) one, as Dolphin
   // plays it on a modern pad (Motor L); the light one made it feel longer
-  Host_Rumble(kRumble[kind].strength, 0.0f, kRumble[kind].ms);
+  Host_Rumble(strength, 0.0f, ms);
 }
 
-void HdRumble_NearSprite(int kind, int k) {
-  int dx = (sprite_x_lo[k] | sprite_x_hi[k] << 8) - link_x_coord;
-  int dy = (sprite_y_lo[k] | sprite_y_hi[k] << 8) - link_y_coord;
-  if (abs(dx) < 48 && abs(dy) < 48)
-    HdRumble(kind);
+static bool CanRumble(int kind) {
+  // only while playing: not in the title, file select or attract demo
+  return g_config.rumble && (unsigned)kind < kRumble_Count && HdFx_GameLoaded();
+}
+
+void HdRumble(int kind) {
+  if (CanRumble(kind))
+    Play(kRumble[kind].strength, kRumble[kind].ms);
+}
+
+void HdRumble_At(int kind, int x, int y) {
+  if (!CanRumble(kind))
+    return;
+  // from Link's middle (his sprite is 16x24 from link_x/y_coord)
+  float dx = (float)(x - (link_x_coord + 8)), dy = (float)(y - (link_y_coord + 12));
+  float d = SDL_sqrtf(dx * dx + dy * dy);
+  if (d >= kFar)
+    return;
+  float f = d <= kNear ? 1.0f : 1.0f - (d - kNear) / (kFar - kNear);
+  f *= f;
+  float strength = kRumble[kind].strength * f;
+  if (strength < kMinStrength)
+    return;
+  // far ones are also shorter: down to 40% of the length
+  Play(strength, (int)(kRumble[kind].ms * (0.4f + 0.6f * f)));
+}
+
+void HdRumble_Sprite(int kind, int k) {
+  HdRumble_At(kind, Sprite_GetX(k) + 8, Sprite_GetY(k) + 8);
+}
+
+void HdRumble_Ancilla(int kind, int k) {
+  HdRumble_At(kind, Ancilla_GetX(k) + 8, Ancilla_GetY(k) + 8);
 }
 
 // Boss defeat: most bosses explode in sprite state 4; the Armos Knights and

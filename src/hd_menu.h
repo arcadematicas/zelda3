@@ -17,6 +17,11 @@ int Host_GetVolume();
 void Host_Rumble(float low, float high, int ms);
 void Host_AdjustVolume(int step);
 bool Host_IsOpenGL();
+// A game controller is connected
+bool Host_PadConnected(void);
+bool Host_TriggersAvailable(void);
+bool Host_PadHasTriggers(void);
+const char *Host_PadButtonLabel(int button);
 // Disegno con uno shader GLSL (per esempio Four Swords)
 bool Host_HasShader();
 uint32 Host_GetPpuRenderFlags();
@@ -54,6 +59,8 @@ void HdMenu_ShowDungeonName(void);
 const char *HdMenu_DungeonName(int d);
 // Scritta del dungeon visibile: i nemici restano fermi finche' Link non si muove
 bool HdMenu_FreezeEnemies(void);
+// The last button pressed was on a pad (not on the keyboard)
+bool HdMenu_LastInputPad(void);
 // Input del fotogramma con la scritta del dungeon: tutto fermo, il primo tasto
 // toglie solo la scritta
 int HdMenu_FilterInput(int inputs);

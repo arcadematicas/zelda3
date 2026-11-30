@@ -35,7 +35,10 @@ enum {
 void HdRumble(int kind);
 // A ogni fotogramma del gioco: momenti che si vedono dallo stato
 void HdRumble_Tick(void);
-// A rumble only when sprite k is near Link (falling rocks)
-void HdRumble_NearSprite(int kind, int k);
+// A rumble from a place: full on Link, weaker and shorter with the distance,
+// nothing far away (bombs, falling rocks and ice, Lanmolas, red Armos Knight, Arrghus)
+void HdRumble_At(int kind, int x, int y);
+void HdRumble_Sprite(int kind, int k);   // from sprite k
+void HdRumble_Ancilla(int kind, int k);  // from ancilla k
 
 #endif  // ZELDA3_HD_RUMBLE_H_

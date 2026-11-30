@@ -3503,7 +3503,7 @@ void Sprite_54_Lanmolas(int k) {  // 85a3a2
       sprite_delay_main[k] = 127;
       sprite_ai_state[k] = 1;
       SpriteSfx_QueueSfx2WithPan(k, 0x35);
-      HdRumble(kRumble_Light);  // a Lanmola comes out of the ground
+      HdRumble_Sprite(kRumble_Light, k);  // a Lanmola comes out of the ground
     }
     break;
   case 1:
@@ -17886,7 +17886,7 @@ void Boulder_OutdoorsMain(int k) {  // 9dd02a
     sprite_x_vel[k] = kBoulder_Xvel[j];
     sprite_D[k] = (j & 2) - 1;
     SpriteSfx_QueueSfx2WithPan(k, 0xb);
-    HdRumble_NearSprite(kRumble_Rock, k);  // a falling rock bounces near Link
+    HdRumble_Sprite(kRumble_Rock, k);  // a falling rock bounces: stronger the nearer
 
   }
 }
@@ -19041,7 +19041,7 @@ advance:
       sprite_delay_aux4[k] = 32;
       sprite_G[k] = 0;
       SpriteSfx_QueueSfx2WithPan(k, 0xc);
-      HdRumble(kRumble_Light);  // the last Armos Knight crushes the ground and the screen shakes
+      HdRumble_Sprite(kRumble_Light, k);  // the last (red) Armos Knight crushes the ground: stronger the nearer
     }
     break;
   }
@@ -20781,7 +20781,7 @@ void Sprite_A4_FallingIce(int k) {  // 9e9710
     if (!(sign8(old_z ^ sprite_z[k]) && sign8(sprite_z[k])))
       return;
     sprite_z[k] = 0;
-    HdRumble(kRumble_BossIce);  // Kholdstare's falling ice hits the floor
+    HdRumble_Sprite(kRumble_BossIce, k);  // Kholdstare's falling ice hits the floor
     if (!sprite_ai_state[k]) {
       sprite_state[k] = 0;
       IceBall_Split(k);
@@ -22382,6 +22382,7 @@ void Sprite_8C_Arrghus(int k) {  // 9eb433
         sprite_ai_state[k] = 5;
         sprite_delay_main[k] = 32;
         SpriteSfx_QueueSfx3WithPan(k, 0x3);
+        HdRumble_Sprite(kRumble_Light, k);  // Arrghus crashes down from the ceiling: stronger the nearer
         sprite_x_vel[k] = 32;
         sprite_y_vel[k] = 32;
       }

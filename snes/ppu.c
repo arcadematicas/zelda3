@@ -1519,9 +1519,11 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y) {
             b = (b + ((color2 >> 10) & 0x1f)) >> 1;
           }
         } else if (math_enabled_cur & (1 << main_layer)) {
+          uint32 cone_mask = 0x7fff;  // outside the cone: full darkness
           if (math_enabled_cur & 0x100) {  // addSubscreen ?
             if ((ppu->bgBuffers[1].data[i] & 0xff) != 0) {
               color2 = ppu->cgram[ppu->bgBuffers[1].data[i] & 0xff], color_map = half_color_map;
+              cone_mask = color2;  // see Ppu.coneClampFixed
               if (ppu->objMathOut && main_layer == 4 && !(math_enabled_cur & 0x200))
                 PpuObjMathOut(ppu, (y - 1) * ppu->objMathStride + (uint32)(dst - dst_org), ppu->bgBuffers[1].data[i], r, g, b, ppu->halfColor);
             } else  // Don't halve if ppu->addSubscreen && backdrop
@@ -1538,6 +1540,12 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y) {
             if (r > 31) r = 31;
             if (g > 31) g = 31;
             if (b > 31) b = 31;
+          } else if ((math_enabled_cur & 0x200) && ppu->coneClampFixed) {  // see Ppu.coneClampFixed
+#define CONE_DARK(c, m, f) ((c) - (((c) < (m) ? (c) : (m)) * ((f) < 16 ? (f) : 16) + 8 >> 4))
+            r = CONE_DARK(r, cone_mask & 0x1f, ppu->fixedColorR);
+            g = CONE_DARK(g, cone_mask >> 5 & 0x1f, ppu->fixedColorG);
+            b = CONE_DARK(b, cone_mask >> 10 & 0x1f, ppu->fixedColorB);
+#undef CONE_DARK
           } else if (math_enabled_cur & 0x200) {  // subtractColor?
             r = (r >= r2) ? r - r2 : 0;
             g = (g >= g2) ? g - g2 : 0;

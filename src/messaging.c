@@ -1790,7 +1790,7 @@ void WorldMap_PlayerControl() {  // 8abae6
   }
   if (BYTE(dung_draw_width_indicator)) {
     BYTE(dung_draw_width_indicator)--;
-  } else if (filtered_joypad_L & 0x30 || DidPressButtonForMap()) {
+  } else if (filtered_joypad_L & 0x30 || filtered_joypad_lr2 || DidPressButtonForMap()) {
     // next zoom level
     sound_effect_2 = 36;
     BYTE(dung_draw_width_indicator) = 8;

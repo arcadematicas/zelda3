@@ -1,5 +1,6 @@
 #include "hud.h"
 #include "zelda_rtl.h"
+#include "nmi.h"
 
 #include "variables.h"
 #include "messaging.h"
@@ -1642,8 +1643,10 @@ bool Hud_RefillMagicPower() {  // 8df1b3
 }
 
 void Hud_RestoreTorchBackground() {  // 8dfa33
+  // GBA minor fixes: the Lantern cone stays until the room is fully lit
+  uint8 lit_max = (enhanced_features0 & kFeatures0_GbaMinorFixes) ? 3 : 1;
   if (!link_item_torch || !dung_want_lights_out || hdr_dungeon_dark_with_lantern ||
-      dung_num_lit_torches)
+      dung_num_lit_torches >= lit_max)
     return;
   hdr_dungeon_dark_with_lantern = 1;
   if (dung_hdr_bg2_properties != 2)
@@ -1834,11 +1837,17 @@ void Hud_HandleItemSwitchInputs() {
     return;
   
   bool direction;
-  
-  if (filtered_joypad_L & kJoypadL_L && (hud_cur_item_l == 0))
+  uint8 l = filtered_joypad_L;
+  // with items on L and R (only with a pad or LT/RT keys: Host_TriggersAvailable) only LT/RT
+  // switch
+  if (Hud_ItemOnLR())
+    l = 0;
+  if (l & kJoypadL_L && (hud_cur_item_l == 0))
     direction = (hud_cur_item_r != 0);
-  else if (filtered_joypad_L & kJoypadL_R && (hud_cur_item_r == 0))
+  else if (l & kJoypadL_R && (hud_cur_item_r == 0))
     direction = true;
+  else if (filtered_joypad_lr2)  // LT back, RT on
+    direction = (filtered_joypad_lr2 & kJoypadL_R) != 0;
   else
     return;
 

@@ -27,6 +27,7 @@
 #include "hd_hud.h"
 #include "hd_fx.h"
 #include "zelda_rtl.h"
+#include "nmi.h"
 #include "variables.h"
 #include "features.h"
 #include "config.h"
@@ -1281,9 +1282,11 @@ static void SideArrow(float x, float cy, int dir) {
   uint32 fill = sel ? kColAccent : kColTabOn;
   RoundRect(ax, ay, kArrowW, kArrowH, 5, 0, fill, fill, 1);
   int s = g_d.s;
-  // "<L" on the left, "R>" on the right; only the triangle when L/R are
-  // used for items
-  const char *l = !Hud_ItemOnLR() ? (dir < 0 ? "L" : "R") : NULL;
+  // "<L" on the left, "R>" on the right; with L/R used for items the triggers
+  // ("<LT", "<L2", "<ZL") when a pad with triggers was used last, otherwise
+  // only the triangle
+  const char *l = !Hud_ItemOnLR() ? (dir < 0 ? "L" : "R") :
+                  HdMenu_LastInputPad() && Host_PadHasTriggers() ? Host_PadButtonLabel(dir < 0 ? kGamepadBtn_LT : kGamepadBtn_RT) : NULL;
   int lw = l ? SmallW(l) + 1 : 0, w = 4 + lw;
   int x0 = (int)floorf(ax + (kArrowW - w) / 2.0f + 0.5f), cyi = (int)floorf(cy);
   int tx = dir < 0 ? x0 : x0 + lw;
@@ -1545,9 +1548,10 @@ bool HdInv_HandleInput(void) {
   if (g_qcur >= kQuestCount || !QuestOwned(g_qcur))
     g_qcur = QuestFirst();
   uint8 h = filtered_joypad_H, l = filtered_joypad_L;
-  // L and R change page when no item is on them
-  if (!Hud_ItemOnLR() && (l & (kJoypadL_L | kJoypadL_R))) {
-    SwitchPage((l & kJoypadL_R) ? 1 : -1);
+  // L and R change page when no item is on them; LT and RT always
+  uint8 page_lr = (Hud_ItemOnLR() ? 0 : l & (kJoypadL_L | kJoypadL_R)) | filtered_joypad_lr2;
+  if (page_lr) {
+    SwitchPage((page_lr & kJoypadL_R) ? 1 : -1);
     return true;
   }
   int dx = (h & kJoypadH_Right) ? 1 : (h & kJoypadH_Left) ? -1 : 0;

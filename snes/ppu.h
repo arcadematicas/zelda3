@@ -175,6 +175,12 @@ struct Ppu {
   // Cono della Lanterna: quadrante (0-3) della mappa di BG1 da tenere sullo
   // schermo secondario, -1 = nessun cono (vedi PpuClipLampCone)
   int8_t bg1ConeQuadrant;
+  // Lantern cone kept with torches lit (GBA minor fixes): the room is darkened
+  // as on GBA, to 1 - fixed / 16 (50% with one torch, 75% with two) instead
+  // of subtracting the fixed colour, and the cone (BG1 on the subscreen) keeps
+  // its tones: each pixel loses min(colour, cone) * fixed / 16, which with the
+  // room still dark (fixed >= 16) is exactly the game's cone
+  bool coneClampFixed;
   // Mappa del mondo (Mode 7): fuori dalla mappa di 512x512 invece del nero si
   // ripete la fascia di nuvole in alto (righe di caselle 0-7), vedi ppu.c
   bool m7CloudFill;

@@ -5,6 +5,8 @@ void NMI_UploadSubscreenOverlayFormer();
 void NMI_UploadSubscreenOverlayLatter();
 void Interrupt_NMI(uint16 joypad_input);
 void NMI_ReadJoypads(uint16 joypad_input);
+// LT/RT held and pressed in this frame, as kJoypadL_L/kJoypadL_R
+extern uint8 joypad_lr2_last, filtered_joypad_lr2;
 void NMI_DoUpdates();
 void NMI_UploadTilemap();
 void NMI_UploadTilemap_doNothing();

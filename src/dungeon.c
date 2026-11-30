@@ -6167,7 +6167,10 @@ void Dungeon_ExtinguishTorch() {  // 81f4a6
   nmi_copy_packets_flag = 1;
 
   if (dung_want_lights_out && dung_num_lit_torches != 0 && --dung_num_lit_torches < 3) {
-    if (dung_num_lit_torches == 0)
+    // GBA minor fixes: the Lantern cone comes back as soon as the room is no
+    // longer fully lit
+    if (dung_num_lit_torches == 0 ||
+        ((enhanced_features0 & kFeatures0_GbaMinorFixes) && hdr_dungeon_dark_with_lantern))
       TS_copy = 1;
     overworld_fixed_color_plusminus = kLitTorchesColorPlus[dung_num_lit_torches];
     submodule_index = 10;

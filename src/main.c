@@ -3,6 +3,7 @@
 #include <string.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <math.h>
 #include <SDL.h>
 #ifdef _WIN32
 #include "platform/win32/volume_control.h"
@@ -45,6 +46,8 @@ static int RemapSdlButton(int button);
 static void HandleGamepadInput(int button, bool pressed);
 static void HandleGamepadAxisInput(int gamepad_id, int axis, int value);
 static void OpenOneGamepad(int i);
+static void UpdatePadConnected(void);
+static void NotePadUsed(SDL_JoystickID id);
 static void HandleVolumeAdjustment(int volume_adjustment);
 static void LoadAssets();
 static void SwitchDirectory();
@@ -695,6 +698,7 @@ int main(int argc, char** argv) {
 
   for (int i = 0; i < SDL_NumJoysticks(); i++)
     OpenOneGamepad(i);
+  UpdatePadConnected();
 
   SDL_Event event;
   uint32 lastTick = SDL_GetTicks();
@@ -710,14 +714,22 @@ int main(int argc, char** argv) {
       switch(event.type) {
       case SDL_CONTROLLERDEVICEADDED:
         OpenOneGamepad(event.cdevice.which);
+        UpdatePadConnected();
+        break;
+      case SDL_CONTROLLERDEVICEREMOVED:
+        UpdatePadConnected();
         break;
       case SDL_CONTROLLERAXISMOTION:
+        if (event.caxis.value > 16000 || event.caxis.value < -16000)
+          NotePadUsed(event.caxis.which);
         HandleGamepadAxisInput(event.caxis.which, event.caxis.axis, event.caxis.value);
         HdMenu_HandleStick(g_gamepad_buttons);
         break;
       case SDL_CONTROLLERBUTTONDOWN:
       case SDL_CONTROLLERBUTTONUP: {
         int b = RemapSdlButton(event.cbutton.button);
+        if (event.type == SDL_CONTROLLERBUTTONDOWN)
+          NotePadUsed(event.cbutton.which);
         if (b >= 0)
           HandleGamepadInput(b, event.type == SDL_CONTROLLERBUTTONDOWN);
         break;
@@ -1035,6 +1047,14 @@ static void HandleCommand(uint32 j, bool pressed) {
     g_rewind_held = pressed;
     return;
   }
+  if (j == kKeys_LT || j == kKeys_RT) {  // the same input bits as the pad's LT and RT
+    int bit = j == kKeys_LT ? 1 << 12 : 1 << 13;
+    if (pressed)
+      g_input1_state |= bit;
+    else
+      g_input1_state &= ~bit;
+    return;
+  }
 
   // Everything that might access audio state
   // (like SaveLoad and Reset) must have the lock.
@@ -1120,6 +1140,80 @@ static void HandleInput(int keyCode, int keyMod, bool pressed) {
   }
 }
 
+// Counted only when a pad is added or removed (SDL events), not every frame
+static bool g_pad_connected, g_pad_triggers;
+// Family of the pad used last, for the names of shoulders and triggers on screen
+enum { kPadFamily_Xbox, kPadFamily_PlayStation, kPadFamily_Nintendo };
+static int g_pad_family;
+
+static int PadFamily(SDL_GameController *c) {
+  switch (SDL_GameControllerGetType(c)) {
+  case SDL_CONTROLLER_TYPE_PS3:
+  case SDL_CONTROLLER_TYPE_PS4:
+#if SDL_VERSION_ATLEAST(2, 0, 14)
+  case SDL_CONTROLLER_TYPE_PS5:
+#endif
+    return kPadFamily_PlayStation;
+  case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO:
+#if SDL_VERSION_ATLEAST(2, 24, 0)
+  case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+  case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+  case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+#endif
+    return kPadFamily_Nintendo;
+  default:  // Xbox and unknown pads
+    return kPadFamily_Xbox;
+  }
+}
+
+static void NotePadUsed(SDL_JoystickID id) {
+  SDL_GameController *c = SDL_GameControllerFromInstanceID(id);
+  if (c)
+    g_pad_family = PadFamily(c);
+}
+
+// A modern pad has the LT and RT triggers in its SDL mapping; a pad shaped like
+// the SNES one has only L and R, so its options for LT and RT stay off
+static void UpdatePadConnected(void) {
+  g_pad_connected = g_pad_triggers = false;
+  for (int i = 0; i < SDL_NumJoysticks(); i++) {
+    if (!SDL_IsGameController(i))
+      continue;
+    SDL_GameController *c = SDL_GameControllerFromInstanceID(SDL_JoystickGetDeviceInstanceID(i));
+    if (!g_pad_connected && c)  // until a pad is used: the first one
+      g_pad_family = PadFamily(c);
+    g_pad_connected = true;
+    if (c && SDL_GameControllerHasAxis(c, SDL_CONTROLLER_AXIS_TRIGGERLEFT) &&
+        SDL_GameControllerHasAxis(c, SDL_CONTROLLER_AXIS_TRIGGERRIGHT))
+      g_pad_triggers = true;
+  }
+}
+
+bool Host_PadConnected(void) {
+  return g_pad_connected;
+}
+
+bool Host_PadHasTriggers(void) {
+  return g_pad_triggers;
+}
+
+// Name of a pad button on screen: shoulders and triggers as written on the
+// pad used last (LB/LT, L1/L2, L/ZL); the ini keeps the names of config.c
+const char *Host_PadButtonLabel(int button) {
+  static const char *const kNames[3][4] = {
+    { "LB", "RB", "LT", "RT" }, { "L1", "R1", "L2", "R2" }, { "L", "R", "ZL", "ZR" },
+  };
+  int i = button == kGamepadBtn_L1 ? 0 : button == kGamepadBtn_R1 ? 1 :
+          button == kGamepadBtn_LT ? 2 : button == kGamepadBtn_RT ? 3 : -1;
+  return i >= 0 ? kNames[g_pad_family][i] : Config_PadButtonName(button);
+}
+
+// LT and RT can be pressed: a pad with triggers is connected or the keyboard
+// has a key for one of them (KeyMap LT/RT)
+bool Host_TriggersAvailable(void) {
+  return g_pad_triggers || Config_GetKeyForCmd(kKeys_LT) != 0 || Config_GetKeyForCmd(kKeys_RT) != 0;
+}
+
 static void OpenOneGamepad(int i) {
   if (SDL_IsGameController(i)) {
     SDL_GameController *controller = SDL_GameControllerOpen(i);
@@ -1153,14 +1247,28 @@ static void HandleGamepadInput(int button, bool pressed) {
   if (!!(g_gamepad_modifiers & (1 << button)) == pressed)
     return;
   g_gamepad_modifiers ^= 1 << button;
+  // LT and RT with no command of their own: L and R that never hold items
+  // (input bits 12-13, beyond the SNES pad; NMI_ReadJoypads keeps them apart).
+  // Not when LT/RT were moved to another button ([GamepadMap] LT/RT)
+  int lr2_bit = button == kGamepadBtn_LT ? 1 << 12 : button == kGamepadBtn_RT ? 1 << 13 : 0;
+  if (lr2_bit && Config_GetPadButtonForCmd(button == kGamepadBtn_LT ? kKeys_LT : kKeys_RT) >= 0)
+    lr2_bit = 0;
+  if (!pressed)
+    g_input1_state &= ~lr2_bit;
   if (HdMenu_HandlePadButton(button, pressed)) {
     g_gamepad_last_cmd[button] = 0;
     return;
   }
-  if (pressed)
+  if (pressed) {
     g_gamepad_last_cmd[button] = FindCmdForGamepadButton(button, g_gamepad_modifiers);
+    // an SNES-style pad (no triggers) has no LT and RT, not even on other buttons
+    if (!g_pad_triggers && (g_gamepad_last_cmd[button] == kKeys_LT || g_gamepad_last_cmd[button] == kKeys_RT))
+      g_gamepad_last_cmd[button] = 0;
+  }
   if (g_gamepad_last_cmd[button] != 0)
     HandleCommand(g_gamepad_last_cmd[button], pressed);
+  else if (pressed)
+    g_input1_state |= lr2_bit;
 }
 
 static void HandleVolumeAdjustment(int volume_adjustment) {
@@ -1206,6 +1314,9 @@ static void HandleGamepadAxisInput(int gamepad_id, int axis, int value) {
       last_gamepad_id = gamepad_id;
       last_x = last_y = 0;
     }
+    // -32768 on both axes (full up-left) would overflow x*x + y*y below
+    if (value < -32767)
+      value = -32767;
     *(axis == SDL_CONTROLLER_AXIS_LEFTX ? &last_x : &last_y) = value;
     int buttons = 0;
     if (last_x * last_x + last_y * last_y >= 10000 * 10000) {
@@ -1231,7 +1342,7 @@ static void HandleGamepadAxisInput(int gamepad_id, int axis, int value) {
     g_gamepad_buttons = buttons;
   } else if ((axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT || axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT)) {
     if (value < 12000 || value >= 16000)  // hysteresis
-      HandleGamepadInput(axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? kGamepadBtn_L2 : kGamepadBtn_R2, value >= 12000);
+      HandleGamepadInput(axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? kGamepadBtn_LT : kGamepadBtn_RT, value >= 12000);
   }
 }
 

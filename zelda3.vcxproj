@@ -769,7 +769,7 @@
     <ResourceCompile Include="src\platform\win32\zelda3.rc" />
   </ItemGroup>
   <ItemGroup>
-    <Image Include="src\platform\win32\triforce.ico" />
+    <Image Include="src\platform\win32\sword.ico" />
     <Image Include="src\platform\linux\triforce.png" />
   </ItemGroup>
   <ItemGroup>

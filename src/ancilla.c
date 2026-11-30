@@ -2148,7 +2148,7 @@ label1:
   if (fizzle == 0 && !--ancilla_arr3[k]) {
     if (++ancilla_item_to_link[k] == 1) {
       Ancilla_Sfx2_Pan(k, 0xc);
-      HdRumble(kRumble_Bomb);
+      HdRumble_Ancilla(kRumble_Bomb, k);
       if (k + 1 == flag_is_ancilla_to_pick_up) {
         flag_is_ancilla_to_pick_up = 0;
         if (link_state_bits & 0x80) {
@@ -6317,7 +6317,7 @@ void Ancilla3A_BigBombExplosion(int k) {  // 88f18d
   if (!submodule_index && !--ancilla_arr3[k]) {
     if (++ancilla_item_to_link[k] == 2) {
       Ancilla_Sfx2_Pan(k, 0xc);
-      HdRumble(kRumble_SuperBomb);
+      HdRumble_Ancilla(kRumble_SuperBomb, k);
     }
     if (ancilla_item_to_link[k] == 11) {
       ancilla_type[k] = 0;

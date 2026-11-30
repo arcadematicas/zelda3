@@ -402,6 +402,8 @@ static const char *Tr(const char *it) {
     { "Correzioni maggiori", "Game changing bug fixes" },
     { "Correzioni varie GBA", "Various GBA fixes" },
     { "L/R solo sui primi 4 strumenti", "Limit L/R to the first 4 items" },
+    { "Cambio strumenti con %s e %s", "Switch items with %s and %s" },
+    { "%s/%s solo sui primi 4 strumenti", "Limit %s/%s to the first 4 items" },
     { "Borsa pi\xc3\xb9 grande", "Larger wallet" },
     { "Su", "Up" },
     { "Gi\xc3\xb9", "Down" },
@@ -510,6 +512,9 @@ static const char *Tr(const char *it) {
     { "Rocca Tartaruga", "Turtle Rock" },
     { "Torre di Ganon", "Ganon's Tower" },
     { "Premi il nuovo tasto o pulsante  (Esc o Back annulla)", "Press the new key or button  (Esc or Back cancels)" },
+    { "Premi il nuovo tasto  (Canc toglie il tasto, Esc annulla)", "Press the new key  (Delete removes the key, Esc cancels)" },
+    { "Premi il nuovo tasto o pulsante  (Canc toglie il tasto, Esc annulla)", "Press the new key or button  (Delete removes the key, Esc cancels)" },
+    { "Tasto %s gi\xc3\xa0 usato da %s", "Key %s already used by %s" },
     { "Segnalino tolto", "Marker removed" },
     { "Troppi segnalini, togline qualcuno", "Too many markers, remove some" },
     { "Segnalino aggiunto", "Marker added" },
@@ -628,6 +633,14 @@ static void SaveSettings() {
     AddIniStr(v, &n, "[KeyMap]", "Rewind", rk ? name : "");
     b = Config_GetPadButtonForCmd(kKeys_Rewind);
     AddIniStr(v, &n, "[GamepadMap]", "Rewind", b >= 0 ? Config_PadButtonName(b) : "");
+    for (int t = 0; t < 2; t++) {
+      int k = Config_GetKeyForCmd(kKeys_LT + t);
+      Config_KeyName(k, name, sizeof(name));
+      AddIniStr(v, &n, "[KeyMap]", t ? "RT" : "LT", k ? name : "");
+      // on the pad empty = the trigger
+      b = Config_GetPadButtonForCmd(kKeys_LT + t);
+      AddIniStr(v, &n, "[GamepadMap]", t ? "RT" : "LT", b >= 0 && b != kGamepadBtn_LT + t ? Config_PadButtonName(b) : "");
+    }
   }
   if (!Config_WriteIniValues(v, n))
     fprintf(stderr, "Impossibile salvare le impostazioni in %s\n", Config_GetFilename());
@@ -681,6 +694,11 @@ static bool FeatureAvailable(uint32 bit) {
     return false;
   if (bit == kFeatures0_SwitchLRLimit && !(g_config.features0 & kFeatures0_SwitchLR))
     return false;
+  // with items on L and R the switching is on LT and RT: only with a pad or
+  // keyboard keys for them
+  if ((bit == kFeatures0_SwitchLR || bit == kFeatures0_SwitchLRLimit) &&
+      g_config.item_on_lr && !Host_TriggersAvailable())
+    return false;
   return true;
 }
 
@@ -705,7 +723,13 @@ static void AddFeatureAt(uint32 bit, int off) {
     return;
   for (int i = 0; i < (int)countof(kFeatureOptions); i++)
     if (kFeatureOptions[i].bit == bit) {
-      AddItem(i + off, kFeatureOptions[i].label, YesNo((g_config.features0 & bit) != 0));
+      MenuItem *it = AddItem(i + off, kFeatureOptions[i].label, YesNo((g_config.features0 & bit) != 0));
+      // with items on L and R the switching is on the triggers, named as on
+      // the pad used last
+      if (g_config.item_on_lr && (bit == kFeatures0_SwitchLR || bit == kFeatures0_SwitchLRLimit))
+        snprintf(it->label, sizeof(it->label),
+                 Tr(bit == kFeatures0_SwitchLR ? "Cambio strumenti con %s e %s" : "%s/%s solo sui primi 4 strumenti"),
+                 Host_PadButtonLabel(kGamepadBtn_LT), Host_PadButtonLabel(kGamepadBtn_RT));
       return;
     }
 }
@@ -863,19 +887,34 @@ static void BuildItemsRaw(void) {
     for (int i = 0; i < 12; i++) {
       Config_KeyName(Config_GetKeyForCmd(kKeys_Controls + i), buf2, sizeof(buf2));
       // testo tagliato se troppo lungo: va bene (gcc -Werror su Linux vuole il risultato usato)
-      if (snprintf(buf, sizeof(buf), "%s   -   %s", buf2, Config_PadButtonName(Config_GetPadButtonForCmd(kKeys_Controls + i))) < 0)
+      if (snprintf(buf, sizeof(buf), "%s   -   %s", buf2, Host_PadButtonLabel(Config_GetPadButtonForCmd(kKeys_Controls + i))) < 0)
         buf[0] = 0;
       AddItem(i, kControlNames[i], buf);
     }
     Config_KeyName(Config_GetKeyForCmd(kKeys_HdMenu), buf2, sizeof(buf2));
-    if (snprintf(buf, sizeof(buf), "%s   -   %s", buf2, Config_PadButtonName(Config_GetPadButtonForCmd(kKeys_HdMenu))) < 0)
+    if (snprintf(buf, sizeof(buf), "%s   -   %s", buf2, Host_PadButtonLabel(Config_GetPadButtonForCmd(kKeys_HdMenu))) < 0)
       buf[0] = 0;
     AddItem(12, "Menu opzioni", buf);
     // rewind as in the emulators: held, the game goes back (up to a minute)
     Config_KeyName(Config_GetKeyForCmd(kKeys_Rewind), buf2, sizeof(buf2));
-    if (snprintf(buf, sizeof(buf), "%s   -   %s", buf2, Config_PadButtonName(Config_GetPadButtonForCmd(kKeys_Rewind))) < 0)
+    if (snprintf(buf, sizeof(buf), "%s   -   %s", buf2, Host_PadButtonLabel(Config_GetPadButtonForCmd(kKeys_Rewind))) < 0)
       buf[0] = 0;
     AddItem(15, "Riavvolgi", buf);
+    // LT and RT: a keyboard key (Y and U by default) and a pad button (the
+    // trigger by default, none when another command took the trigger),
+    // named as on the pad used last; an SNES-style pad has none
+    for (int t = 0; t < 2; t++) {
+      int k = Config_GetKeyForCmd(kKeys_LT + t);
+      int trigger = kGamepadBtn_LT + t, b = Config_GetPadButtonForCmd(kKeys_LT + t);
+      if (b < 0 && FindCmdForGamepadButton(trigger, 0) == 0)
+        b = trigger;
+      Config_KeyName(k, buf2, sizeof(buf2));
+      if (Host_PadConnected() && !Host_PadHasTriggers())
+        snprintf(buf, sizeof(buf), "%s", k ? buf2 : "-");
+      else if (snprintf(buf, sizeof(buf), "%s   -   %s", k ? buf2 : "-", Host_PadButtonLabel(b)) < 0)
+        buf[0] = 0;
+      AddItem(16 + t, Host_PadButtonLabel(trigger), buf);
+    }
     AddItem(14, "Vibrazione del controller", kLevelNames[g_config.rumble & 3]);
     AddItem(13, "Ripristina tasti predefiniti", NULL);
     break;
@@ -1000,14 +1039,15 @@ static void Activate(int id, int dir) {
       bool *opt = id == 105 ? &g_config.item_on_x : &g_config.item_on_lr;
       *opt = !*opt;
       // tasti L e R per gli oggetti oppure cambio oggetti con L e R
-      if (id == 106 && g_config.item_on_lr)
+      // (both only with a pad: the switching goes on LT and RT)
+      if (id == 106 && g_config.item_on_lr && !Host_TriggersAvailable())
         SetFeature(kFeatures0_SwitchLR | kFeatures0_SwitchLRLimit, false);
     } else {
       uint32 bit = kFeatureOptions[id].bit;
       SetFeature(bit, !(g_config.features0 & bit));
       if (bit == kFeatures0_SwitchLR && !(g_config.features0 & bit))
         SetFeature(kFeatures0_SwitchLRLimit, false);
-      if (bit == kFeatures0_SwitchLR && (g_config.features0 & bit))
+      if (bit == kFeatures0_SwitchLR && (g_config.features0 & bit) && !Host_TriggersAvailable())
         g_config.item_on_lr = false;
       if (bit == kFeatures0_ModernHud && (g_config.features0 & bit))
         g_config.gba_hud = false;
@@ -1130,7 +1170,30 @@ void HdMenu_SetContinuousWorld(bool on) {
 
 // Command of the Controls row waiting for a key or button
 static int CaptureCmd(int id) {
-  return id == 12 ? kKeys_HdMenu : id == 15 ? kKeys_Rewind : kKeys_Controls + id;
+  return id == 12 ? kKeys_HdMenu : id == 15 ? kKeys_Rewind : id == 16 ? kKeys_LT : id == 17 ? kKeys_RT :
+         kKeys_Controls + id;
+}
+
+// LT and RT rows: the keyboard key can be removed (Delete)
+static bool CaptureKeyboardOnly(void) {
+  return g_capture == 16 || g_capture == 17;
+}
+
+// Name on screen of the command that has a key, for "already used by"
+static const char *OwnerName(int cmd) {
+  if (cmd >= kKeys_Controls && cmd < kKeys_Controls + 12)
+    return Tr(kControlNames[cmd - kKeys_Controls]);
+  if (cmd == kKeys_HdMenu)
+    return Tr("Menu opzioni");
+  if (cmd == kKeys_Rewind)
+    return Tr("Riavvolgi");
+  if (cmd == kKeys_LT || cmd == kKeys_RT)
+    return Host_PadButtonLabel(cmd == kKeys_LT ? kGamepadBtn_LT : kGamepadBtn_RT);
+  return Config_CmdName(cmd);
+}
+
+bool HdMenu_LastInputPad(void) {
+  return g_last_input_pad;
 }
 
 bool HdMenu_HandleKey(int code, int mod, bool pressed) {
@@ -1149,11 +1212,24 @@ bool HdMenu_HandleKey(int code, int mod, bool pressed) {
   if (g_capture >= 0) {
     if (code == SDLK_ESCAPE) {
       g_capture = -1;
+    } else if (code == SDLK_DELETE && CaptureKeyboardOnly()) {
+      Config_ClearKeyForCmd(CaptureCmd(g_capture));
+      g_controls_dirty = true;
+      g_capture = -1;
     } else if (code != SDLK_LSHIFT && code != SDLK_RSHIFT && code != SDLK_LCTRL &&
                code != SDLK_RCTRL && code != SDLK_LALT && code != SDLK_RALT &&
                code != SDLK_COMMA) {  // la virgola separa i tasti nella riga Controls dell'ini
-      Config_SetKeyForCmd(CaptureCmd(g_capture), code, mod);
-      g_controls_dirty = true;
+      // keyboard: a key already used is refused; pad: the button moves
+      // to the command chosen last (Config_SetPadButtonForCmd), as in the launcher
+      int key = 0, owner = Config_SetKeyForCmd(CaptureCmd(g_capture), code, mod, &key);
+      if (owner) {
+        char name[48], msg[160];
+        Config_KeyName(key, name, sizeof(name));
+        snprintf(msg, sizeof(msg), Tr("Tasto %s gi\xc3\xa0 usato da %s"), name, OwnerName(owner));
+        HdMenu_ShowMessage(msg);
+      } else {
+        g_controls_dirty = true;
+      }
       g_capture = -1;
     }
     return true;
@@ -1187,7 +1263,8 @@ bool HdMenu_HandlePadButton(int button, bool pressed) {
   if (!pressed)
     return true;
   if (g_capture >= 0) {
-    if (button == kGamepadBtn_Back) {
+    // an SNES-style pad has no LT and RT: their rows take only keyboard keys
+    if (button == kGamepadBtn_Back || (CaptureKeyboardOnly() && !Host_PadHasTriggers())) {
       g_capture = -1;
     } else {
       Config_SetPadButtonForCmd(CaptureCmd(g_capture), button);
@@ -1286,7 +1363,7 @@ static void ButtonName(int btn, char *buf, size_t size) {
     return;
   }
   if (g_last_input_pad) {
-    snprintf(buf, size, "%s", Config_PadButtonName(Config_GetPadButtonForCmd(kKeys_Controls + btn)));
+    snprintf(buf, size, "%s", Host_PadButtonLabel(Config_GetPadButtonForCmd(kKeys_Controls + btn)));
     return;
   }
   char k[48];
@@ -1751,6 +1828,9 @@ int HdMenu_FilterInput(int inputs) {
   if (g_dungeon_name && main_module_index == 7 &&
       !(enhanced_features0 & kFeatures0_SwitchLR) && !Hud_ItemOnLR())
     inputs &= ~(1 << 10 | 1 << 11);  // L, R (kKbdRemap in main.c)
+  // LT, RT: in the game only "Switch items with L and R" uses them
+  if (g_dungeon_name && main_module_index == 7 && !(enhanced_features0 & kFeatures0_SwitchLR))
+    inputs &= ~(1 << 12 | 1 << 13);
   int pressed = inputs & ~g_dungeon_name_prev_inputs;
   g_dungeon_name_prev_inputs = inputs;
   if (g_dungeon_name_swallow) {
@@ -2074,7 +2154,10 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
 
   // Riga di aiuto: i tasti assegnati, disegnati come i suggerimenti dei tasti
   if (g_capture >= 0) {
-    const char *help = Tr("Premi il nuovo tasto o pulsante  (Esc o Back annulla)");
+    // LT/RT rows without pad triggers (SNES-style pad or none) take only keyboard keys
+    const char *help = Tr(CaptureKeyboardOnly() && !Host_PadHasTriggers() ? "Premi il nuovo tasto  (Canc toglie il tasto, Esc annulla)"
+                        : CaptureKeyboardOnly() ? "Premi il nuovo tasto o pulsante  (Canc toglie il tasto, Esc annulla)"
+                                                : "Premi il nuovo tasto o pulsante  (Esc o Back annulla)");
     int hw = TextWidth(help);
     Canvas_Rect(&cv, (cv.width - hw) / 2 - 8, cv.height - 22, hw + 16, 20, 0x803020);
     DrawText(&cv, (cv.width - hw) / 2, cv.height - 21, help, 0xf8f8f8);

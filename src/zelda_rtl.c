@@ -361,6 +361,8 @@ static void ConfigurePpuSideSpace() {
   // mappa del mondo e mappa dell'Ocarina: nuvole anche oltre il bordo della mappa
   g_zenv.ppu->m7CloudFill = main_module_index == 14 && (submodule_index == 7 || submodule_index == 10);
   g_zenv.ppu->bg1ConeQuadrant = (mod == 7 && hdr_dungeon_dark_with_lantern && TS_copy != 0) ? g_lamp_cone_idx : -1;
+  g_zenv.ppu->coneClampFixed = g_zenv.ppu->bg1ConeQuadrant >= 0 && dung_num_lit_torches != 0 &&
+                               (enhanced_features0 & kFeatures0_GbaMinorFixes);
   // 11: aree speciali (Dominio di Zora...): come l'esterno, le fasce si
   // aprono solo dove l'area ha davvero dei pixel
   if (mod == 9 || mod == 11) {
@@ -2083,6 +2085,10 @@ bool ZeldaRunFrame(int inputs) {
 
       // the modern item menu has the bottles always shown: extended inventory
       uint32 wanted = g_wanted_zelda_features | (HdInv_Option() ? kFeatures0_ExtendedInventory : 0);
+      // "Switch items" with items on L and R: on LT and RT, so only while a
+      // pad is connected or the keyboard has keys for them
+      if (Hud_ItemOnLR() && !Host_TriggersAvailable())
+        wanted &= ~(kFeatures0_SwitchLR | kFeatures0_SwitchLRLimit);
       if (enhanced_features0 != wanted) {
         uint32 changed = enhanced_features0 ^ wanted;
         enhanced_features0 = wanted;

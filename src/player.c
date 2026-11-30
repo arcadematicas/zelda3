@@ -2747,9 +2747,11 @@ void LinkItem_Rod() {  // 879eef
   }
   player_handler_timer++;
 
-  link_delay_timer_spin_attack = kRodAnimDelays[player_handler_timer];
-  if (player_handler_timer != 3)
+  // the tables have 3 entries: index 3 would be read out of bounds
+  if (player_handler_timer != 3) {
+    link_delay_timer_spin_attack = kRodAnimDelays[player_handler_timer];
     return;
+  }
   link_debug_value_2 = 0;
   link_speed_setting = 0;
   player_handler_timer = 0;
@@ -2883,7 +2885,8 @@ void LinkItem_Hammer() {  // 879f7b
   }
   player_handler_timer++;
 
-  link_delay_timer_spin_attack = kHammerAnimDelays[player_handler_timer];
+  if (player_handler_timer != 3)
+    link_delay_timer_spin_attack = kHammerAnimDelays[player_handler_timer];
   if (player_handler_timer == 1) {
     g_hammer_blow_charged = g_config.fsa_items && g_hammer_charge >= kItemFullCharge;
     g_hammer_charge = 0;
@@ -2958,9 +2961,10 @@ void LinkItem_Bow() {  // 87a006
   }
   player_handler_timer++;
 
-  link_delay_timer_spin_attack = kBowDelays[player_handler_timer];
-  if (player_handler_timer != 3)
+  if (player_handler_timer != 3) {
+    link_delay_timer_spin_attack = kBowDelays[player_handler_timer];
     return;
+  }
 
   int obj = AncillaAdd_Arrow(9, link_direction_facing, 2, link_x_coord, link_y_coord);
   if (obj >= 0) {
@@ -4113,9 +4117,10 @@ pressed:
     return;
   player_handler_timer++;
 
-  link_delay_timer_spin_attack = kRodAnimDelays[player_handler_timer];
-  if (player_handler_timer != 3)
+  if (player_handler_timer != 3) {
+    link_delay_timer_spin_attack = kRodAnimDelays[player_handler_timer];
     return;
+  }
   link_speed_setting = 0;
   player_handler_timer = 0;
   link_delay_timer_spin_attack = 0;

@@ -683,6 +683,15 @@ static bool NearBlast(int x, int y, void *ctx) {
   return dx * dx + dy * dy <= kBlastChain * kBlastChain;
 }
 
+// A flame of Link's (Fire Rod shot, also its FSA stream, and the Lamp flame)
+// touching the bomb: their 16x16 squares overlap by more than a few pixels;
+// under the rain fire does nothing (HdBurn_RainAt), as for the grass
+static bool UnderFlame(int x, int y, void *ctx) {
+  const int *f = ctx;
+  int dx = x - f[0], dy = y - f[1];
+  return dx >= -12 && dx <= 12 && dy >= -12 && dy <= 12 && !HdBurn_RainAt((uint16)x, (uint16)y);
+}
+
 static bool OnFire(int x, int y, void *ctx) {
   int i = FindBurning(x & ~0xf, y & ~0xf);
   return i >= 0 && g_burning[i].age < kHarmlessAt;
@@ -722,6 +731,14 @@ void HdBurn_Bombs(void) {
   }
   if (g_num_burning && Enabled())
     Bombs_SetOff(OnFire, NULL, 1);
+  // the flames of the Fire Rod and of the Lamp set off the bombs they touch
+  // right away, indoors too (ancilla 2 flying or burning out, 0x2f)
+  for (int k = 0; k < kAncilla_Slots; k++) {
+    if (ancilla_type[k] == 2 || ancilla_type[k] == 0x2f) {
+      int f[2] = { Ancilla_GetX(k) + 8, Ancilla_GetY(k) + 8 };
+      Bombs_SetOff(UnderFlame, f, 1);
+    }
+  }
 }
 
 void HdBurn_FreezeScreen(bool water) {

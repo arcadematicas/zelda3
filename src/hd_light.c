@@ -231,6 +231,29 @@ static float *g_lamp, *g_lamp_tmp;
 // hard edges as the game does: the sprites get the game's darkness
 static float *g_lamp_sub;
 static bool g_lamp_valid;
+// GBA minor fixes: share of the Lantern that takes each pixel from the room's
+// darkness to full light (the GBA cone), instead of adding to the light
+static float g_lamp_lerp;
+
+// Background pixel c under the light factors f (contrast: extra, sub); with
+// g_lamp_lerp the Lantern (g_lamp[i]) then takes it towards its full colour
+static uint32 LitPixel(const float *f, float extra, int sub, uint32 c, int i) {
+  float fr = f[0] < 1.35f + extra ? f[0] : 1.35f + extra;
+  float fg = f[1] < 1.30f + extra ? f[1] : 1.30f + extra;
+  float fb = f[2] < 1.25f + extra ? f[2] : 1.25f + extra;
+  int r = (int)(((c >> 16) & 0xff) * fr) - sub, g = (int)(((c >> 8) & 0xff) * fg) - sub, b = (int)((c & 0xff) * fb) - sub;
+  r = HdFx_ClampByte(r), g = HdFx_ClampByte(g), b = HdFx_ClampByte(b);
+  if (g_lamp_lerp > 0.0f) {
+    float v = g_lamp[i] * g_lamp_lerp;
+    int cr = c >> 16 & 0xff, cg = c >> 8 & 0xff, cb = c & 0xff;
+    if (v > 0.0f) {
+      r += r < cr ? (int)((cr - r) * v) : 0;
+      g += g < cg ? (int)((cg - g) * v) : 0;
+      b += b < cb ? (int)((cb - b) * v) : 0;
+    }
+  }
+  return (c & 0xff000000) | r << 16 | g << 8 | b;
+}
 static int g_lamp_cap;
 
 static void LampBlur(float *dst, const float *src, int w, int h, int r, bool vert) {
@@ -1261,6 +1284,12 @@ void HdLight_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
     k = k < 0 ? 0 : k > 1 ? 1 : k;
     light_scale = 1.0f - k * 0.75f;
     lamp_scale = g_lit_dark_room ? 0.0f : 1.0f - k;
+    // GBA minor fixes: the Lantern stays until the torches light the room
+    // completely (g_lit_dark_room) and, as the GBA cone, takes the room from
+    // its darkness to full light: the centre always at full light (never
+    // brighter), the ring partly (g_lamp_lerp, used when applying)
+    if (enhanced_features0 & kFeatures0_GbaMinorFixes)
+      lamp_scale = g_lit_dark_room ? 0.0f : 1.0f;
   }
   // Nelle stanze buie la luce resta nella stanza (512x512 nel mondo) al centro
   // dello schermo, come il cono della Lanterna del gioco: passando da una porta
@@ -1299,12 +1328,15 @@ void HdLight_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
   // the game (the cone only takes the dark away): a warm tint would change the
   // room's colours, which come back when a torch lights the whole room
   g_lamp_valid = false;
+  g_lamp_lerp = 0.0f;
   float link_x = link_x_coord + g_trans_link_dx + 8 - cam_x + ext;
   if (dark && lamp_scale > 0.0f && BuildLanternLight(width, height, link_x, link_y_coord + g_trans_link_dy + 12 - cam_y)) {
     g_lamp_valid = true;
     float fl = (1.0f + 0.03f * sinf(t * 1.3f)) * lamp_scale;
     float cr = fl, cg = fl, cb = fl;
-    for (int i = 0; i < n; i++) {
+    if (enhanced_features0 & kFeatures0_GbaMinorFixes)
+      g_lamp_lerp = fl > 1.0f ? 1.0f : fl;  // applied in LitPixel, not added
+    else for (int i = 0; i < n; i++) {
       float v = g_lamp[i];
       if (v > 0)
         g_factor[i * 3] += cr * v, g_factor[i * 3 + 1] += cg * v, g_factor[i * 3 + 2] += cb * v;
@@ -1333,6 +1365,8 @@ void HdLight_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
         if (m >= 1.0f)
           continue;
         m = m > 0 ? m : 0;
+        if (g_lamp_lerp > 0.0f)  // GBA minor fixes: the Lantern towards full light
+          m += g_lamp[y * width + x] * g_lamp_lerp * (1.0f - m);
         int r = (int)((c >> 16 & 0xff) * m), g = (int)((c >> 8 & 0xff) * m), b = (int)((c & 0xff) * m);
         // in the Lantern light the game's kind of darkness (a colour
         // subtracted, hard edges): Link keeps his colours as in the game
@@ -1344,11 +1378,7 @@ void HdLight_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
         row[x] = (c & 0xff000000) | r << 16 | g << 8 | b;
         continue;
       }
-      float fr = f[0] < 1.35f + extra ? f[0] : 1.35f + extra;
-      float fg = f[1] < 1.30f + extra ? f[1] : 1.30f + extra;
-      float fb = f[2] < 1.25f + extra ? f[2] : 1.25f + extra;
-      int r = (int)(((c >> 16) & 0xff) * fr) - sub, g = (int)(((c >> 8) & 0xff) * fg) - sub, b = (int)((c & 0xff) * fb) - sub;
-      row[x] = (c & 0xff000000) | HdFx_ClampByte(r) << 16 | HdFx_ClampByte(g) << 8 | HdFx_ClampByte(b);
+      row[x] = LitPixel(f, extra, sub, c, y * width + x);
     }
   }
 }
@@ -1356,14 +1386,8 @@ void HdLight_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
 uint32 HdLight_Relight(int x, int y, uint32 c) {
   if (!g_factor_valid || x < 0 || y < 0 || x >= g_factor_w)
     return c;
-  const float *f = g_factor + (y * g_factor_w + x) * 3;
-  float extra = g_factor_extra;
-  float fr = f[0] < 1.35f + extra ? f[0] : 1.35f + extra;
-  float fg = f[1] < 1.30f + extra ? f[1] : 1.30f + extra;
-  float fb = f[2] < 1.25f + extra ? f[2] : 1.25f + extra;
-  int r = (int)(((c >> 16) & 0xff) * fr) - g_factor_sub, g = (int)(((c >> 8) & 0xff) * fg) - g_factor_sub;
-  int b = (int)((c & 0xff) * fb) - g_factor_sub;
-  return (c & 0xff000000) | HdFx_ClampByte(r) << 16 | HdFx_ClampByte(g) << 8 | HdFx_ClampByte(b);
+  int i = y * g_factor_w + x;
+  return LitPixel(g_factor + i * 3, g_factor_extra, g_factor_sub, c, i);
 }
 
 // After loading a quick save: the light starts again from the loaded place
