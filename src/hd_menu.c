@@ -27,6 +27,7 @@
 #include "hud_it.h"
 #include "hd_world.h"
 #include "assets.h"
+#include "audio.h"
 
 void ZeldaApuLock();
 void ZeldaApuUnlock();
@@ -74,9 +75,7 @@ static int g_message_timer;
 static bool g_menu_modern; // menu col font del testo moderno
 static int g_open_anim;    // fotogrammi dall'apertura (discesa del riquadro)
 static bool g_last_input_pad;  // ultimo tasto premuto sul pad (non sulla tastiera)
-static bool g_controls_dirty, g_msu_dirty, g_lang_dirty;
-static bool g_msu_on;
-static uint8 g_msu_mode;  // modalita' dell'ini (deluxe, opuz...) da riscrivere riaccendendo la musica
+static bool g_controls_dirty, g_lang_dirty;
 static uint8 g_last_stick;
 
 static MenuItem g_items[kMaxItems];
@@ -112,7 +111,6 @@ static const FeatureOption kFeatureOptions[] = {
   { "Borsa pi\xc3\xb9 grande", "CarryMoreRupees", kFeatures0_CarryMoreRupees },
   { "Niente bip con pochi cuori", "DisableLowHealthBeep", kFeatures0_DisableLowHealthBeep },
   { "Salva stato cuori e magia", "SaveHeartsAndMagic", kFeatures0_SaveHeartsAndMagic },
-  { "Annulla viaggio uccello", "CancelBirdTravel", kFeatures0_CancelBirdTravel },
   { "Punto di volo 9", "BirdTravelPoint9", kFeatures0_BirdTravel9 },
   { "Specchio verso il Mondo delle Tenebre", "MirrorToDarkworld", kFeatures0_MirrorToDarkworld },
   { "Correzioni minori varie", "MiscBugFixes", kFeatures0_MiscBugFixes },
@@ -367,13 +365,11 @@ static void QuickSlotAction(int slot) {
 // ---------------------------------------------------------------------------
 // Impostazioni
 
-// At start-up: text speed and MSU state from the ini. The effects read
-// g_config directly, so the menu changes them without copies
+// At start-up: text speed from the ini. The effects read g_config directly,
+// so the menu changes them without copies (MSU music is set in the launcher
+// only: it would start only after a restart)
 void HdMenu_ApplyConfig() {
   g_text_speed = g_config.text_speed;
-  g_msu_on = g_config.enable_msu != 0;
-  if (g_msu_on)
-    g_msu_mode = g_config.enable_msu;
 }
 
 static const char *Tr(const char *it) {
@@ -400,7 +396,6 @@ static const char *Tr(const char *it) {
     { "Evidenzia risorse al massimo", "Indicate max resources" },
     { "Niente bip con pochi cuori", "Disable low heart beep" },
     { "Salva stato cuori e magia", "Save hearts and magic" },
-    { "Annulla viaggio uccello", "Cancel bird" },
     { "Punto di volo 9", "Bird travel point 9" },
     { "Specchio verso il Mondo delle Tenebre", "Mirror to the Dark World" },
     { "Correzioni minori varie", "Miscellaneous minor fixes" },
@@ -429,13 +424,15 @@ static const char *Tr(const char *it) {
     { "Esci dal gioco", "Quit game" },
     { "Schermo intero", "Fullscreen" },
     { "Mode7 migliorato", "Enhanced Mode7" },
+    { "Triforza e cristalli in 3D", "3D Triforce and crystals" },
+    { "Musiche come A Link Between Worlds", "Music as in A Link Between Worlds" },
     { "Mostra FPS", "Show FPS" },
     { "Testo nitido nei dialoghi", "Sharp dialogue text" },
     { "Testo moderno", "Modern text" },
     { "Fluidit\xc3\xa0 oltre i 60 Hz", "Smoothness above 60 Hz" },
     { "Illuminazione dinamica", "Dynamic lighting" },
     { "Effetto calore e fiamme", "Heat and flames effect" },
-    { "Raggi dalle finestre", "Light rays from windows" },
+    { "Raggi del sole dalle finestre", "Sun rays from windows" },
     { "Bagliore degli strumenti ricevuti", "Glow of received items" },
     { "Pioggia e lampi migliorati", "Improved rain and lightning" },
     { "Meno flash VC", "Fewer flashes (VC)" },
@@ -449,7 +446,6 @@ static const char *Tr(const char *it) {
     { "Distingui vortici da Zora", "Tell whirlpools from Zoras" },
     { "Stanza sotto le buche", "Room below in pits" },
     { "Link biondo", "Blond Link" },
-    { "Immersione con le pinne", "Dive with the flippers" },
     { "Frecce piantate nei muri", "Arrows stuck in walls" },
     { "Giravolta Tornado", "Hurricane Spin" },
     { "Strumenti come FSA", "Items as in FSA" },
@@ -471,7 +467,6 @@ static const char *Tr(const char *it) {
     { "Strumenti e combattimento", "Items and combat" },
     { "Correzioni", "Bug fixes" },
     { "Lingua dei dialoghi", "Dialogue language" },
-    { "Musica orchestrale MSU", "MSU orchestral music" },
     { "(al riavvio)", "(on restart)" },
     { "Menu opzioni", "Options menu" },
     { "Ripristina tasti predefiniti", "Restore default keys" },
@@ -574,6 +569,7 @@ static void SaveSettings() {
   bool ppu = g_config.new_renderer;
   if (ppu) {
     AddIni(v, &n, "[Graphics]", "EnhancedMode7", "%d", g_config.enhanced_mode7);
+    AddIni(v, &n, "[Graphics]", "SharpTriforce", "%d", g_config.sharp_triforce);
     AddIni(v, &n, "[Graphics]", "HighRefreshInterpolation", "%d", g_config.high_refresh);
     AddIni(v, &n, "[Graphics]", "DynamicLighting", "%d", g_config.dynamic_light);
     AddIni(v, &n, "[Graphics]", "FxHeatAndFlames", "%d", g_config.fx_heat);
@@ -596,7 +592,6 @@ static void SaveSettings() {
   AddIni(v, &n, "[Graphics]", "DimFlashes", "%d", (g_config.features0 & kFeatures0_DimFlashes) != 0);
   AddIni(v, &n, "[Graphics]", "DimFlashesGba", "%d", (g_config.features0 & kFeatures0_DimFlashesGba) != 0);
   AddIni(v, &n, "[Features]", "GbaEnemyDamage", "%d", g_config.gba_damage);
-  AddIni(v, &n, "[Features]", "FlipperDive", "%d", g_config.flipper_dive);
   AddIni(v, &n, "[Features]", "StuckArrows", "%d", g_config.stuck_arrows);
   AddIni(v, &n, "[Features]", "HurricaneSpin", "%d", g_config.hurricane_spin);
   AddIni(v, &n, "[Features]", "FsaItems", "%d", g_config.fsa_items);
@@ -616,17 +611,8 @@ static void SaveSettings() {
     AddIni(v, &n, "[Features]", kFeatureOptions[i].ini_key, "%d", (g_config.features0 & kFeatureOptions[i].bit) != 0);
   }
   AddIni(v, &n, "[Features]", "TextSpeed", "%d", g_config.text_speed);
+  AddIni(v, &n, "[Sound]", "AlbwMusic", "%d", g_config.albw_music);
   AddIni(v, &n, "[Features]", "Rumble", "%d", g_config.rumble);
-  if (g_msu_dirty) {
-    const char *mode = "true";
-    if ((g_msu_mode & (kMsuEnabled_MsuDeluxe | kMsuEnabled_Opuz)) == (kMsuEnabled_MsuDeluxe | kMsuEnabled_Opuz))
-      mode = "deluxe-opuz";
-    else if (g_msu_mode & kMsuEnabled_MsuDeluxe)
-      mode = "deluxe";
-    else if (g_msu_mode & kMsuEnabled_Opuz)
-      mode = "opuz";
-    AddIniStr(v, &n, "[Sound]", "EnableMSU", g_msu_on ? mode : "false");
-  }
   if (g_controls_dirty) {
     char buf[160], name[48];
     ControlsList(buf, sizeof(buf), false);
@@ -677,8 +663,10 @@ static const char *PageTitle() {
 // Options that cannot be changed right now are not listed, so Activate
 // never receives them (DoAction rebuilds the list just before it)
 static bool GfxAvailable(int id) {
-  if (!g_config.new_renderer && (id == 2 || id == 5 || id == 6 || (id >= 7 && id <= 17) || id == 23))
+  if (!g_config.new_renderer && (id == 2 || id == 5 || id == 6 || (id >= 7 && id <= 17) || id == 23 || id == 24))
     return false;  // servono gli strati e lo spostamento della vista
+  if (id == 24 && !Host_IsOpenGL())
+    return false;  // the sharp Triforce is drawn by OpenGL only
   if (id == 19 && g_config.link_graphics)
     return false;  // Link biondo: non con un Link personalizzato
   if (id == 11 && (g_config.features0 & kFeatures0_DimFlashes))
@@ -738,13 +726,14 @@ static void AddGfx(int id, int off) {
     snprintf(buf, sizeof(buf), "%s%s%s", Tr(YesNo(g_config.enhanced_mode7)), Host_IsOpenGL() ? "" : " ", Host_IsOpenGL() ? "" : Tr("(al riavvio)"));
     label = "Mode7 migliorato", value = buf;
     break;
+  case 24: label = "Triforza e cristalli in 3D", value = YesNo(g_config.sharp_triforce); break;
   case 3: label = "Mostra FPS", value = YesNo(Host_GetDisplayPerf()); break;
   case 4: label = "Testo nitido nei dialoghi", value = YesNo(g_config.hd_text); break;
   case 22: label = "Testo moderno", value = YesNo(g_config.modern_text); break;
   case 5: label = "Fluidit\xc3\xa0 oltre i 60 Hz", value = YesNo(g_config.high_refresh); break;
   case 6: label = "Illuminazione dinamica", value = YesNo(g_config.dynamic_light); break;
   case 7: label = "Effetto calore e fiamme", value = YesNo(g_config.fx_heat); break;
-  case 8: label = "Raggi dalle finestre", value = YesNo(g_config.fx_window_rays); break;
+  case 8: label = "Raggi del sole dalle finestre", value = YesNo(g_config.fx_window_rays); break;
   case 9: label = "Bagliore degli strumenti ricevuti", value = YesNo(g_config.fx_item_glow); break;
   case 11: label = "Pioggia e lampi migliorati", value = YesNo(g_config.fx_rain); break;
   case 10: label = "Nebbia migliorata", value = YesNo(g_config.fx_fog); break;
@@ -791,6 +780,7 @@ static void BuildItemsRaw(void) {
     AddGfx(3, 0);
     AddHeader("Immagine");
     AddGfx(2, 0);
+    AddGfx(24, 0);
     AddGfx(20, 0);
     AddGfx(21, 0);
     AddHeader("Aspetto HD");
@@ -842,9 +832,7 @@ static void BuildItemsRaw(void) {
       AddFeature(kFeatures0_ExtendedInventory);
     AddHeader("Movimento e viaggi");
     AddFeature(kFeatures0_TurnWhileDashing);
-    AddItem(102, "Immersione con le pinne", YesNo(g_config.flipper_dive));
     AddFeature(kFeatures0_MirrorToDarkworld);
-    AddFeature(kFeatures0_CancelBirdTravel);
     AddFeature(kFeatures0_BirdTravel9);
     AddHeader("Interazione con l'ambiente");
     AddFeature(kFeatures0_SwordAndItems);
@@ -867,10 +855,9 @@ static void BuildItemsRaw(void) {
   case kPage_Audio:
     snprintf(buf, sizeof(buf), "%d%%", Host_GetVolume());
     AddItem(0, "Volume", buf);
-    // come nel launcher (Audio): the Output card comes before the MSU card
+    // come nel launcher (Audio, Output card); MSU music only in the launcher
     AddFeatureAt(kFeatures0_DisableLowHealthBeep, kGameInAudio);
-    snprintf(buf, sizeof(buf), "%s %s", Tr(YesNo(g_msu_on)), Tr("(al riavvio)"));
-    AddItem(1, "Musica orchestrale MSU", buf);
+    AddItem(2, "Musiche come A Link Between Worlds", YesNo(g_config.albw_music));
     break;
   case kPage_Controls:
     for (int i = 0; i < 12; i++) {
@@ -935,6 +922,8 @@ static void Activate(int id, int dir) {
       g_config.enhanced_mode7 = !g_config.enhanced_mode7;
       if (Host_IsOpenGL())
         Host_SetPpuRenderFlags(Host_GetPpuRenderFlags() ^ kPpuRenderFlags_4x4Mode7);
+    } else if (id == 24) {
+      g_config.sharp_triforce = !g_config.sharp_triforce;
     } else if (id == 3) {
       Host_SetDisplayPerf(!Host_GetDisplayPerf());
     } else if (id == 4 || id == 22) {
@@ -981,8 +970,6 @@ static void Activate(int id, int dir) {
       ZeldaSetLanguage(g_config.language);
       Font_Load();
       HdWorld_RedrawImages();  // the letters of the weathervane (hud_it.c)
-    } else if (id == 102) {
-      g_config.flipper_dive = !g_config.flipper_dive;
     } else if (id == 103) {
       g_config.stuck_arrows = !g_config.stuck_arrows;
     } else if (id == 104) {
@@ -1026,13 +1013,17 @@ static void Activate(int id, int dir) {
         g_config.gba_hud = false;
       if (bit == kFeatures0_ImprovedDungeonMap && (g_config.features0 & bit))
         g_config.modern_map = false;
+      if (bit == kFeatures0_SwordAndItems)
+        Config_ApplySwordAndItems();
     }
     break;
   case kPage_Audio:
     if (id == 0)
       Host_AdjustVolume(dir < 0 ? -1 : 1);
-    else if (id == 1)
-      g_msu_on = !g_msu_on, g_msu_dirty = true;
+    else if (id == 2) {
+      g_config.albw_music = !g_config.albw_music;
+      Audio_ApplyAlbwMusic();
+    }
     break;
   case kPage_Controls:
     if (id == 14) {
@@ -1123,7 +1114,7 @@ void HdMenu_Close() {
   g_menu_open = false;
   g_capture = -1;
   SaveSettings();
-  g_controls_dirty = g_msu_dirty = false;
+  g_controls_dirty = false;
   Host_ClearInputs();
 }
 

@@ -2605,6 +2605,12 @@ static bool Link_ChargeHeldStill(void) {
          (link_item_in_hand & 1) && player_handler_timer == 2 && g_rod_stream != 0;
 }
 
+// FsaItems: an item held down (hammer charging, bow drawn, rod stream) is a
+// weapon in use, walking or still: the shield does not block meanwhile
+bool Link_ItemChargeHeld(void) {
+  return g_config.fsa_items && (Link_ItemWalks() || Link_ChargeHeldStill());
+}
+
 // The same walk for the rod stream and the drawn bow: the charged sword's
 // speed, the direction kept (LinkRod_WalkEnd gives them back)
 static void LinkItem_WalkStart(void) {

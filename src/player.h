@@ -120,6 +120,8 @@ bool Link_ItemButtonHeld(int btn);
 bool Link_RodWalks(void);
 bool Link_BowWalks(void);
 bool Link_ItemWalks(void);
+// FsaItems: hammer, bow or rod held down (no shield meanwhile)
+bool Link_ItemChargeHeld(void);
 void LinkRod_CancelInDoorway(void);
 // charged hammer (FsaItems): true during the swing of a charged blow
 bool Link_HammerBlowCharged(void);

@@ -369,7 +369,7 @@ void HdTri_BeforeRender(Ppu *ppu, int frame_w, int frame_h) {
       PpuGetCurrentRenderScale(ppu, ppu->renderFlags) != 1)
     return;
   // without the sharp one the game's picture stays, only found (HdTri_AfterRender)
-  g_tri.plain = !g_config.enhanced_mode7 || !g_hdtri_output;
+  g_tri.plain = !g_config.sharp_triforce || !g_hdtri_output;
   g_tri.bg = g_poly_drawn.model == 0;
   if (g_tri.bg) {
     // the crystal: BG1 shows the picture with its tiles (dungeon.c

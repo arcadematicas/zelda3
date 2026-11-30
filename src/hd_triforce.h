@@ -1,7 +1,7 @@
-// Sharp Triforce (with EnhancedMode7): the Triforce (intro, Triforce room,
+// Sharp Triforce (SharpTriforce): the Triforce (intro, Triforce room,
 // credits) and the crystal of the maidens are drawn again as real geometry at
 // the resolution of the window, over the shader, instead of the 64x64 picture
-// the game's polyhedron engine draws (poly.c). Without EnhancedMode7 the
+// the game's polyhedron engine draws (poly.c). Without SharpTriforce the
 // game's picture stays, kept out of the shader
 #pragma once
 #include "types.h"

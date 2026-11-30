@@ -406,7 +406,7 @@ bool HdHud_UsController(void) {
 uint32 HdHud_ButtonColor(char ch) {
   if (HdHud_UsController())
     return ch == 'X' || ch == 'Y' ? 0xc4c2f0 : 0x5a44c0;
-  return ch == 'A' ? 0xff4545 : ch == 'B' ? 0xfae037 : ch == 'X' ? 0x2a6ad8 : 0x46bf40;
+  return ch == 'A' ? 0xeb1a1d : ch == 'B' ? 0xfece15 : ch == 'X' ? 0x0749b4 : 0x008d45;
 }
 
 // Un'immagine ARGB di hd_hud_buttons.h (tasti o dorsali)

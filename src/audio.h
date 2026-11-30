@@ -21,4 +21,9 @@ void ZeldaRestoreMusicAfterLoad_Locked(bool is_reset);
 void ZeldaSaveMusicStateToRam_Locked();
 void ZeldaPushApuState();
 
+// Music as in A Link Between Worlds (AlbwMusic): points the song list of the
+// loaded bank at the longer songs or back at the original ones
+void Audio_ApplyAlbwMusic(void);
+void Audio_ApplyAlbwMusic_Locked(void);
+
 #endif  // ZELDA3_AUDIO_H_

@@ -327,8 +327,8 @@ static bool ParseBoolBit(const char *value, uint32 *data, uint32 mask) {
 
 static bool g_fx_heat_key_seen;  // l'ini ha gia' FxHeatAndFlames
 // chiavi divise da opzioni piu' vecchie: se mancano prendono il valore di quella
-static bool g_blond_link_seen, g_gba_damage_seen, g_flipper_dive_seen, g_stuck_arrows_seen, g_hurricane_spin_seen;
-static bool g_item_on_x_seen;
+static bool g_blond_link_seen, g_gba_damage_seen, g_stuck_arrows_seen, g_hurricane_spin_seen;
+static bool g_item_on_x_seen, g_sharp_triforce_seen;
 
 // Plain on/off options added by the HD port, by section: a bool of g_config
 // (offs) or a bit of features0 (bit != 0)
@@ -351,6 +351,7 @@ static const PlainOption kPlainOptions[] = {
   OPT(1, "OfficialArtwork", official_artwork), OPT(1, "TriforceTitle", triforce_title),
   OPT(1, "DynamicLighting", dynamic_light), OPT(1, "HighRefreshInterpolation", high_refresh),
   OPT(1, "HdText", hd_text), OPT(1, "ModernText", modern_text),
+  OPT(2, "AlbwMusic", albw_music),
   BIT(4, "SwordAndItemsInteraction", SwordAndItems),
   OPT(4, "ItemOnLR", item_on_lr), OPT(4, "GbaHud", gba_hud),
   BIT(4, "GoldPotion", GoldPotion), BIT(4, "ItemsRefillResources", ItemsRefillResources),
@@ -424,6 +425,9 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
       }
     } else if (StringEqualsNoCase(key, "EnhancedMode7")) {
       return ParseBool(value, &g_config.enhanced_mode7);
+    } else if (StringEqualsNoCase(key, "SharpTriforce")) {
+      g_sharp_triforce_seen = true;
+      return ParseBool(value, &g_config.sharp_triforce);
     } else if (StringEqualsNoCase(key, "NewRenderer")) {
       return ParseBool(value, &g_config.new_renderer);
     } else if (StringEqualsNoCase(key, "IgnoreAspectRatio")) {
@@ -561,9 +565,9 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
     } else if (StringEqualsNoCase(key, "GbaEnemyDamage")) {
       g_gba_damage_seen = true;
       return ParseBool(value, &g_config.gba_damage);
-    } else if (StringEqualsNoCase(key, "FlipperDive")) {
-      g_flipper_dive_seen = true;
-      return ParseBool(value, &g_config.flipper_dive);
+    } else if (StringEqualsNoCase(key, "FlipperDive") || StringEqualsNoCase(key, "CancelBirdTravel")) {
+      // now part of SwordAndItemsInteraction (ApplyConfigRules): ignored
+      return true;
     } else if (StringEqualsNoCase(key, "ItemOnX")) {
       g_item_on_x_seen = true;
       return ParseBool(value, &g_config.item_on_x);
@@ -587,8 +591,6 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
       return ParseBoolBit(value, &g_config.features0, kFeatures0_MiscBugFixes);
     } else if (StringEqualsNoCase(key, "GameChangingBugFixes")) {
       return ParseBoolBit(value, &g_config.features0, kFeatures0_GameChangingBugFixes);
-    } else if (StringEqualsNoCase(key, "CancelBirdTravel")) {
-      return ParseBoolBit(value, &g_config.features0, kFeatures0_CancelBirdTravel);
     } else if (StringEqualsNoCase(key, "TextSpeed")) {
       g_config.text_speed = (uint8)strtol(value, (char**)NULL, 10);
       return true;
@@ -637,6 +639,12 @@ static bool ParseOneConfigFile(const char *filename, int depth) {
   return true;
 }
 
+void Config_ApplySwordAndItems(void) {
+  bool on = (g_config.features0 & kFeatures0_SwordAndItems) != 0;
+  g_config.flipper_dive = on;
+  g_config.features0 = g_config.features0 & ~kFeatures0_CancelBirdTravel | (on ? kFeatures0_CancelBirdTravel : 0);
+}
+
 // Opzioni che funzionano solo insieme a un'altra (come nel launcher):
 // - L/R solo sui primi 4 oggetti solo con il cambio con L e R;
 // - cambio oggetti con L e R e tasti L e R per gli oggetti non insieme;
@@ -657,10 +665,14 @@ static void ApplyConfigRules(void) {
     g_config.blond_link = g_config.official_artwork;
   if (!g_gba_damage_seen)
     g_config.gba_damage = (g_config.features0 & kFeatures0_SwordAndItems) != 0;
-  if (!g_flipper_dive_seen)
-    g_config.flipper_dive = (g_config.features0 & kFeatures0_SwordAndItems) != 0;
   if (!g_hurricane_spin_seen)
     g_config.hurricane_spin = (g_config.features0 & kFeatures0_SwordAndItems) != 0;
+  // diving with the flippers and cancelling the bird travel are part of
+  // "Sword and items as on GBA"
+  Config_ApplySwordAndItems();
+  // a missing SharpTriforce follows EnhancedMode7, which drew it before
+  if (!g_sharp_triforce_seen)
+    g_config.sharp_triforce = g_config.enhanced_mode7;
   if (!g_stuck_arrows_seen)
     g_config.stuck_arrows = (g_config.features0 & kFeatures0_BurnAndFreeze) != 0;
   // un ini di prima: ItemSwitchLR accendeva anche gli oggetti su X, L e R;
@@ -683,7 +695,7 @@ static void ApplyConfigRules(void) {
   if (g_config.features0 & kFeatures0_DimFlashes)
     g_config.fx_rain = false;
   if (!g_config.new_renderer) {
-    g_config.enhanced_mode7 = false;
+    g_config.enhanced_mode7 = g_config.sharp_triforce = false;
     g_config.extended_aspect_ratio = 0;
     g_config.features0 &= ~(kFeatures0_ExtendScreen64 | kFeatures0_WidescreenVisualFixes |
                             kFeatures0_ContinuousWorld | kFeatures0_FastTransitions);

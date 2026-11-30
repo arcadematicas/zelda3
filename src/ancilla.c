@@ -3235,7 +3235,7 @@ void EtherSpell_HandleRadialSpin(int k) {  // 88abef
   bool opens_mire = BYTE(overworld_screen_index) == 0x70 && !(save_ow_event_info[0x70] & 0x20) &&
                     Ancilla_CheckForEntranceTrigger(2);
   // fine dell'animazione: i nemici si congelano e con loro cespugli ed erba
-  // che si vedono, e l'acqua (sotto la pioggia della Palude si scioglie subito)
+  // che si vedono, e l'acqua (sotto la pioggia della Malapalude si scioglie subito)
   HdBurn_FreezeScreen(true);
   load_chr_halfslot_even_odd = 1;
   byte_7E0324 = 0;

@@ -2762,7 +2762,8 @@ bool Sprite_CheckDamageToLink_ignore_layer(int k) {  // 86f15c
   if (!carry || link_auxiliary_state)
     return false;
 
-  if (link_is_bunny_mirror || sign8(link_state_bits) || !(sprite_flags5[k] & 0x20) || !link_shield_type)
+  if (link_is_bunny_mirror || sign8(link_state_bits) || !(sprite_flags5[k] & 0x20) || !link_shield_type ||
+      Link_ItemChargeHeld())  // FsaItems: no shield with an item held down
     goto if_3;
   sprite_state[k] = 0;
 

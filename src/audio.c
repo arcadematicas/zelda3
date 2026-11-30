@@ -526,9 +526,55 @@ bool ZeldaIsMusicPlaying() {
   }
 }
 
+// Word at SPC address addr in a song bank (the upload format of
+// SpcPlayer_Upload), or -1 when the bank does not write it
+static int SongBankWord(const uint8 *p, int addr) {
+  if (p == NULL)
+    return -1;
+  for (;;) {
+    int n = p[0] | p[1] << 8, target = p[2] | p[3] << 8;
+    if (n == 0)
+      return -1;
+    p += 4;
+    if (addr >= target && addr + 1 < target + n)
+      return p[addr - target] | p[addr - target + 1] << 8;
+    p += n;
+  }
+}
+
+// The songs compile_music.py lengthens (kExtraSongs): the song list entry
+// of the bank and the original song it pointed at. The original songs stay
+// in the bank, so switching only changes the entry; a song already playing
+// goes on, the next start of it plays the chosen one.
+void Audio_ApplyAlbwMusic_Locked(void) {
+  static const struct { int bank, entry, orig; } kSongs[] = {
+    { 0, 0xd000 + 12 * 2, 0x2b00 },  // song 13, Dark World Death Mountain
+    { 1, 0xd000 + 24 * 2, 0xf304 },  // song 25, Zelda's Lullaby
+  };
+  uint8 *ram = g_zenv.player->ram;
+  for (int i = 0; i < (int)countof(kSongs); i++) {
+    int addr = kSongs[i].entry, orig = kSongs[i].orig;
+    int ext = SongBankWord(kSongs[i].bank ? kSoundBank_indoor : kSoundBank_intro, addr);
+    int cur = ram[addr] | ram[addr + 1] << 8;
+    // only when the loaded bank is the one with that song
+    if (ext < 0 || ext == orig || (cur != ext && cur != orig))
+      continue;
+    int want = g_config.albw_music ? ext : orig;
+    ram[addr] = (uint8)want, ram[addr + 1] = (uint8)(want >> 8);
+  }
+}
+
+void Audio_ApplyAlbwMusic(void) {
+  ZeldaApuLock();
+  Audio_ApplyAlbwMusic_Locked();
+  ZeldaApuUnlock();
+}
+
 void ZeldaRestoreMusicAfterLoad_Locked(bool is_reset) {
   // Restore spc variables from the ram dump.
   SpcPlayer_CopyVariablesFromRam(g_zenv.player);
+  // a saved state keeps the song list of when it was saved
+  Audio_ApplyAlbwMusic_Locked();
   // This is not stored in the snapshot
   g_zenv.player->timer_cycles = 0;
 
@@ -539,6 +585,11 @@ void ZeldaRestoreMusicAfterLoad_Locked(bool is_reset) {
 
   if (is_reset) {
     SpcPlayer_Initialize(g_zenv.player);
+    // A reset also clears the ports, like the SNES does with the APU:
+    // otherwise the last song number stays queued and, once the intro bank
+    // is uploaded again, the song restarts on the title screen.
+    memset(g_apu_write.ports, 0, sizeof(g_apu_write.ports));
+    ZeldaResetApuQueue();
   }
 
   MsuPlayer *mp = &g_msu_player;
@@ -599,5 +650,6 @@ void ZeldaEnableMsu(uint8 enable) {
 void LoadSongBank(const uint8 *p) {  // 808888
   ZeldaApuLock();
   SpcPlayer_Upload(g_zenv.player, p);
+  Audio_ApplyAlbwMusic_Locked();
   ZeldaApuUnlock();
 }

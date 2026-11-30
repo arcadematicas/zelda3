@@ -1749,7 +1749,7 @@ static bool g_flash_rise;
 // (the game's layer or the improved rain)
 bool HdFx_IsRainingInArea(int si) {
   if (si == 0x70)
-    return !(save_ow_event_info[0x70] & 0x20);  // Palude della Miseria
+    return !(save_ow_event_info[0x70] & 0x20);  // Malapalude
   // Prima del salvataggio di Zelda piove nel Mondo della Luce, tranne dove ci
   // sono le nuvole del Monte Morte
   if (sram_progress_indicator >= 2 || (si & 0x40))

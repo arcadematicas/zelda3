@@ -51,6 +51,9 @@ typedef struct Config {
   int window_width;
   int window_height;
   bool enhanced_mode7;
+  // Triforce and crystals drawn as sharp 3D (hd_triforce.c), split from
+  // EnhancedMode7
+  bool sharp_triforce;
   bool new_renderer;
   bool ignore_aspect_ratio;
   uint8 fullscreen;
@@ -73,6 +76,9 @@ typedef struct Config {
   bool resume_msu;
   bool disable_frame_delay;
   uint8 msuvolume;
+  // Music as in A Link Between Worlds: Zelda's Lullaby and the Dark World
+  // Death Mountain theme with their longer endings (audio.c)
+  bool albw_music;
   uint32 features0;
   // Migliorie HD
   bool hd_text;
@@ -94,7 +100,8 @@ typedef struct Config {
   // radura sotto il lago a sud del castello (overworld.c, Overworld_LakeClearing)
   bool lake_clearing;
   // divise da SwordAndItemsInteraction: danni dei nemici come su GBA (si
-  // applicano a inizio partita) e immersione con le pinne; divisa da
+  // applicano a inizio partita); flipper_dive follows SwordAndItemsInteraction
+  // again (ApplyConfigRules); divisa da
   // BurnAndFreezeInteraction: frecce che restano piantate nei muri
   bool gba_damage, flipper_dive, stuck_arrows;
   // Giravolta Tornado come su GBA, sbloccata dal Retino per Farfalle
@@ -158,6 +165,8 @@ enum {
 extern Config g_config;
 
 void ParseConfigFile(const char *filename);
+// Flipper dive and bird travel cancel follow SwordAndItemsInteraction
+void Config_ApplySwordAndItems(void);
 int FindCmdForSdlKey(SDL_Keycode code, SDL_Keymod mod);
 int FindCmdForGamepadButton(int button, uint32 modifiers);
 
