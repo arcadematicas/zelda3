@@ -2765,6 +2765,9 @@ void Sprite_57_DesertStatue(int k) {  // 85956d
     Sprite_NullifyHookshotDrag();
     Sprite_RepelDash();
   }
+  // light rumble while they shake before sliding away, none while they slide
+  if (sprite_delay_main[k] && sprite_ai_state[k] && !sign8(sprite_ai_state[k]))
+    HdRumble(kRumble_StatueShake);
   if (sprite_delay_main[k] || sign8(sprite_ai_state[k]))
     return;
 
@@ -2823,7 +2826,6 @@ void Sprite_55_Zora(int k) {  // 85967b
 }
 
 void Sprite_Fireball(int k) {  // 859683
-  static const uint8 kSprite_ZoraFireball_Offs[4] = {3, 2, 0, 0};
   static const int8 kSprite_ZoraFireball_X[4] = {4, 4, -4, 16};
   static const int8 kSprite_ZoraFireball_Y[4] = {0, 16, 8, 8};
   static const uint8 kSprite_ZoraFireball_W[4] = {8, 8, 4, 4};
@@ -2851,9 +2853,9 @@ void Sprite_Fireball(int k) {  // 859683
     return;
   SpriteHitBox hb;
   Sprite_SetupHitBox(k, &hb);
-  int j = link_direction_facing >> 1;
-  if (button_b_frames)
-    j = kSprite_ZoraFireball_Offs[j];
+  // the side of the shield (Link_ShieldDirection: to the side in a sword
+  // swing as the game, with FsaItems as in FSA)
+  int j = Link_ShieldDirection() >> 1;
   int x = link_x_coord + kSprite_ZoraFireball_X[j], y = link_y_coord + kSprite_ZoraFireball_Y[j];
   hb.r0_xlo = x;
   hb.r8_xhi = x >> 8;
@@ -4223,7 +4225,18 @@ void Sprite_4C_Geldman(int k) {  // 85b8b3
     }
     break;
   case 1:  // wait
-    if (!((k ^ frame_counter) & 7) &&
+    // GbaMinorFixes: the GBA (ita.gba 0x80eaff8) checks on 7 frames out of 8
+    // instead of 1, and compares the distance with a sign: Link any distance
+    // to the left of or above the Geldman counts as near, so every active
+    // Geldman down and to the right of Link comes out of the sand
+    if (enhanced_features0 & kFeatures0_GbaMinorFixes) {
+      if (((k ^ frame_counter) & 7) &&
+          (int16)(link_x_coord - cur_sprite_x + 0x30) < 0x60 &&
+          (int16)(link_y_coord - cur_sprite_y + 0x30) < 0x60) {
+        sprite_ai_state[k] = 2;
+        sprite_delay_main[k] = 31;
+      }
+    } else if (!((k ^ frame_counter) & 7) &&
         (uint16)(link_x_coord - cur_sprite_x + 0x30) < 0x60 &&
         (uint16)(link_y_coord - cur_sprite_y + 0x30) < 0x60) {
       sprite_ai_state[k] = 2;
@@ -4480,10 +4493,37 @@ void SpriteBomb_CheckDamageToSprite(int k, int j) {  // 85be49
   sprite_x_recoil[j] = pt.x;
 }
 
+// The enemy's bomb frozen by the Ice Rod (sprite_unk5, Bombs_Freeze) goes
+// to pieces of ice
+static void SpriteBomb_Shatter(int k) {
+  if (sprite_state[k] == 10)
+    link_state_bits = 0, link_picking_throw_state = 0;
+  GetOamCurPtr()->y = 0xf0;  // already drawn this frame (SpriteDraw_SingleLarge): hidden
+  sprite_state[k] = 0;
+  sprite_unk5[k] = 0;
+  Sprite_SpawnFrozenDebris(Sprite_GetX(k), Sprite_GetY(k) - sprite_z[k], sprite_floor[k]);
+}
+
+// Frozen: the fuse waits, a blow of the sword shatters it and once lifted
+// (sprite_unk5 2) it shatters where it lands, against a wall or an enemy
+static bool SpriteBomb_Frozen(int k) {
+  sprite_delay_aux1[k] = 255;
+  if (sprite_state[k] == 10)
+    sprite_unk5[k] = 2;
+  if (sprite_hit_timer[k]) {
+    sprite_hit_timer[k] = 0;
+    SpriteBomb_Shatter(k);
+    return true;
+  }
+  return false;
+}
+
 void SpriteBomb_ExplosionIncoming(int k) {  // 85bed3
   if (sprite_E[k])
     sprite_obj_prio[k] |= 48;
   SpriteDraw_SingleLarge(k);
+  if (sprite_unk5[k] && SpriteBomb_Frozen(k))
+    return;
   if (sprite_hit_timer[k] || sprite_delay_aux1[k] == 1) {
     sprite_hit_timer[k] = 0;
     if (sprite_state[k] == 10)
@@ -4504,10 +4544,17 @@ void SpriteBomb_ExplosionIncoming(int k) {  // 85bed3
     return;
   if (!sprite_delay_aux3[k])
     Sprite_CheckDamageFromLink(k);
+  if (sprite_state[k] == 2) {  // frozen, pulverized by the hammer (Sprite_PulverizeFrozen)
+    GetOamCurPtr()->y = 0xf0;  // already drawn this frame: hidden
+    return;
+  }
   Sprite_MoveXY(k);
   if (player_is_indoors)
     Sprite_CheckTileCollision(k);
   ThrownSprite_TileAndSpriteInteraction(k);
+  if (sprite_unk5[k] == 2 && sprite_state[k] == 9 &&
+      (sprite_z[k] == 0 || (sprite_wallcoll[k] & 0xf) || sprite_delay_aux4[k]))
+    SpriteBomb_Shatter(k);
 }
 
 void BombGuard(int k) {  // 85bf51
@@ -8559,7 +8606,15 @@ void Sprite_01_Vulture_bounce(int k) {  // 869473
 // Items as in FSA (FsaItems): a hammer blow (the hammer down, charged or not)
 // breaks a Deadrock, walking or turned to stone, into pieces as a thrown rock
 // breaks (ThrowableScenery_ScatterIntoDebris); it counts as killed
+// The pieces are drawn with the grey stone (sprite palette 1) and recoloured
+// in the Deadrock's own colours (g_garnish_recolor, HdFx_IceBeforeRender):
+// the game's rock pieces use colours that in the Deadrock's palette are
+// yellow. The colours of the state it is in: brown walking, purple turned to
+// stone (graphics 4, Sprite_27_Deadrock)
 static void Deadrock_BreakIntoRock(int k) {
+  extern uint8 g_garnish_recolor[30];
+  uint8 before[30], pal = sprite_oam_flags[k] >> 1 & 7, stone = sprite_graphics[k] == 4;
+  memcpy(before, garnish_type, sizeof(before));
   sprite_C[k] = 1;  // the pieces of a small rock
   sprite_oam_flags[k] = 2;  // grey stone: sprite palette 1
   sound_effect_1 = 0;
@@ -8567,6 +8622,9 @@ static void Deadrock_BreakIntoRock(int k) {
   Sprite_ManuallySetDeathFlagUW(k);
   num_sprites_killed++;
   ThrowableScenery_ScatterIntoDebris(k);
+  for (int j = 0; j < 30; j++)
+    if (garnish_type[j] == 22 && before[j] != 22)
+      g_garnish_recolor[j] = (1 + pal) | stone << 4;
 }
 
 static bool Deadrock_HammerBreaks(int k) {
@@ -15180,6 +15238,7 @@ void Sprite_D6_Ganon(int k) {  // 9d8eb4
       } else {
         bg1_y_offset = (sprite_delay_main[k] - 1) & 1 ? -1 : 1;
         flag_is_link_immobilized = 1;
+        HdRumble_Sprite(kRumble_BossQuake, k);  // Ganon's landing shakes the screen: the whole time, by distance
       }
     } else {
       static const uint8 kGanon_Gfx16[2] = { 2, 10 };
@@ -15191,7 +15250,6 @@ void Sprite_D6_Ganon(int k) {  // 9d8eb4
         sprite_delay_main[k] = 96;
         sound_effect_ambient = 7;
         SpriteSfx_QueueSfx2WithPan(k, 0xc);
-        HdRumble(kRumble_Light);  // Ganon lands and the screen shakes
       }
       sprite_graphics[k] = kGanon_Gfx16[sprite_D[k]];
     }

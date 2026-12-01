@@ -40,6 +40,9 @@ enum {
   kPage_Controls,
   kPage_Saves,
   kPage_Items,  // seconda meta' delle opzioni del gioco (pagina Items del launcher)
+  // the launcher's General and Interface pages (their ids as on kPage_Game)
+  kPage_General,
+  kPage_Interface,
   kNumPages,
 };
 
@@ -104,7 +107,7 @@ static const FeatureOption kFeatureOptions[] = {
   { "Spada e strumenti come su GBA", "SwordAndItemsInteraction", kFeatures0_SwordAndItems },
   { "Strumenti riempiono le risorse", "ItemsRefillResources", kFeatures0_ItemsRefillResources },
   { "Pozione d'oro", "GoldPotion", kFeatures0_GoldPotion },
-  { "Interazione bruciatura e congelamento", "BurnAndFreezeInteraction", kFeatures0_BurnAndFreeze },
+  { "Bruciare e congelare", "BurnAndFreezeInteraction", kFeatures0_BurnAndFreeze },
   { "Sterzata durante la corsa", "TurnWhileDashing", kFeatures0_TurnWhileDashing },
   { "Pi\xc3\xb9 bombe attive", "MoreActiveBombs", kFeatures0_MoreActiveBombs },
   { "Evidenzia risorse al massimo", "ShowMaxItemsInYellow", kFeatures0_ShowMaxItemsInYellow },
@@ -123,7 +126,7 @@ static const char *const kControlNames[12] = {
 };
 
 static const char *const kLevelNames[4] = { "Spenta", "Leggera", "Media", "Forte" };
-static const char *const kTextSpeedNames[3] = { "Originale", "Veloce con A o B", "Istantanea" };
+static const char *const kTextSpeedNames[3] = { "Originale", "Veloce tenendo A o B", "Istantanea" };
 
 // ---------------------------------------------------------------------------
 // Testo: si usa il font dei dialoghi del gioco (con le lettere accentate
@@ -283,7 +286,6 @@ static int TextWidth(const char *s) {
 static const char *ShortLabel(const char *s) {
   static const char *const kShort[][2] = {
     { "Specchio verso il Mondo delle Tenebre", "Specchio verso M. delle Tenebre" },
-    { "Interazione bruciatura e congelamento", "Bruciatura e congelamento" },
     { "Bagliore degli strumenti ricevuti", "Bagliore strumenti ricevuti" },
   };
   for (int i = 0; i < countof(kShort); i++)
@@ -384,8 +386,8 @@ static const char *Tr(const char *it) {
     { "Tasti L e R per gli strumenti", "L and R buttons for items" },
     { "Spada e strumenti come su GBA", "Sword and items as on GBA" },
     { "Strumenti riempiono le risorse", "Items refill resources" },
-    { "Pozione d'oro", "Gold potion" },
-    { "Interazione bruciatura e congelamento", "Burn and freeze interaction" },
+    { "Pozione d'oro", "Gold Medicine" },
+    { "Bruciare e congelare", "Burn and freeze interaction" },
     { "Inventario esteso", "Extended inventory" },
     { "Mappa migliorata", "Improved map" },
     { "Mappa dei labirinti migliorata", "Improved dungeon map" },
@@ -395,15 +397,15 @@ static const char *Tr(const char *it) {
     { "Pi\xc3\xb9 bombe attive", "More active bombs" },
     { "Evidenzia risorse al massimo", "Indicate max resources" },
     { "Niente bip con pochi cuori", "Disable low heart beep" },
-    { "Salva stato cuori e magia", "Save hearts and magic" },
+    { "Salva stato cuori e magia", "Save hearts and magic state" },
     { "Punto di volo 9", "Bird travel point 9" },
-    { "Specchio verso il Mondo delle Tenebre", "Mirror to the Dark World" },
+    { "Specchio verso il Mondo delle Tenebre", "Mirror teleports to Dark World" },
     { "Correzioni minori varie", "Miscellaneous minor fixes" },
     { "Correzioni maggiori", "Game changing bug fixes" },
     { "Correzioni varie GBA", "Various GBA fixes" },
-    { "L/R solo sui primi 4 strumenti", "Limit L/R to the first 4 items" },
+    { "L/R solo sui primi 4 strumenti", "Limit L/R switch to first 4 items" },
     { "Cambio strumenti con %s e %s", "Switch items with %s and %s" },
-    { "%s/%s solo sui primi 4 strumenti", "Limit %s/%s to the first 4 items" },
+    { "%s/%s solo sui primi 4 strumenti", "Limit %s/%s switch to first 4 items" },
     { "Borsa pi\xc3\xb9 grande", "Larger wallet" },
     { "Su", "Up" },
     { "Gi\xc3\xb9", "Down" },
@@ -414,7 +416,7 @@ static const char *Tr(const char *it) {
     { "Media", "Medium" },
     { "Forte", "Strong" },
     { "Originale", "Original" },
-    { "Veloce con A o B", "Fast with A or B" },
+    { "Veloce tenendo A o B", "Fast holding A or B" },
     { "Istantanea", "Instant" },
     { "Grafica", "Graphics" },
     { "Gioco", "Game" },
@@ -433,9 +435,9 @@ static const char *Tr(const char *it) {
     { "Testo moderno", "Modern text" },
     { "Fluidit\xc3\xa0 oltre i 60 Hz", "Smoothness above 60 Hz" },
     { "Illuminazione dinamica", "Dynamic lighting" },
-    { "Effetto calore e fiamme", "Heat and flames effect" },
+    { "Calore e fiamme", "Heat and flames effect" },
     { "Raggi del sole dalle finestre", "Sun rays from windows" },
-    { "Bagliore degli strumenti ricevuti", "Glow of received items" },
+    { "Bagliore degli strumenti ricevuti", "Glow on received items" },
     { "Pioggia e lampi migliorati", "Improved rain and lightning" },
     { "Meno flash VC", "Fewer flashes (VC)" },
     { "Meno flash GBA", "Fewer flashes (GBA)" },
@@ -445,7 +447,7 @@ static const char *Tr(const char *it) {
     { "Ombre di personaggi e nemici", "Shadows of characters and enemies" },
     { "Cerchio di transizione morbido", "Soft transition circle" },
     { "Suggerimenti dei tasti", "Button hints" },
-    { "Distingui vortici da Zora", "Tell whirlpools from Zoras" },
+    { "Vortici distinti dagli Zora", "Tell whirlpools from Zoras" },
     { "Stanza sotto le buche", "Room below in pits" },
     { "Link biondo", "Blond Link" },
     { "Frecce piantate nei muri", "Arrows stuck in walls" },
@@ -453,9 +455,16 @@ static const char *Tr(const char *it) {
     { "Strumenti come FSA", "Items as in FSA" },
     { "Rocce incantate", "Enchanted rocks" },
     { "Danni dei nemici come su GBA", "Enemy damage as on GBA" },
-    { "Velocit\xc3\xa0 dei dialoghi", "Dialogue speed" },
+    { "Velocit\xc3\xa0", "Speed" },
     { "Generale", "General" },
-    { "Immagine", "Image" },
+    { "Schermo", "Screen" },
+    { "Stile e colori", "Style and colors" },
+    { "Finestra", "Window" },
+    { "Prestazioni", "Performance" },
+    { "HUD", "HUD" },
+    { "Labirinti", "Dungeons" },
+    { "Uscita", "Output" },
+    { "Musica e suoni", "Music and sounds" },
     { "Aspetto HD", "HD look" },
     { "Effetti", "Effects" },
     { "Mondo e transizioni", "World and transitions" },
@@ -468,7 +477,7 @@ static const char *Tr(const char *it) {
     { "Interazione con l'ambiente", "World interaction" },
     { "Strumenti e combattimento", "Items and combat" },
     { "Correzioni", "Bug fixes" },
-    { "Lingua dei dialoghi", "Dialogue language" },
+    { "Lingua", "Language" },
     { "(al riavvio)", "(on restart)" },
     { "Menu opzioni", "Options menu" },
     { "Ripristina tasti predefiniti", "Restore default keys" },
@@ -669,6 +678,8 @@ static const char *PageTitle() {
   case kPage_Controls: return "Controlli";
   case kPage_Saves: return "Salvataggi";
   case kPage_Items: return "Strumenti";
+  case kPage_General: return "Generale";
+  case kPage_Interface: return "Interfaccia";
   }
   return "Opzioni";
 }
@@ -756,7 +767,7 @@ static void AddGfx(int id, int off) {
   case 22: label = "Testo moderno", value = YesNo(g_config.modern_text); break;
   case 5: label = "Fluidit\xc3\xa0 oltre i 60 Hz", value = YesNo(g_config.high_refresh); break;
   case 6: label = "Illuminazione dinamica", value = YesNo(g_config.dynamic_light); break;
-  case 7: label = "Effetto calore e fiamme", value = YesNo(g_config.fx_heat); break;
+  case 7: label = "Calore e fiamme", value = YesNo(g_config.fx_heat); break;
   case 8: label = "Raggi del sole dalle finestre", value = YesNo(g_config.fx_window_rays); break;
   case 9: label = "Bagliore degli strumenti ricevuti", value = YesNo(g_config.fx_item_glow); break;
   case 11: label = "Pioggia e lampi migliorati", value = YesNo(g_config.fx_rain); break;
@@ -766,7 +777,7 @@ static void AddGfx(int id, int off) {
   case 14: label = "Cerchio di transizione morbido", value = YesNo(g_config.fx_soft_iris); break;
   case 15: label = "Suggerimenti dei tasti", value = YesNo(g_config.fx_button_hints); break;
   case 16: label = "Acqua e cascate realistiche", value = YesNo(g_config.fx_water); break;
-  case 17: label = "Distingui vortici da Zora", value = YesNo(g_config.fx_whirlpool); break;
+  case 17: label = "Vortici distinti dagli Zora", value = YesNo(g_config.fx_whirlpool); break;
   case 23: label = "Stanza sotto le buche", value = YesNo(g_config.fx_pit); break;
   case 19: label = "Link biondo", value = YesNo(g_config.blond_link); break;
   case 20: label = "Meno flash VC", value = YesNo((g_config.features0 & kFeatures0_DimFlashes) != 0); break;
@@ -788,8 +799,11 @@ static void BuildItemsRaw(void) {
   g_num_items = 0;
   switch (g_page) {
   case kPage_Main:
+    // the pages of the launcher, in its order
     AddItem(0, "Riprendi", NULL);
-    AddItem(1, "Grafica", ">");
+    AddItem(kPage_General, "Generale", ">");
+    AddItem(kPage_Graphics, "Grafica", ">");
+    AddItem(kPage_Interface, "Interfaccia", ">");
     AddItem(kPage_Game, "Gioco", ">");
     AddItem(kPage_Items, "Strumenti", ">");
     AddItem(kPage_Audio, "Audio", ">");
@@ -797,52 +811,65 @@ static void BuildItemsRaw(void) {
     AddItem(kPage_Saves, "Salvataggi", ">");
     AddItem(99, "Esci dal gioco", NULL);
     break;
+  case kPage_General:
+    // as the launcher's General page (its ids as on kPage_Game)
+    AddHeader("Finestra");
+    AddGfx(1, kGfxInGame);
+    AddHeader("Prestazioni");
+    AddGfx(3, kGfxInGame);
+    AddHeader("Lingua");
+    AddItem(101, "Lingua", HudIt_Active() ? "Italiano" : "English");
+    break;
   case kPage_Graphics:
     // stesso ordine e sezioni della pagina Grafica del launcher
-    AddHeader("Generale");
-    AddGfx(1, 0);
-    AddGfx(3, 0);
-    AddHeader("Immagine");
-    AddGfx(2, 0);
-    AddGfx(24, 0);
-    AddGfx(20, 0);
-    AddGfx(21, 0);
     AddHeader("Aspetto HD");
     AddGfx(5, 0);
     AddGfx(6, 0);
+    AddGfx(2, 0);
+    AddGfx(24, 0);
+    AddHeader("Stile e colori");
+    AddGfx(19, 0);
     AddHeader("Effetti");
     {
-      static const uint8 kEffects[] = { 7, 8, 9, 11, 10, 16, 17, 12, 13, 19 };
+      static const uint8 kEffects[] = { 7, 8, 9, 11, 10, 16, 17, 12, 13, 23, 20, 21 };
       for (int i = 0; i < (int)countof(kEffects); i++)
         AddGfx(kEffects[i], 0);
     }
     break;
-  case kPage_Game:
-    // stesso ordine e sezioni delle pagine Gameplay e Oggetti del launcher
-    AddHeader("Mondo e transizioni");
-    AddFeature(kFeatures0_FastTransitions);
-    AddFeature(kFeatures0_ContinuousWorld);
-    AddGfx(14, kGfxInGame);
-    AddHeader("Dialoghi");
-    AddItem(100, "Velocit\xc3\xa0 dei dialoghi", kTextSpeedNames[g_config.text_speed % 3]);
-    AddGfx(4, kGfxInGame);
-    AddGfx(22, kGfxInGame);
-    AddItem(101, "Lingua dei dialoghi", HudIt_Active() ? "Italiano" : "English");
+  case kPage_Interface:
+    // as the launcher's Interface page (its ids as on kPage_Game)
+    AddHeader("HUD");
+    AddFeature(kFeatures0_ModernHud);
+    AddItem(110, "HUD GBA", YesNo(g_config.gba_hud));
+    AddFeature(kFeatures0_DungeonNames);
+    AddGfx(15, kGfxInGame);
+    AddFeature(kFeatures0_ShowMaxItemsInYellow);
     AddHeader("Mappe");
     AddFeature(kFeatures0_ImprovedWorldMap);
     AddFeature(kFeatures0_ImprovedDungeonMap);
     AddItem(112, "Mappa dei labirinti moderna", YesNo(g_config.modern_map));
     AddFeature(kFeatures0_ProgressiveMap);
-    AddGfx(23, kGfxInGame);
-    AddHeader("Interfaccia");
-    AddFeature(kFeatures0_ModernHud);
-    AddItem(111, "Menu strumenti moderno", YesNo(g_config.modern_items));
-    AddItem(110, "HUD GBA", YesNo(g_config.gba_hud));
-    AddFeature(kFeatures0_DungeonNames);
-    AddGfx(15, kGfxInGame);
-    AddFeature(kFeatures0_ShowMaxItemsInYellow);
+    AddHeader("Dialoghi");
+    AddItem(100, "Velocit\xc3\xa0", kTextSpeedNames[g_config.text_speed % 3]);
+    AddGfx(4, kGfxInGame);
+    AddGfx(22, kGfxInGame);
+    break;
+  case kPage_Game:
+    // stesso ordine e sezioni della pagina Gameplay del launcher
+    AddHeader("Mondo e transizioni");
+    AddFeature(kFeatures0_FastTransitions);
+    AddFeature(kFeatures0_ContinuousWorld);
+    AddGfx(14, kGfxInGame);
+    AddHeader("Movimento e viaggi");
+    AddFeature(kFeatures0_TurnWhileDashing);
+    AddFeature(kFeatures0_MirrorToDarkworld);
+    AddFeature(kFeatures0_BirdTravel9);
     AddHeader("Salvataggi e avvio");
     AddFeature(kFeatures0_SaveHeartsAndMagic);
+    AddHeader("Correzioni");
+    AddFeature(kFeatures0_MiscBugFixes);
+    AddFeature(kFeatures0_GameChangingBugFixes);
+    AddFeature(kFeatures0_GbaMinorFixes);
     break;
   case kPage_Items:
     // come la pagina Items del launcher (stessi id: li gestisce kPage_Game)
@@ -851,13 +878,10 @@ static void BuildItemsRaw(void) {
     AddFeature(kFeatures0_SwitchLR);
     AddItem(106, "Tasti L e R per gli strumenti", YesNo(g_config.item_on_lr));
     AddFeature(kFeatures0_SwitchLRLimit);
+    AddItem(111, "Menu strumenti moderno", YesNo(g_config.modern_items));
     // the modern item menu always has the extended inventory
     if (!g_config.modern_items)
       AddFeature(kFeatures0_ExtendedInventory);
-    AddHeader("Movimento e viaggi");
-    AddFeature(kFeatures0_TurnWhileDashing);
-    AddFeature(kFeatures0_MirrorToDarkworld);
-    AddFeature(kFeatures0_BirdTravel9);
     AddHeader("Interazione con l'ambiente");
     AddFeature(kFeatures0_SwordAndItems);
     AddItem(109, "Strumenti come FSA", YesNo(g_config.fsa_items));
@@ -871,17 +895,15 @@ static void BuildItemsRaw(void) {
     AddItem(104, "Giravolta Tornado", YesNo(g_config.hurricane_spin));
     AddFeature(kFeatures0_MoreActiveBombs);
     AddFeature(kFeatures0_CarryMoreRupees);
-    AddHeader("Correzioni");
-    AddFeature(kFeatures0_MiscBugFixes);
-    AddFeature(kFeatures0_GameChangingBugFixes);
-    AddFeature(kFeatures0_GbaMinorFixes);
     break;
   case kPage_Audio:
+    // come nel launcher (Audio: Output, Music and sounds); MSU music only in the launcher
+    AddHeader("Uscita");
     snprintf(buf, sizeof(buf), "%d%%", Host_GetVolume());
     AddItem(0, "Volume", buf);
-    // come nel launcher (Audio, Output card); MSU music only in the launcher
-    AddFeatureAt(kFeatures0_DisableLowHealthBeep, kGameInAudio);
+    AddHeader("Musica e suoni");
     AddItem(2, "Musiche come A Link Between Worlds", YesNo(g_config.albw_music));
+    AddFeatureAt(kFeatures0_DisableLowHealthBeep, kGameInAudio);
     break;
   case kPage_Controls:
     for (int i = 0; i < 12; i++) {
@@ -891,15 +913,7 @@ static void BuildItemsRaw(void) {
         buf[0] = 0;
       AddItem(i, kControlNames[i], buf);
     }
-    Config_KeyName(Config_GetKeyForCmd(kKeys_HdMenu), buf2, sizeof(buf2));
-    if (snprintf(buf, sizeof(buf), "%s   -   %s", buf2, Host_PadButtonLabel(Config_GetPadButtonForCmd(kKeys_HdMenu))) < 0)
-      buf[0] = 0;
-    AddItem(12, "Menu opzioni", buf);
-    // rewind as in the emulators: held, the game goes back (up to a minute)
-    Config_KeyName(Config_GetKeyForCmd(kKeys_Rewind), buf2, sizeof(buf2));
-    if (snprintf(buf, sizeof(buf), "%s   -   %s", buf2, Host_PadButtonLabel(Config_GetPadButtonForCmd(kKeys_Rewind))) < 0)
-      buf[0] = 0;
-    AddItem(15, "Riavvolgi", buf);
+    // the buttons and LT/RT as in the launcher's controller, then Playing
     // LT and RT: a keyboard key (Y and U by default) and a pad button (the
     // trigger by default, none when another command took the trigger),
     // named as on the pad used last; an SNES-style pad has none
@@ -915,6 +929,15 @@ static void BuildItemsRaw(void) {
         buf[0] = 0;
       AddItem(16 + t, Host_PadButtonLabel(trigger), buf);
     }
+    Config_KeyName(Config_GetKeyForCmd(kKeys_HdMenu), buf2, sizeof(buf2));
+    if (snprintf(buf, sizeof(buf), "%s   -   %s", buf2, Host_PadButtonLabel(Config_GetPadButtonForCmd(kKeys_HdMenu))) < 0)
+      buf[0] = 0;
+    AddItem(12, "Menu opzioni", buf);
+    // rewind as in the emulators: held, the game goes back (up to a minute)
+    Config_KeyName(Config_GetKeyForCmd(kKeys_Rewind), buf2, sizeof(buf2));
+    if (snprintf(buf, sizeof(buf), "%s   -   %s", buf2, Host_PadButtonLabel(Config_GetPadButtonForCmd(kKeys_Rewind))) < 0)
+      buf[0] = 0;
+    AddItem(15, "Riavvolgi", buf);
     AddItem(14, "Vibrazione del controller", kLevelNames[g_config.rumble & 3]);
     AddItem(13, "Ripristina tasti predefiniti", NULL);
     break;
@@ -937,15 +960,15 @@ static void Activate(int id, int dir) {
     return;
   // nelle pagine delle opzioni A non cambia niente (solo Sinistra e Destra,
   // come dice la riga di aiuto): A serve a entrare nelle pagine e per le azioni
-  if (dir == 0 && (g_page == kPage_Graphics || g_page == kPage_Game || g_page == kPage_Items || g_page == kPage_Audio))
-    return;
   int page = g_page;
+  if (page == kPage_Items || page == kPage_General || page == kPage_Interface)
+    page = kPage_Game;  // their ids are those of kPage_Game
+  if (dir == 0 && (page == kPage_Graphics || page == kPage_Game || page == kPage_Audio))
+    return;
   if (page == kPage_Game && id >= kGfxInGame && id < kGameInAudio)
     page = kPage_Graphics, id -= kGfxInGame;
   else if (page == kPage_Audio && id >= kGameInAudio)
     page = kPage_Game, id -= kGameInAudio;
-  else if (page == kPage_Items)
-    page = kPage_Game;
   switch (page) {
   case kPage_Main:
     if (dir != 0)
@@ -1941,7 +1964,7 @@ static void DrawHudFrame(Canvas *cv, int x, int y, int cols, int rows) {
 // Voci con piu' di due valori: si scorrono con Sinistra e Destra
 static bool IsChoiceItem(int id) {
   switch (g_page) {
-  case kPage_Game: return id == 100;             // velocita' dei dialoghi
+  case kPage_Interface: return id == 100;        // velocita' dei dialoghi
   case kPage_Audio: return id == 0;              // volume
   case kPage_Controls: return id == 14;          // vibrazione
   }

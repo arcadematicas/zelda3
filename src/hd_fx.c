@@ -997,8 +997,8 @@ static void SpawnFuseSmoke(void) {
   if (submodule_index)
     return;
   for (int k = 0; k < kAncilla_Slots; k++) {
-    if (ancilla_type[k] != 7 || ancilla_item_to_link[k] != 0)
-      continue;
+    if (ancilla_type[k] != 7 || ancilla_item_to_link[k] != 0 || g_bomb_frozen[k])
+      continue;  // (frozen by the Ice Rod: the fuse is out)
     int z = (int8)ancilla_z[k];
     if (z == -1)
       z = 0;
@@ -3882,6 +3882,8 @@ static bool IsNotWalkingType(uint8 t) {
     0xc2,        // falling rock: it touches the ground (z = 0) for one frame at
                  // each bounce, and its soft shadow flashed while its game
                  // shadow went; it always keeps the game shadow
+    0x57,        // Desert Palace statue: no soft shadow only while it slides
+    0x62,        // the Master Sword in its pedestal: the game draws its shadow
     0xd3,        // Stal awake: it hops and touches the ground for one frame
                  // at each bounce, the same flashing shadow as the falling rock
   };
@@ -3906,6 +3908,9 @@ static bool DisguisedAsScenery(int k) {
   case 0xa1: return ai < 2;              // Freezor: statua nel muro finche' non si stacca
   case 0x51: return ai == 0;             // Armos: a statue until it wakes up and hops
   case 0x83: case 0x84: return ai != 2;  // Eyegore: a statue except while it walks
+  // Desert Palace statues: still until the Book of Mudora is read, then they
+  // shake and slide away (ai = byte_7E02F0) and stop for good (ai 128)
+  case 0x57: return ai == 0 || (ai & 0x80);
   }
   return false;
 }
@@ -3964,9 +3969,15 @@ bool HdFx_ShadowMarks(Ppu *ppu, int height, const uint8 *owner, const uint8 *lin
       body_bottom[o] = y + size;
     }
   }
+  // The ending's characters (ending.c marks their entries): their sprite
+  // state and type are leftovers, so only the air mark counts (birds, the
+  // ones that hop or rise: g_sprite_hop_age)
+  bool ending = main_module_index == 26;
   bool ground[16];
   for (int k = 0; k < 16; k++)
-    ground[k] = (sprite_state[k] == 9 || sprite_state[k] == 11) && sprite_type[k] < 0xd8 &&
+    ground[k] = ending ? !g_sprite_hop_age[k] && sprite_z[k] == 0 &&
+                         (shadow_top[k] == (1 << 20) || shadow_top[k] <= body_bottom[k] + 2) :
+                (sprite_state[k] == 9 || sprite_state[k] == 11) && sprite_type[k] < 0xd8 &&
                 !IsNotWalkingType(sprite_type[k]) && sprite_z[k] == 0 && !Hopping(k) &&
                 !HiddenEnemy(k) &&
                 (shadow_top[k] == (1 << 20) || shadow_top[k] <= body_bottom[k] + 2);
@@ -3976,7 +3987,7 @@ bool HdFx_ShadowMarks(Ppu *ppu, int height, const uint8 *owner, const uint8 *lin
     cast[i] = 0, hide[i] = false;
     if (link && link[i]) {
       cast[i] = !shadow && link_on_ground && !(g_link_dive_timer && player_is_indoors);  // sott'acqua al chiuso niente ombra, come su GBA
-    } else if (o < 16 && shadow && DisguisedAsScenery(o)) {
+    } else if (o < 16 && shadow && !ending && DisguisedAsScenery(o)) {
       hide[i] = true;  // a statue has no shadow: the game's one would give it away
     } else if (o < 16 && ground[o]) {
       if (shadow)
@@ -4041,33 +4052,80 @@ void HdFx_ShadowsBeforeRender(Ppu *ppu, int width, int height) {
 // palette 2, che il gioco non usa cosi'). I loro colori sono quelli della
 // palette 6 (vasi, rocce e cespugli): ognuno diventa il blu dei nemici
 // congelati (colori 1-7 della palette 2) con la luminosita' piu' vicina
+// Pieces of a Deadrock broken by the hammer (Deadrock_BreakIntoRock, drawn
+// with the grey stone of sprite palette 1): drawn in the Deadrock's palette
+// with the colours of the state it was in: the light rim of the pieces (9)
+// as its dark outline (5), the light grey (14) and the grey (15) as its
+// light and dark brown walking (4, 3) or light and dark purple as stone (6, 7)
+static void RecolorDeadrockPieces(Ppu *ppu) {
+  extern uint8 g_garnish_recolor[30], g_recolor_oam_pal[128];
+  extern uint16 g_recolor_oam_frame[128];
+  for (int j = 0; j < 30; j++)
+    if (garnish_type[j] != 22)
+      g_garnish_recolor[j] = 0;
+  for (int v = 0; v < 16; v++) {
+    ppu->recolorRemap[0][v] = v == 0 ? 0 : v == 9 ? 5 : v == 15 ? 3 : 4;
+    ppu->recolorRemap[1][v] = v == 0 ? 0 : v == 9 ? 5 : v == 15 ? 7 : 6;
+  }
+  for (int i = 0; i < 128; i++)
+    if (g_recolor_oam_frame[i] == (frame_counter | 0x100) && !g_link_oam_mask[i])
+      ppu->objRecolor[i] = g_recolor_oam_pal[i];
+}
+
 void HdFx_IceBeforeRender(Ppu *ppu) {
+  extern uint8 g_ancilla_oam_owner[128];  // ancilla.c
+  extern uint16 g_ancilla_oam_frame[128];
   int mod;
   memset(ppu->objIce, 0, sizeof(ppu->objIce));
-  if (!(enhanced_features0 & kFeatures0_BurnAndFreeze) || player_is_indoors || !HdFx_InGameplay(&mod))
+  memset(ppu->objRecolor, 0, sizeof(ppu->objRecolor));
+  if (!HdFx_InGameplay(&mod))
+    return;
+  RecolorDeadrockPieces(ppu);
+  if (!(enhanced_features0 & kFeatures0_BurnAndFreeze))
     return;
   // i blu 1-7 della palette 2 in ordine di luminosita', scelti con la stessa
   // formula di DrawFrozenTile: sollevato il cespuglio resta del colore che
-  // aveva a terra
+  // aveva a terra. One table for each sprite palette the colours come from
   int order[7];
   IceOrder(ppu, order);
-  ppu->iceRemap[0] = 0;
-  for (int v = 1; v < 16; v++) {
-    uint16 c = ppu->cgram[0x80 + 6 * 16 + v];
-    int l = (c & 31) * 3 + (c >> 5 & 31) * 6 + (c >> 10 & 31);
-    float t = 0.30f + 0.70f * l / 310.0f;
-    int idx = (int)(t * 6 + 0.5f);
-    ppu->iceRemap[v] = order[idx < 0 ? 0 : idx > 6 ? 6 : idx];
+  for (int p = 0; p < 8; p++) {
+    ppu->iceRemap[p][0] = 0;
+    for (int v = 1; v < 16; v++) {
+      uint16 c = ppu->cgram[0x80 + p * 16 + v];
+      int l = (c & 31) * 3 + (c >> 5 & 31) * 6 + (c >> 10 & 31);
+      float t = 0.30f + 0.70f * l / 310.0f;
+      int idx = (int)(t * 6 + 0.5f);
+      ppu->iceRemap[p][v] = order[idx < 0 ? 0 : idx > 6 ? 6 : idx];
+    }
   }
   for (int i = 0; i < 128; i++) {
     uint16 oam1 = ppu->oam[i * 2 + 1];
-    if ((oam1 >> 9 & 7) != 2 || g_link_oam_mask[i])
+    int pal = oam1 >> 9 & 7, chr = oam1 & 0x1ff;
+    if (g_link_oam_mask[i])
       continue;
-    int o = g_sprite_oam_owner[i];
+    int o = g_sprite_oam_owner[i], a = g_ancilla_oam_owner[i];
+    // pulverized by the hammer (SpriteModule_Poof): already in the game's blue
+    if (o < 16 && sprite_state[o] == 2)
+      continue;
+    // a bomb frozen by the Ice Rod (Bombs_Freeze), not its shadow: its own
+    // colours turned into the blues
+    bool shadow = chr == 0x6c || chr == 0x38;
+    if (o < 16 && sprite_type[o] == 0x4a && sprite_C[o] == 1 && sprite_unk5[o] && !shadow) {
+      ppu->objIce[i] = 1 + pal;
+      continue;
+    }
+    if (o == 0xff && g_ancilla_oam_frame[i] == (frame_counter | 0x100) && a < kAncilla_Slots &&
+        ancilla_type[a] == 7 && ancilla_item_to_link[a] == 0 && g_bomb_frozen[a] && !shadow) {
+      ppu->objIce[i] = 1 + pal;
+      continue;
+    }
+    // the frozen bush (outdoors) and the pieces of ice (also of a bomb)
+    if (pal != 2)
+      continue;
     if (o < 16)
-      ppu->objIce[i] = sprite_type[o] == 0xec && sprite_unk5[o] != 0;
-    else
-      ppu->objIce[i] = (oam1 & 0x1ff) == 0x48 || (oam1 & 0x1ff) == 0x58;
+      ppu->objIce[i] = sprite_type[o] == 0xec && sprite_unk5[o] != 0 ? 1 + 6 : 0;
+    else if (!player_is_indoors)
+      ppu->objIce[i] = chr == 0x48 || chr == 0x58 ? 1 + 6 : 0;
   }
 }
 
@@ -4244,15 +4302,20 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
   }
   bool any = false;
   int mx0 = width, mx1 = 0, my0 = height, my1 = 0;
+  // In the ending the place names are drawn over the characters: a piece of
+  // a character under a letter still casts its shadow (it went when a name
+  // passed over Link and his uncle)
+  bool ending = HdFx_EndingScene() != 0;
+#define CASTS(p) (IsSprite(p) || (ending && IsHud(p)))
   for (int x = sx0; x < sx1; x++) {
     int y = sy0;
     while (y < sy1) {
-      if (!IsSprite(*(uint32 *)(pixels + y * pitch + x * 4)) || !g_shadow_src[y * width + x]) {
+      if (!CASTS(*(uint32 *)(pixels + y * pitch + x * 4)) || !g_shadow_src[y * width + x]) {
         y++;
         continue;
       }
       int y0 = y;
-      while (y < sy1 && IsSprite(*(uint32 *)(pixels + y * pitch + x * 4)) && g_shadow_src[y * width + x])
+      while (y < sy1 && CASTS(*(uint32 *)(pixels + y * pitch + x * 4)) && g_shadow_src[y * width + x])
         y++;
       int foot = y - 1;
       // ogni pixel alto h sopra i piedi finisce spostato a destra e in basso
@@ -4269,6 +4332,7 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
       }
     }
   }
+#undef CASTS
   if (!any)
     return;
   dx0 = IntMax(mx0 - 2, 0), dx1 = IntMin(mx1 + 2, width);

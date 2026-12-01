@@ -487,15 +487,20 @@ static void DecodeIcon(const uint16 *t, uint32 *img) {
   DecodeTile(t[3], img + 8 * 16 + 8, 16);
 }
 
-// 16x16 picture (0 = transparent) centred on (cx, cy) with the outline
+// 16x16 picture (0 = transparent) centred on (cx, cy) with the outline. The
+// black of the picture next to its outside is its outline (drawn with ours);
+// the black inside it (the armour) shows the background of the menu
 static void DrawIconImg(const uint32 *src, float cx, float cy) {
+  // img: the pixels drawn, without any black (also the black around the
+  // picture in its tiles)
   uint32 img[16 * 16];
-  memcpy(img, src, sizeof(img));
+  uint8 dark[16 * 16];
   int bx0 = 16, by0 = 16, bx1 = -1, by1 = -1;
   for (int i = 0; i < 256; i++) {
-    uint32 c = img[i];
-    if (((c >> 16 & 0xff) + (c >> 8 & 0xff) + (c & 0xff)) < 40)
-      img[i] = 0;
+    uint32 c = src[i];
+    // black: also the near black of the icon colours (0x15-0x17)
+    dark[i] = c && (c >> 16 & 0xff) < 0x20 && (c >> 8 & 0xff) < 0x20 && (c & 0xff) < 0x20;
+    img[i] = dark[i] ? 0 : c;
     if (img[i]) {
       int x = i & 15, y = i >> 4;
       bx0 = IntMin(bx0, x), bx1 = IntMax(bx1, x), by0 = IntMin(by0, y), by1 = IntMax(by1, y);
@@ -503,13 +508,42 @@ static void DrawIconImg(const uint32 *src, float cx, float cy) {
   }
   if (bx1 < 0)
     return;
+  // outside (18x18 with a border): from the border through the empty
+  // pixels and the black ones not touching a colour; the black touching a
+  // colour is a wall, and the outline when it touches the outside
+  uint8 out[18 * 18] = {0}, edge[18 * 18];
+  int stack[18 * 18], sp = 0;
+  out[0] = 1, stack[sp++] = 0;
+  while (sp) {
+    int p = stack[--sp], r = p / 18 - 1, c = p % 18 - 1;
+    for (int k = 0; k < 4; k++) {
+      int rr = r + (k == 0) - (k == 1), cc = c + (k == 2) - (k == 3);
+      if (rr < -1 || rr > 16 || cc < -1 || cc > 16 || out[(rr + 1) * 18 + cc + 1])
+        continue;
+      if (rr >= 0 && rr < 16 && cc >= 0 && cc < 16) {
+        int i = rr * 16 + cc;
+        if (img[i])
+          continue;
+        if (dark[i] && ((cc > 0 && img[i - 1]) || (cc < 15 && img[i + 1]) ||
+                        (rr > 0 && img[i - 16]) || (rr < 15 && img[i + 16])))
+          continue;
+      }
+      out[(rr + 1) * 18 + cc + 1] = 1, stack[sp++] = (rr + 1) * 18 + cc + 1;
+    }
+  }
+  memcpy(edge, out, sizeof(edge));
+  for (int i = 0; i < 256; i++)
+    if (dark[i] && !out[(i / 16 + 1) * 18 + i % 16 + 1]) {
+      int p = (i / 16 + 1) * 18 + i % 16 + 1;
+      edge[p] = out[p - 1] || out[p + 1] || out[p - 18] || out[p + 18];
+    }
   int s = g_d.s;
   // top left of the icon, on whole SNES pixels of the panel
   int ox = (int)floorf((cx - (bx0 + bx1 + 1) * 0.5f) * s + 0.5f);
   int oy = (int)floorf((cy - (by0 + by1 + 1) * 0.5f) * s + 0.5f);
   for (int r = -1; r <= 16; r++)
     for (int c = -1; c <= 16; c++) {
-      if (r >= 0 && r < 16 && c >= 0 && c < 16 && img[r * 16 + c])
+      if (!edge[(r + 1) * 18 + c + 1])
         continue;
       bool near = false;
       for (int k = 0; k < 4 && !near; k++) {
@@ -684,34 +718,16 @@ static void SmallText(const char *s, float x, float y, uint32 col) {
   }
 }
 
-// Digits 3x5 with a dark outline (as the counts of the modern HUD buttons)
+// Counts with the game's small refill digits (HdHud_CountMask, as the counts
+// of the modern HUD buttons), ending at right and bottom
 static void Digits(const char *s, float right, float bottom, uint32 col) {
-  static const uint8 kDigits[10][5] = {
-    {7,5,5,5,7}, {2,6,2,2,7}, {6,1,2,4,7}, {6,1,2,1,6}, {5,5,7,1,1},
-    {7,4,6,1,6}, {3,4,7,5,7}, {7,1,2,2,2}, {7,5,7,5,7}, {7,5,7,1,6},
-  };
-  static const uint8 kSlash[5] = { 1, 1, 2, 4, 4 };
-  int n = (int)strlen(s), sc = g_d.s;
-  int ox = (int)floorf((right - (n * 4 - 1)) * sc + 0.5f), oy = (int)floorf((bottom - 5) * sc + 0.5f);
-  for (int pass = 0; pass < 2; pass++)
-    for (int i = 0; i < n; i++) {
-      const uint8 *g = s[i] == '/' ? kSlash : s[i] >= '0' && s[i] <= '9' ? kDigits[s[i] - '0'] : NULL;
-      if (!g)
-        continue;
-      for (int r = 0; r < 5; r++)
-        for (int c = 0; c < 3; c++) {
-          if (!(g[r] >> (2 - c) & 1))
-            continue;
-          int px = ox + (i * 4 + c) * sc, py = oy + r * sc;
-          if (pass == 0) {
-            for (int dy = -1; dy <= 1; dy++)
-              for (int dx = -1; dx <= 1; dx++)
-                Block(px + dx * sc, py + dy * sc, sc, 0x181418, 1);
-          } else {
-            Block(px, py, sc, col, 1);
-          }
-        }
-    }
+  uint8 mask[kHdCountMaskH * 32];
+  int w = HdHud_CountMask(s, mask, 32), sc = g_d.s;
+  int ox = (int)floorf((right - (w - 2) - 1) * sc + 0.5f), oy = (int)floorf((bottom - 6) * sc + 0.5f);
+  for (int y = 0; y < kHdCountMaskH; y++)
+    for (int x = 0; x < w; x++)
+      if (mask[y * 32 + x])
+        Block(ox + x * sc, oy + y * sc, sc, mask[y * 32 + x] == 2 ? col : 0x181418, 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -1234,7 +1250,7 @@ static const char *PageName(int page) {
   bool it = HudIt_Active();
   if (page == kPageMap)
     return it ? "MAPPA" : "MAP";
-  return page == kPageItems ? (it ? "STRUMENTO" : "ITEMS") : (it ? "IMPRESA" : "QUEST");
+  return page == kPageItems ? (it ? "STRUMENTO" : "ITEMS") : (it ? "AVVENTURA" : "QUEST");
 }
 
 static int TabH(void) {
@@ -1275,6 +1291,15 @@ static float ArrowX(float x, int dir) {
   return dir < 0 ? x - kArrowW + 5 : x - 5;
 }
 
+// Name of LT (dir -1) or RT on the arrow, NULL when nothing can press it
+static const char *TriggerLabel(int dir) {
+  int btn = dir < 0 ? kGamepadBtn_LT : kGamepadBtn_RT;
+  bool key = Config_GetKeyForCmd(dir < 0 ? kKeys_LT : kKeys_RT) != 0;
+  if (Host_PadHasTriggers() && (HdMenu_LastInputPad() || !key))
+    return Host_PadButtonLabel(btn);
+  return key ? (dir < 0 ? "LT" : "RT") : NULL;
+}
+
 static void SideArrow(float x, float cy, int dir) {
   float push = g_pop > 0 && g_pop_dir == dir ? floorf(2.0f * g_pop / kPopFrames + 0.5f) : 0;
   float ax = ArrowX(x, dir) + dir * push, ay = cy - kArrowH / 2.0f;
@@ -1283,10 +1308,9 @@ static void SideArrow(float x, float cy, int dir) {
   RoundRect(ax, ay, kArrowW, kArrowH, 5, 0, fill, fill, 1);
   int s = g_d.s;
   // "<L" on the left, "R>" on the right; with L/R used for items the triggers
-  // ("<LT", "<L2", "<ZL") when a pad with triggers was used last, otherwise
-  // only the triangle
-  const char *l = !Hud_ItemOnLR() ? (dir < 0 ? "L" : "R") :
-                  HdMenu_LastInputPad() && Host_PadHasTriggers() ? Host_PadButtonLabel(dir < 0 ? kGamepadBtn_LT : kGamepadBtn_RT) : NULL;
+  // ("<LT", "<L2", "<ZL" as on the pad with triggers used last; "<LT" when
+  // the keyboard has a key for it, KeyMap LT/RT), otherwise only the triangle
+  const char *l = !Hud_ItemOnLR() ? (dir < 0 ? "L" : "R") : TriggerLabel(dir);
   int lw = l ? SmallW(l) + 1 : 0, w = 4 + lw;
   int x0 = (int)floorf(ax + (kArrowW - w) / 2.0f + 0.5f), cyi = (int)floorf(cy);
   int tx = dir < 0 ? x0 : x0 + lw;

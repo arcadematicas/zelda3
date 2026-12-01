@@ -393,6 +393,7 @@ enum { kAncilla_LinkSlots = 15, kAncilla_Slots = 20 };
 #define g_snes_lag_poly (*(uint8*)(g_ram+0x1F59E))       // the 3D Triforce drawn every second frame
 #define g_world_sprite_pal ((uint8*)(g_ram+0x1F5A0))     // 4 bytes: sp5l+1, sp6l+1 of the Light, then Dark World (0 = none)
 #define g_sprite_hop_age ((uint8*)(g_ram+0x1F5C0))       // 16 bytes: sprite type + 1 of each enemy that has ever been in the air, 0 none (HdFx_SpriteHopStep)
+#define g_bomb_frozen ((uint8*)(g_ram+0x1F5D0))          // kAncilla_Slots (20) bytes: Link's bomb in that slot frozen by the Ice Rod (Bombs_Freeze)
 #define ancilla_arr26 ((uint8*)(g_ram+0x1F298))
 #define ancilla_arr25 ((uint8*)(g_ram+0x1F2AC))
 #define ancilla_arr22 ((uint8*)(g_ram+0x1F2C0))

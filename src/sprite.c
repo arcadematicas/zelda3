@@ -54,7 +54,6 @@ static const uint8 kSpriteHitbox_YSize[32] = {
   14, 1, 16, 21, 24, 4, 8, 40, 20, 24, 40, 29, 36, 48, 60, 124,
   12, 12, 17, 28, 4, 2, 28, 20, 10, 4, 24, 16, 5, 48, 8, 12,
 };
-static const uint8 kSpriteDamage_Tab2[4] = {6, 4, 0, 0};
 static const uint8 kSpriteDamage_Tab3[4] = {4, 6, 0, 2};
 static const uint8 kSprite_Func21_Sfx[9] = {0x1f, 0x1f, 0x1e, 0x1e, 0x1e, 0x1f, 0x1f, 0x1f, 0x1f};
 static const int8 kSparkleGarnish_XY[4] = {-4, 12, 3, 8};
@@ -885,7 +884,7 @@ void SpriteStunned_MainEx(int k, bool second_entry) {
   if (sprite_state[k] != 11 || sprite_unk5[k] != 0) {
     if (Sprite_ReturnIfLifted(k))
       return;
-    if (sprite_type[k] != 0x4a)
+    if (sprite_type[k] != 0x4a || sprite_unk5[k] == 2)  // a frozen bomb thrown by Link hits as a bush
       ThrownSprite_CheckDamageToSprites(k);
   }
 }
@@ -1044,6 +1043,42 @@ void Sprite_SpawnImmediatelySmashedTerrain(uint8 what, uint16 x, uint16 y) {  //
   int k = Sprite_SpawnThrowableTerrain_silently(what, x, y);
   if (k >= 0)
     ThrowableScenery_TransmuteToDebris(k);
+  byte_7E0FB2 = bak2;
+  flag_is_sprite_to_pick_up = bak1;
+}
+
+// Set while the hammer breaks something frozen by "Burn and freeze
+// interaction" (a bomb, a bush, the tall grass): instead of the pieces of a
+// pot it goes as a frozen enemy hit by the hammer (Sprite_CheckDamageFromLink)
+bool g_frozen_pulverize;
+
+// The game's pulverizing of a frozen enemy (SpriteModule_Poof, 32 frames, its
+// own sound); kSpriteUnk5_Pulverized makes it end with nothing left
+void Sprite_PulverizeFrozen(int k) {
+  sprite_state[k] = 2;
+  sprite_delay_main[k] = 32;
+  sprite_flags2[k] = (sprite_flags2[k] & 0xe0) | 3;
+  sprite_unk5[k] = kSpriteUnk5_Pulverized;
+  sound_effect_1 = 0;
+  SpriteSfx_QueueSfx2WithPan(k, 0x1f);
+}
+
+// A frozen bomb (Bombs_Freeze) at (x, y), the corner of its 16x16 square,
+// goes to pieces: the pieces of a pot in the blue of the frozen bush
+// (sprite_unk5, HdFx_IceBeforeRender), with no secret under them
+void Sprite_SpawnFrozenDebris(uint16 x, uint16 y, uint8 floor) {
+  uint8 bak1 = flag_is_sprite_to_pick_up;
+  uint8 bak2 = byte_7E0FB2;
+  uint8 secrets = BYTE(dung_secrets_unk1);
+  BYTE(dung_secrets_unk1) = 255;
+  int k = Sprite_SpawnThrowableTerrain_silently(1, x, y);
+  BYTE(dung_secrets_unk1) = secrets;
+  if (k >= 0) {
+    sprite_floor[k] = floor;
+    sprite_unk5[k] = 1;
+    sprite_oam_flags[k] = sprite_oam_flags[k] & 0xf1 | 4;
+    ThrowableScenery_TransmuteToDebris(k);
+  }
   byte_7E0FB2 = bak2;
   flag_is_sprite_to_pick_up = bak1;
 }
@@ -1848,7 +1883,8 @@ void ThrownSprite_CheckDamageToSingleSprite(int k, int j) {  // 86e1b2
   if (sprite_type[j] == 0x3f) {
     Sprite_PlaceWeaponTink(k);
   } else {
-    uint8 a = (sprite_type[k] == 0xec && sprite_C[k] == 2 && !player_is_indoors) ? 1 : 3;
+    // a frozen bush hits as a rock (sprite_unk5: frozen by the Ice Rod or Ether)
+    uint8 a = (sprite_type[k] == 0xec && sprite_C[k] == 2 && !player_is_indoors && !sprite_unk5[k]) ? 1 : 3;
     Ancilla_CheckDamageToSprite_preset(j, a);
 
     sprite_x_recoil[j] = sprite_x_vel[k] * 2;
@@ -1877,6 +1913,12 @@ void ThrowableScenery_TransmuteToDebris(int k) {  // 86e239
     BYTE(dung_secrets_unk1) = a;
     Sprite_SpawnSecret(k);
     BYTE(dung_secrets_unk1) = 0;
+  }
+  // broken by the hammer (g_frozen_pulverize) a frozen thing is pulverized
+  // as a frozen enemy
+  if (sprite_unk5[k] && g_frozen_pulverize) {
+    Sprite_PulverizeFrozen(k);
+    return;
   }
   // il cespuglio o l'erba congelati vanno in pezzi come un vaso (in blu)
   if (sprite_unk5[k] && sprite_C[k] >= 2 && sprite_C[k] <= 4)
@@ -1947,7 +1989,10 @@ void SpriteModule_Poof(int k) {  // 86e393
   static const uint8 kSpritePoof_Ext[16] = {0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 2, 2, 2, 2};
   // Frozen sprite pulverized by hammer
   if (sprite_delay_main[k] == 0) {
-    if (sprite_type[k] == 0xd && sprite_head_dir[k] != 0) {
+    if (sprite_unk5[k] == kSpriteUnk5_Pulverized) {
+      sprite_state[k] = 0;  // a frozen bomb, bush or grass: nothing left
+      sprite_unk5[k] = 0;
+    } else if (sprite_type[k] == 0xd && sprite_head_dir[k] != 0) {
       // buzz blob?
       int bakx = Sprite_GetX(k);
       PrepareEnemyDrop(k, 0xd);
@@ -2762,12 +2807,11 @@ bool Sprite_CheckDamageToLink_ignore_layer(int k) {  // 86f15c
   if (!carry || link_auxiliary_state)
     return false;
 
-  if (link_is_bunny_mirror || sign8(link_state_bits) || !(sprite_flags5[k] & 0x20) || !link_shield_type ||
-      Link_ItemChargeHeld())  // FsaItems: no shield with an item held down
+  if (link_is_bunny_mirror || sign8(link_state_bits) || !(sprite_flags5[k] & 0x20) || !link_shield_type)
     goto if_3;
   sprite_state[k] = 0;
 
-  t = button_b_frames ? kSpriteDamage_Tab2[link_direction_facing >> 1] : link_direction_facing;
+  t = Link_ShieldDirection();  // in a sword swing to the side, as the game; FsaItems as FSA
   if (t != kSpriteDamage_Tab3[sprite_D[k]]) {
 if_3:
     Sprite_AttemptDamageToLinkPlusRecoil(k);
@@ -2856,6 +2900,11 @@ uint8 Sprite_CheckDamageFromLink(int k) {  // 86f2b4
   if (link_item_in_hand & 10) {
     if (sprite_type[k] >= 0xd6)
       return 0;
+    // an enemy's bomb frozen by the Ice Rod (Bombs_Freeze) goes the same way
+    if (sprite_type[k] == 0x4a && sprite_C[k] == 1 && sprite_unk5[k] != 0) {
+      Sprite_PulverizeFrozen(k);
+      return kCheckDamageFromPlayer_Carry | kCheckDamageFromPlayer_Ne;
+    }
     if (sprite_state[k] == 11 && sprite_unk5[k] != 0) {
       sprite_state[k] = 2;
       sprite_delay_main[k] = 32;
@@ -4324,6 +4373,14 @@ void Sprite_KillFriends() {  // 89ef56
   }
 }
 
+// Pieces of a Deadrock broken by the hammer (Deadrock_BreakIntoRock): for
+// each garnish slot the Deadrock's sprite palette + 1, and for each OAM
+// entry the palette + 1 it is drawn in with the frame it was written in
+// (HdFx_IceBeforeRender recolours them in the Deadrock's own colours)
+uint8 g_garnish_recolor[30];
+uint8 g_recolor_oam_pal[128];
+uint16 g_recolor_oam_frame[128];
+
 void Garnish16_ThrownItemDebris(int k) {  // 89f0cb
   static const int16 kScatterDebris_Draw_X[64] = {
      0,  8,  0,  8, -2,  9, -1,  9, -4,  9, -1, 10, -6,  9, -1, 12,
@@ -4369,6 +4426,9 @@ void Garnish16_ThrownItemDebris(int k) {  // 89f0cb
     SetOamHelper1(oam, pt.x + kScatterDebris_Draw_X[j], pt.y + kScatterDebris_Draw_Y[j],
                   (tmp_counter == 0) ? 0x4E : (tmp_counter >= 0x80) ? 0xF2 : kScatterDebris_Draw_Char[j],
                   kScatterDebris_Draw_Flags[j] | r5, 0);
+    int e = (int)(oam - oam_buf);
+    if (g_garnish_recolor[k] && e >= 0 && e < 128)
+      g_recolor_oam_pal[e] = g_garnish_recolor[k], g_recolor_oam_frame[e] = frame_counter | 0x100;
   }
 }
 

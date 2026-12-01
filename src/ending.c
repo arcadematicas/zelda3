@@ -18,6 +18,52 @@
 #include "hud.h"
 #include "assets.h"
 #include "hd_art.h"
+#include "hd_world.h"
+#include "hd_fx.h"
+
+// The ending draws its characters itself, not through Sprite_Main: the OAM
+// entries each one writes are marked here as in Sprite_Main
+// (g_sprite_oam_owner), so the soft shadow rule (HdFx_ShadowMarks) sees them.
+// g_sprite_hop_age marks the characters that fly or have been in the air
+// in this scene: they keep the game's shadow, as the hopping enemies
+extern uint8 g_sprite_oam_owner[128];
+static uint16 g_ending_oam_saved[128];
+
+static void EndingOam_Begin(void) {
+  for (int j = 0; j < 128; j++)
+    g_ending_oam_saved[j] = WORD(oam_buf[j].charnum), WORD(oam_buf[j].charnum) = 0xffff;
+}
+
+// character painted as the scenery by the Four Swords shader (-1 = none)
+static int g_ending_as_bg = -1;
+
+static void EndingOam_End(int k) {
+  for (int j = 0; j < 128; j++) {
+    if (WORD(oam_buf[j].charnum) == 0xffff) {
+      WORD(oam_buf[j].charnum) = g_ending_oam_saved[j];
+    } else {
+      g_sprite_oam_owner[j] = k;
+      if (k == g_ending_as_bg)
+        HdFx_OamAsBackground(&oam_buf[j], 1);
+    }
+  }
+  if (sprite_z[k])
+    g_sprite_hop_age[k] = 1;
+}
+
+// Characters that cast no soft shadow: they fly, swim or are part of the place
+// (the same mark as the ones in the air)
+static void EndingOam_NoShadow(int k) {
+  g_sprite_hop_age[k] = 1;
+}
+
+// Sprite k is on the shown screen (the wide one included)
+static bool EndingSpriteInView(int k) {
+  int x, y, w, h;
+  HdWorld_ScreenRect(&x, &y, &w, &h);
+  int sx = Sprite_GetX(k), sy = Sprite_GetY(k);
+  return sx + 16 > x && sx < x + w && sy + 16 > y && sy < y + h;
+}
 
 static const uint16 kPolyhedralPalette[8] = { 0, 0x14d, 0x1b0, 0x1f3, 0x256, 0x279, 0x2fd, 0x35f };
 
@@ -1366,6 +1412,7 @@ void Credits_LoadNextScene_Dungeon() {  // 8e9891
 }
 
 void Credits_PrepAndLoadSprites() {  // 8e98b9
+  memset(g_sprite_hop_age, 0, 16);  // a new scene: nobody has been in the air
   for (int k = 15; k >= 0; k--) {
     SpritePrep_ResetProperties(k);
     sprite_state[k] = 0;
@@ -1531,6 +1578,7 @@ void Credits_HandleSceneFade() {  // 8e9a2a
   static const uint8 kEndSequence_Case0_OamFlags[12] = { 0x3b, 0x31, 0x3d, 0x3f, 0x39, 0x3b, 0x37, 0x3d, 0x39, 0x37, 0x37, 0x39 };
   int i = submodule_index >> 1, j, k;
 
+  memset(g_sprite_oam_owner, 0xff, sizeof(g_sprite_oam_owner));
   switch (i) {
   case 0:
     for (int k = 11; k != 7; k--) {
@@ -1555,6 +1603,7 @@ void Credits_HandleSceneFade() {  // 8e9a2a
     sprite_type[k] = 0x73;
     sprite_oam_flags[k] = 0x27;
     sprite_E[k] = 2;
+    EndingOam_NoShadow(k);  // the passage behind the priest
     Credits_SpriteDraw_PreexistingSpriteDraw(k, 16);
     break;
   case 2: {
@@ -1602,7 +1651,10 @@ void Credits_HandleSceneFade() {  // 8e9a2a
         Credits_SpriteDraw_CirclingBirds(k);
         Credits_SpriteDraw_PreexistingSpriteDraw(k, 12);
       } else {
+        EndingOam_NoShadow(k);  // the Desert Palace statues
+        g_ending_as_bg = k;     // they stay still: painted as the scenery
         Credits_SpriteDraw_PreexistingSpriteDraw(k, 16);
+        g_ending_as_bg = -1;
       }
     }
     Credits_SpriteDraw_Single(k, 2, 0x38);
@@ -1622,7 +1674,10 @@ void Credits_HandleSceneFade() {  // 8e9a2a
     };
     k = 2;
     sprite_oam_flags[k] = 0x35;
-    Credits_SpriteDraw_Single(k, 1, 0x3c);
+    // A still warp tile drawn over the one of the place, which is animated as
+    // in the game: only the animated one shows
+    if (!(enhanced_features0 & kFeatures0_MiscBugFixes))
+      Credits_SpriteDraw_Single(k, 1, 0x3c);
     k--;
     do {
       sprite_oam_flags[k] = (sprite_x_vel[k] - 1) >> 1 & 0x40 ^ 0x71;
@@ -1687,7 +1742,10 @@ void Credits_HandleSceneFade() {  // 8e9a2a
       sprite_graphics[k] = kEnding_Case6_Gfx[j];
       sprite_oam_flags[k] = 0x33;
       Sprite_Get16BitCoords(k);
+      EndingOam_NoShadow(k);  // the Zoras in the water
+      EndingOam_Begin();
       SpriteActive_Main(k);
+      EndingOam_End(k);
     }
     break;
   }
@@ -1700,7 +1758,9 @@ void Credits_HandleSceneFade() {  // 8e9a2a
     Sprite_Get16BitCoords(k);
     if (!(frame_counter & 15))
       sprite_graphics[k] ^= 1;
+    EndingOam_Begin();
     SpriteActive_Main(k);
+    EndingOam_End(k);
     if (R16 >= 0x180) {
       sprite_y_vel[k] = 4;
       if (sprite_y_lo[k] != 0x7c)
@@ -1716,7 +1776,9 @@ void Credits_HandleSceneFade() {  // 8e9a2a
       sprite_delay_main[k] = 4;
       sprite_graphics[k] = sprite_graphics[k] + kEnding_Case7_Gfx[R16 >> 9 & 1] & 7;
     }
+    EndingOam_Begin();
     SpriteActive_Main(k);
+    EndingOam_End(k);
     break;
   case 8:
     k = 0;
@@ -1725,7 +1787,9 @@ void Credits_HandleSceneFade() {  // 8e9a2a
     sprite_oam_flags[k] = 0x3b;
     Sprite_Get16BitCoords(k);
     sprite_graphics[k] = R16 < 0x1c0 ? R16 >> 5 & 1 : 2;
+    EndingOam_Begin();
     SpriteActive_Main(k);
+    EndingOam_End(k);
     break;
   case 9:
     for (k = 0; k < 5; k++) {
@@ -1740,6 +1804,7 @@ void Credits_HandleSceneFade() {  // 8e9a2a
       }
       if (sprite_state[k]) {
         sprite_y_vel[k] = -8;
+        g_sprite_hop_age[k] = 1;  // they rise into the sky
         Sprite_MoveXY(k);
         if (!(frame_counter & 1))
           sprite_x_vel[k] += ((frame_counter >> 5) ^ k) & 1 ? -1 : 1;
@@ -1787,6 +1852,12 @@ void Credits_HandleSceneFade() {  // 8e9a2a
       if (sprite_delay_aux1[k])
         sprite_delay_aux1[k]--;
       sprite_type[k] = 0xe3;
+      EndingOam_NoShadow(k);  // the fairies fly
+      // The scene is loaded as a dungeon (player_is_indoors), where a fairy
+      // keeps the priority the sprite loop gives it from its floor, and the
+      // ending runs no sprite loop: priority 0, under the floor, unseen. On
+      // the SNES they show: a bug of the port, not of the game
+      sprite_obj_prio[k] = 0x30;
       Credits_SpriteDraw_SetShadowProp(k, 1);
       Credits_SpriteDraw_ActivateAndRunSprite(k, 8);
     }
@@ -1794,6 +1865,7 @@ void Credits_HandleSceneFade() {  // 8e9a2a
     sprite_oam_flags[k] = 0x3b;
     sprite_state[k] = 9;
     sprite_B[k] = 9;
+    EndingOam_NoShadow(k);  // the Great Fairy over the pond
     Credits_SpriteDraw_PreexistingSpriteDraw(k, 0x30);
     break;
   }
@@ -1877,6 +1949,10 @@ void Credits_HandleSceneFade() {  // 8e9a2a
     k = 0;
     if (R16 == 0x200)
       sprite_x_vel[k] = -4;
+    // On the wide screen he shows before the 4:3 one reaches him: he starts
+    // walking as soon as he is on the screen, and stops at the same place
+    if (R16 < 0x200 && !sprite_x_vel[k] && sprite_x_lo[k] != 56 && EndingSpriteInView(k))
+      sprite_x_vel[k] = -4;
     sprite_graphics[k] = frame_counter >> 4 & 1;
     if (sprite_x_lo[k] == 56) {
       sprite_x_vel[k] = 0;
@@ -1937,6 +2013,7 @@ void Credits_HandleSceneFade() {  // 8e9a2a
     k = 2;
     sprite_type[k] = 0x62;
     sprite_oam_flags[k] = 0x39;
+    EndingOam_NoShadow(k);  // the Master Sword: the game draws its shadow
     Credits_SpriteDraw_PreexistingSpriteDraw(k, 0x18);
     for (j = 1; j >= 0; j--) {
       k++;
@@ -1986,13 +2063,17 @@ void Credits_SpriteDraw_DrawShadow(int k) {  // 8ea5f8
   sprite_oam_flags[k] = 0x30;
   Credits_SpriteDraw_SetShadowProp(k, 0);
   Oam_AllocateFromRegionA(4);
+  EndingOam_Begin();
   SpriteDraw_Shadow(k, &g_ending_coords);
+  EndingOam_End(k);
 }
 
 void EndSequence_DrawShadow2(int k) {  // 8ea5fd
   Credits_SpriteDraw_SetShadowProp(k, 0);
   Oam_AllocateFromRegionA(4);
+  EndingOam_Begin();
   SpriteDraw_Shadow(k, &g_ending_coords);
+  EndingOam_End(k);
 }
 
 void Ending_Func2(int k, uint8 ain) {  // 8ea645
@@ -2031,7 +2112,9 @@ void Credits_SpriteDraw_ActivateAndRunSprite(int k, uint8 a) {  // 8ea694
   uint8 bak0 = submodule_index;
   submodule_index = 0;
   sprite_state[k] = 9;
+  EndingOam_Begin();
   SpriteActive_Main(k);
+  EndingOam_End(k);
   submodule_index = bak0;
 }
 
@@ -2039,7 +2122,9 @@ void Credits_SpriteDraw_PreexistingSpriteDraw(int k, uint8 a) {  // 8ea6b3
   Oam_AllocateFromRegionA(a);
   cur_object_index = k;
   Sprite_Get16BitCoords(k);
+  EndingOam_Begin();
   SpriteActive_Main(k);
+  EndingOam_End(k);
 }
 
 void Credits_SpriteDraw_Single(int k, uint8 a, uint8 j) {  // 8ea703
@@ -2339,7 +2424,9 @@ void Credits_SpriteDraw_Single(int k, uint8 a, uint8 j) {  // 8ea703
 
   Oam_AllocateFromRegionA(a * 4);
   Sprite_Get16BitCoords(k);
+  EndingOam_Begin();
   Sprite_DrawMultiple(k, kEndSequence_Dmds[j >> 1] + a * sprite_graphics[k], a, &g_ending_coords);
+  EndingOam_End(k);
 }
 
 void Credits_SpriteDraw_SetShadowProp(int k, uint8 a) {  // 8eaca2
@@ -2399,6 +2486,7 @@ void Credits_SpriteDraw_CirclingBirds(int k) {  // 8eae63
 
   int j = sprite_D[k] & 1;
   sprite_x_vel[k] += j ? -1 : 1;
+  g_sprite_hop_age[k] = 1;  // a bird in the sky
   if (sprite_x_vel[k] == (uint8)kEnding_MoveSprite_Func1_TargetX[j])
     sprite_D[k]++;
   if (!(frame_counter & 1)) {
@@ -2563,8 +2651,26 @@ void Credits_FadeOutFixedCol() {  // 8ebd66
   }
 }
 
+// Various GBA fixes: the house on the mountains of the credits background (the
+// white round tiles at columns 56-59 of BG2, rows 6-7) never shows on GBA: its
+// tiles become the sky and the mountains of the columns around it. Done while
+// the original tiles are in VRAM, so a map loaded again is fixed again
+static void Credits_GbaHideHouse() {
+  static const uint16 kHouse[8] = { 0x1548, 0x1549, 0x156b, 0x156c, 0x1558, 0x1559, 0x152e, 0x152f };
+  static const uint16 kPlain[8] = { 0x1569, 0x1569, 0x1569, 0x1569, 0x153e, 0x153f, 0x1519, 0x1579 };
+  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes))
+    return;
+  uint16 *map = &g_zenv.ppu->vram[0x1400];
+  for (int i = 0; i < 8; i++) {
+    uint16 *e = &map[(6 + (i >> 2)) * 32 + 24 + (i & 3)];
+    if (*e == kHouse[i])
+      *e = kPlain[i];
+  }
+}
+
 void Credits_FadeColorAndBeginAnimating() {  // 8ebd8b
   Credits_FadeOutFixedCol();
+  Credits_GbaHideHouse();
   nmi_disable_core_updates = 1;
   Credits_AnimateTheTriangles();
   if (!(frame_counter & 3)) {

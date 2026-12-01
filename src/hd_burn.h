@@ -33,6 +33,9 @@ bool HdBurn_RainAt(uint16 x, uint16 y);
 // Il cespuglio o l'erba appena tagliati o sollevati, con i resti nel punto
 // (x, y), erano congelati? (allora vanno in pezzi come un vaso, in blu)
 bool HdBurn_TakeFrozen(uint16 x, uint16 y);
+// The hammer on the tile at (x, y): a frozen bush or tall grass is cut and
+// pulverized as a frozen enemy; its map16 before, -1 if nothing frozen
+int HdBurn_HammerSmash(uint16 x, uint16 y);
 // C'e' erba, un cespuglio o acqua congelati nel punto (x, y) del mondo esterno?
 bool HdBurn_IsFrozenAt(uint16 x, uint16 y);
 // Celle 8x8 d'acqua della tile 16x16 in (x, y): bit 0 alto a sinistra, 1 alto

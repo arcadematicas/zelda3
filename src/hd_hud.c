@@ -390,6 +390,76 @@ static void DrawSmallText(Canvas *cv, int x, int y, const char *s, uint32 color)
   }
 }
 
+// The game's own small digits (refills of arrows, bombs and rupees, sprite
+// sheets 1, 92 and 93): a lone digit is 4 pixels wide (1, 4, 5, 8 from the
+// ROM, the others drawn alike), the digits of longer numbers 3 wide (0, 1,
+// 2, 3, 5 from the ROM, the others the large ones in miniature, the 1 a bar),
+// one blank column between them; outline on the 4 sides as in the ROM.
+// Every digit in a box of the same width, so the counts do not move.
+// Rows from the top, the bit of the leftmost column = 1 << (width - 1).
+typedef struct CountGlyph { uint8 w, rows[5]; } CountGlyph;
+static const CountGlyph kCountLarge[10] = {
+  {4, {15, 9, 9, 9, 15}}, {3, {2, 6, 2, 2, 7}}, {4, {15, 1, 15, 8, 15}},
+  {4, {15, 1, 15, 1, 15}}, {4, {10, 10, 15, 2, 2}}, {4, {15, 8, 15, 1, 15}},
+  {4, {15, 8, 15, 9, 15}}, {4, {15, 1, 1, 1, 1}}, {4, {15, 9, 15, 9, 15}},
+  {4, {15, 9, 15, 1, 15}},
+};
+static const CountGlyph kCountSmall[10] = {
+  {3, {7, 5, 5, 5, 7}}, {1, {1, 1, 1, 1, 1}}, {3, {7, 1, 7, 4, 7}},
+  {3, {7, 1, 7, 1, 7}}, {3, {5, 5, 7, 1, 1}}, {3, {7, 4, 7, 1, 7}},
+  {3, {7, 4, 7, 5, 7}}, {3, {7, 1, 1, 1, 1}}, {3, {7, 5, 7, 5, 7}},
+  {3, {7, 5, 7, 1, 7}},
+};
+static const CountGlyph kCountSlash = {3, {1, 1, 2, 4, 4}};
+
+int HdHud_CountMask(const char *s, uint8 *mask, int max_w) {
+  memset(mask, 0, max_w * kHdCountMaskH);
+  int x = 1, n = 0;
+  uint8 fill[kHdCountMaskH][64] = {0};
+  for (const char *p = s; *p; p++) {
+    const CountGlyph *g;
+    int cell = 3;
+    if (*p >= '0' && *p <= '9') {
+      bool lone = !(p > s && p[-1] >= '0' && p[-1] <= '9') && !(p[1] >= '0' && p[1] <= '9');
+      g = lone ? &kCountLarge[*p - '0'] : &kCountSmall[*p - '0'];
+      cell = lone ? 4 : 3;
+    } else if (*p == '/') {
+      g = &kCountSlash;
+    } else {
+      continue;
+    }
+    if (n++)
+      x++;
+    x += cell - g->w;  // same box for every digit (the 1 to its right, as in the ROM)
+    for (int r = 0; r < 5; r++)
+      for (int c = 0; c < g->w; c++)
+        if (g->rows[r] >> (g->w - 1 - c) & 1 && x + c < 63)
+          fill[r + 1][x + c] = 1;
+    x += g->w;
+  }
+  int w = x + 1 < max_w ? x + 1 : max_w;
+  for (int y = 0; y < kHdCountMaskH; y++)
+    for (int xx = 0; xx < w; xx++) {
+      if (fill[y][xx])
+        mask[y * max_w + xx] = 2;
+      else if ((xx > 0 && fill[y][xx - 1]) || (xx < 63 && fill[y][xx + 1]) ||
+               (y > 0 && fill[y - 1][xx]) || (y < kHdCountMaskH - 1 && fill[y + 1][xx]))
+        mask[y * max_w + xx] = 1;
+    }
+  return w;
+}
+
+// A count with its bottom right digit pixel at (right, bottom)
+static void DrawCount(Canvas *cv, int right, int bottom, const char *s, uint32 color) {
+  uint8 mask[kHdCountMaskH * 32];
+  int w = HdHud_CountMask(s, mask, 32);
+  int ox = right - (w - 2), oy = bottom - 5;
+  for (int y = 0; y < kHdCountMaskH; y++)
+    for (int x = 0; x < w; x++)
+      if (mask[y * 32 + x])
+        Px(cv, ox + x, oy + y, mask[y * 32 + x] == 2 ? color : 0x101010);
+}
+
 #include "hd_hud_buttons.h"
 
 // The controller sold where the language of the game was sold: the purple
@@ -478,7 +548,7 @@ static void DrawButtonItem(Canvas *cv, int x, int y, int item) {
     int n = count > 99 ? 99 : count;
     buf[0] = '0' + n / 10, buf[1] = '0' + n % 10, buf[2] = 0;
     const char *t = n < 10 ? buf + 1 : buf;
-    DrawSmallText(cv, x + S - SmallTextWidth(t), y + S - 5, t, ShowMaxInYellow(count, max) ? kYellowDigitColor : 0xf8f8f8);
+    DrawCount(cv, x + S - 1, y + S - 1, t, ShowMaxInYellow(count, max) ? kYellowDigitColor : 0xf8f8f8);
   }
 }
 

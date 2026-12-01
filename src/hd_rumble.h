@@ -17,9 +17,12 @@ enum {
   // Link, strong: damage of a heart or more, charged hammer blow, the three
   // medallions once at the start (FSA level 2)
   kRumble_LinkStrong,
-  // light: the Hookshot hits or hooks on; a boss shakes the ground (Ganon and
-  // his bat land, the last Armos Knight crushes, the Lanmolas come out)
+  // light: the Hookshot hits or hooks on; a boss shakes the ground (Ganon's
+  // bat lands, the last Armos Knight crushes, Arrghus crashes down, the
+  // Lanmolas come out)
   kRumble_Light,
+  // Ganon lands: as light, renewed while the screen shakes
+  kRumble_BossQuake,
   kRumble_BossIce,       // Kholdstare's falling ice hits the floor: light and short
   kRumble_Rock,          // a falling rock of Death Mountain lands near Link (FSA TWEV rubble)
   kRumble_Bomb,          // Link's bomb explodes (FSA HBMB, level 1)
@@ -28,6 +31,7 @@ enum {
   kRumble_DungeonOpen,   // Misery Mire and Turtle Rock open, renewed while the screen shakes
   kRumble_DungeonBoom,   // each boom of the Palace of Darkness and Ganon's Tower openings
   kRumble_BirdFreed,     // the weathervane breaks and the bird flies free
+  kRumble_StatueShake,   // the Desert Palace statues shake before sliding away, renewed while they shake
   kRumble_Count,
 };
 

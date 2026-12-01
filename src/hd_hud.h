@@ -21,6 +21,12 @@ void HdHud_CanTalk(void);
 // lavender, A and B purple), see HdHud_UsController. ch: 'A', 'B', 'X' or 'Y'
 bool HdHud_UsController(void);
 uint32 HdHud_ButtonColor(char ch);
+// Counts (arrows, bombs, heart pieces "n/4") with the game's small refill
+// digits: a lone digit large, the digits of longer numbers small. Fills mask
+// (kHdCountMaskH rows of max_w bytes: 0 empty, 1 outline, 2 digit; the
+// digits from column 1 and row 1) and returns the width used
+enum { kHdCountMaskH = 7 };
+int HdHud_CountMask(const char *s, uint8 *mask, int max_w);
 
 // Dark translucent band of the modern dialogues (HdText_Draw): mixed over
 // the game with PxBlend, also known to hd_triforce.c
