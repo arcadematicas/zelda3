@@ -31,3 +31,10 @@ Copy `zelda3` next to `zelda3_assets.dat`, `zelda3.sfc`, the `assets/` folder an
 
 `./build-linux.sh` from the source, with the US ROM in place. It does not download
 the ROM or the copyrighted assets.
+
+## ARM64
+
+`./build-linux-arm64.sh` builds an aarch64 binary with Docker + qemu
+(Debian bookworm, glibc 2.36, SDL2 2.26). Put the US ROM as `zelda3.sfc`
+first. The result is `zelda3` (aarch64); use it with the same
+`zelda3_assets.dat`, `msu/`, `sprites-gfx/` and `zelda3.ini`.
