@@ -240,7 +240,10 @@ static int StableAction(void) {
 static const char *ActionLabel(int a) {
   static const char *const kIt[] = { "", "PARLA", "LEGGI", "APRI", "SOLLEVA", "AFFERRA", "TIRA", "LANCIA", "CORRI", "NUOTA" };
   static const char *const kEn[] = { "", "TALK", "READ", "OPEN", "LIFT", "GRAB", "PULL", "THROW", "DASH", "SWIM" };
-  return (HudIt_Active() ? kIt : kEn)[a];
+  static const char *const kEs[] = { "", "HABLAR", "LEER", "ABRIR", "LEVANTAR", "COGER", "TIRAR", "LANZAR", "CORRER", "NADAR" };
+  const char *lang = g_config.language;
+  bool es = lang && StringEqualsNoCase(lang, "es");
+  return (es ? kEs : HudIt_Active() ? kIt : kEn)[a];
 }
 
 // ---------------------------------------------------------------------------
