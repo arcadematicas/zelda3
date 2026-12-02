@@ -4,6 +4,8 @@ Build of **ghost19880/zelda3** (HD fork of `snesrev/zelda3`) for Linux x86_64,
 with the Spanish dialogue assets from the repack. The game code is the same as the
 Windows build; only the binary is Linux.
 
+Repo: https://github.com/arcadematicas/zelda3 (rama `linux-hd`).
+
 ## Requirements
 
 - A clean **US ROM** named `zelda3.sfc`
