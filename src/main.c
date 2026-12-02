@@ -132,8 +132,8 @@ static void UpdateDisplayRefresh() {
     g_display_refresh = mode.refresh_rate;
 }
 
-static bool HighRefreshActive() {
-  return g_config.high_refresh && g_display_refresh > 62;
+static bool HighRefreshDisplay() {
+  return g_display_refresh > 62;
 }
 
 void OpenGLRenderer_MotionCompose(bool on);
@@ -865,7 +865,7 @@ int main(int argc, char** argv) {
         SDL_Delay((uint32)((interval * 0.9 - spent) * 1000.0));
       continue;
     }
-    if (HighRefreshActive() && !g_turbo) {
+    if (HighRefreshDisplay() && !g_turbo) {
       static uint64 last_counter;
       static double acc;
       uint64 now = SDL_GetPerformanceCounter();
@@ -895,7 +895,7 @@ int main(int argc, char** argv) {
         acc -= kFramePeriod;
         frames++;
       }
-      g_interp_alpha = (float)(acc / kFramePeriod);
+      g_interp_alpha = g_config.high_refresh ? (float)(acc / kFramePeriod) : 1.0f;
       if (g_interp_alpha > 1.0f) g_interp_alpha = 1.0f;
       DrawPpuFrameWithPerf();
       g_interp_alpha = 1.0f;
