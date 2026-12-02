@@ -488,7 +488,7 @@ static bool SdlRenderer_Init(SDL_Window *window) {
 
   SDL_Renderer *renderer = SDL_CreateRenderer(g_window, -1,
                                               g_config.output_method == kOutputMethod_SDLSoftware ? SDL_RENDERER_SOFTWARE :
-                                              SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+                                              SDL_RENDERER_ACCELERATED | (g_config.vsync ? SDL_RENDERER_PRESENTVSYNC : 0));
   if (renderer == NULL) {
     printf("Failed to create renderer: %s\n", SDL_GetError());
     return false;
@@ -940,7 +940,7 @@ int main(int argc, char** argv) {
     // if vsync isn't working, delay manually
     curTick = SDL_GetTicks();
 
-    if (!g_config.disable_frame_delay) {
+    if (!g_config.disable_frame_delay || !g_config.vsync) {
       static const uint8 delays[3] = { 17, 17, 16 }; // 60 fps
       lastTick += delays[frameCtr % 3];
 
@@ -1508,6 +1508,13 @@ void Host_Rumble(float low, float high, int ms) {
 
 bool Host_IsOpenGL() {
   return g_config.output_method == kOutputMethod_OpenGL || g_config.output_method == kOutputMethod_OpenGL_ES;
+}
+
+void Host_SetVSync(bool on) {
+  if (Host_IsOpenGL())
+    SDL_GL_SetSwapInterval(on ? 1 : 0);
+  else if (g_renderer)
+    SDL_RenderSetVSync(g_renderer, on ? 1 : 0);
 }
 
 bool OpenGLRenderer_HasShader(void);

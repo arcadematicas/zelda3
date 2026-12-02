@@ -551,6 +551,8 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
       return ParseBool(value, &g_config.display_perf_title);
     } else if (StringEqualsNoCase(key, "DisableFrameDelay")) {
       return ParseBool(value, &g_config.disable_frame_delay);
+    } else if (StringEqualsNoCase(key, "VSync")) {
+      return ParseBool(value, &g_config.vsync);
     } else if (StringEqualsNoCase(key, "Language")) {
       g_config.language = value;
       return true;
@@ -712,6 +714,7 @@ static void ApplyConfigRules(void) {
 
 void ParseConfigFile(const char *filename) {
   g_config.msuvolume = 100;  // default msu volume, 100%
+  g_config.vsync = true;     // VSync on by default
 
   if (filename != NULL || !ParseOneConfigFile("zelda3.user.ini", 0)) {
     if (filename == NULL)

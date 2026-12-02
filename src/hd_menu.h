@@ -25,6 +25,7 @@ const char *Host_PadButtonLabel(int button);
 // Disegno con uno shader GLSL (per esempio Four Swords)
 bool Host_HasShader();
 bool Host_ReloadShader();
+void Host_SetVSync(bool on);
 uint32 Host_GetPpuRenderFlags();
 void Host_SetPpuRenderFlags(uint32 flags);
 void Host_ClearInputs();
