@@ -1511,6 +1511,10 @@ bool Host_IsOpenGL() {
 }
 
 bool OpenGLRenderer_HasShader(void);
+bool OpenGLRenderer_ReloadShader(void);
+bool Host_ReloadShader() {
+  return Host_IsOpenGL() && OpenGLRenderer_ReloadShader();
+}
 bool Host_HasShader() {
   return Host_IsOpenGL() && OpenGLRenderer_HasShader();
 }

@@ -814,6 +814,7 @@ static void SaveSettings() {
   }
   AddIni(v, &n, "[Graphics]", "HdText", "%d", g_config.hd_text);
   AddIni(v, &n, "[Graphics]", "ModernText", "%d", g_config.modern_text);
+  AddIniStr(v, &n, "[Graphics]", "Shader", g_config.shader ? g_config.shader : "");
   AddIni(v, &n, "[Graphics]", "OfficialArtwork", "%d", g_config.official_artwork);
   AddIni(v, &n, "[Graphics]", "BlondLink", "%d", g_config.blond_link);
   AddIni(v, &n, "[Graphics]", "DimFlashes", "%d", (g_config.features0 & kFeatures0_DimFlashes) != 0);
@@ -911,7 +912,35 @@ static const char *PageTitle() {
 
 // Options that cannot be changed right now are not listed, so Activate
 // never receives them (DoAction rebuilds the list just before it)
+typedef struct {
+  const char *name;
+  const char *path;
+} ShaderChoice;
+
+static const ShaderChoice kShaders[] = {
+  { "Ninguno", "" },
+  { "SNES CRT", "shaders/retroarch/presets/gizmo-crt/gizmo-crt-snes-4k.glslp" },
+  { "SNES NTSC", "shaders/retroarch/presets/crt-guest-dr-venom-ntsc-composite.glslp" },
+  { "Four Swords", "shaders/foursword/foursword.glslp" },
+};
+
+static int ShaderIndex(const char *path) {
+  if (!path || !*path) return 0;
+  for (int i = 0; i < countof(kShaders); i++)
+    if (!strcmp(path, kShaders[i].path)) return i;
+  return 0;
+}
+
+static const char *ShaderName(const char *path) {
+  if (!path || !*path) return kShaders[0].name;
+  for (int i = 0; i < countof(kShaders); i++)
+    if (!strcmp(path, kShaders[i].path)) return kShaders[i].name;
+  return "Personalizado";
+}
+
 static bool GfxAvailable(int id) {
+  if (id == 25 && !Host_IsOpenGL())
+    return false;
   if (!g_config.new_renderer && (id == 2 || id == 5 || id == 6 || (id >= 7 && id <= 17) || id == 23 || id == 24))
     return false;  // servono gli strati e lo spostamento della vista
   if (id == 24 && !Host_IsOpenGL())
@@ -1007,6 +1036,7 @@ static void AddGfx(int id, int off) {
   case 19: label = "Link biondo", value = YesNo(g_config.blond_link); break;
   case 20: label = "Meno flash VC", value = YesNo((g_config.features0 & kFeatures0_DimFlashes) != 0); break;
   case 21: label = "Meno flash GBA", value = YesNo((g_config.features0 & kFeatures0_DimFlashesGba) != 0); break;
+  case 25: label = "Shader"; value = ShaderName(g_config.shader); break;
   default: return;
   }
   AddItem(id + off, label, value);
@@ -1044,6 +1074,7 @@ static void BuildItemsRaw(void) {
     AddGfx(20, 0);
     AddGfx(21, 0);
     AddHeader("Aspetto HD");
+    AddGfx(25, 0);
     AddGfx(5, 0);
     AddGfx(6, 0);
     AddHeader("Effetti");
@@ -1227,6 +1258,14 @@ static void Activate(int id, int dir) {
       // con meno flash VC niente pioggia e lampi migliorati (con GBA restano)
       if (on && bit == kFeatures0_DimFlashes)
         g_config.fx_rain = false;
+    } else if (id == 25) {
+      int n = (int)countof(kShaders);
+      int i = (ShaderIndex(g_config.shader) + (dir < 0 ? n - 1 : 1)) % n;
+      g_config.shader = kShaders[i].path[0] ? kShaders[i].path : NULL;
+      if (Host_ReloadShader())
+        HdMenu_ShowMessage("Shader aplicado");
+      else
+        HdMenu_ShowMessage("Shader no v\xc3\xa1lido");
     } else if (id >= 7 && id <= 17) {
       bool *opt[11] = { &g_config.fx_heat, &g_config.fx_window_rays, &g_config.fx_item_glow,
                        &g_config.fx_fog, &g_config.fx_rain, &g_config.fx_menu_blur,
@@ -2177,6 +2216,7 @@ static void DrawHudFrame(Canvas *cv, int x, int y, int cols, int rows) {
 // Voci con piu' di due valori: si scorrono con Sinistra e Destra
 static bool IsChoiceItem(int id) {
   switch (g_page) {
+  case kPage_Graphics: return id == 25;          // shader
   case kPage_Game: return id == 100;             // velocita' dei dialoghi
   case kPage_Audio: return id == 0;              // volume
   case kPage_Controls: return id == 14;          // vibrazione
