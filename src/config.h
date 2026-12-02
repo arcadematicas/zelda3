@@ -77,6 +77,7 @@ typedef struct Config {
   uint8 enable_msu;
   bool resume_msu;
   bool disable_frame_delay;
+  bool vsync;
   uint8 msuvolume;
   // Music as in A Link Between Worlds: Zelda's Lullaby and the Dark World
   // Death Mountain theme with their longer endings (audio.c)

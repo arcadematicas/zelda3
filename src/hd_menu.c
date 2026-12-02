@@ -592,6 +592,7 @@ static void SaveSettings() {
   }
   AddIni(v, &n, "[Graphics]", "HdText", "%d", g_config.hd_text);
   AddIni(v, &n, "[Graphics]", "ModernText", "%d", g_config.modern_text);
+  AddIni(v, &n, "[Graphics]", "VSync", "%d", g_config.vsync);
   AddIni(v, &n, "[Graphics]", "OfficialArtwork", "%d", g_config.official_artwork);
   AddIni(v, &n, "[Graphics]", "BlondLink", "%d", g_config.blond_link);
   AddIni(v, &n, "[Graphics]", "DimFlashes", "%d", (g_config.features0 & kFeatures0_DimFlashes) != 0);
@@ -771,6 +772,7 @@ static void AddGfx(int id, int off) {
   case 19: label = "Link biondo", value = YesNo(g_config.blond_link); break;
   case 20: label = "Meno flash VC", value = YesNo((g_config.features0 & kFeatures0_DimFlashes) != 0); break;
   case 21: label = "Meno flash GBA", value = YesNo((g_config.features0 & kFeatures0_DimFlashesGba) != 0); break;
+  case 26: label = "VSync"; value = YesNo(g_config.vsync); break;
   default: return;
   }
   AddItem(id + off, label, value);
@@ -802,6 +804,7 @@ static void BuildItemsRaw(void) {
     AddHeader("Generale");
     AddGfx(1, 0);
     AddGfx(3, 0);
+    AddGfx(26, 0);
     AddHeader("Immagine");
     AddGfx(2, 0);
     AddGfx(24, 0);
@@ -991,6 +994,9 @@ static void Activate(int id, int dir) {
       // con meno flash VC niente pioggia e lampi migliorati (con GBA restano)
       if (on && bit == kFeatures0_DimFlashes)
         g_config.fx_rain = false;
+    } else if (id == 26) {
+      g_config.vsync = !g_config.vsync;
+      Host_SetVSync(g_config.vsync);
     } else if (id >= 7 && id <= 17) {
       bool *opt[11] = { &g_config.fx_heat, &g_config.fx_window_rays, &g_config.fx_item_glow,
                        &g_config.fx_fog, &g_config.fx_rain, &g_config.fx_menu_blur,
