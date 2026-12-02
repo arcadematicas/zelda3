@@ -132,6 +132,19 @@ static const char *const kTextSpeedNames[3] = { "Originale", "Veloce con A o B",
 static const uint8 *g_font_data, *g_font_width;
 static int g_font_count;
 
+static bool IsSpanish(void) {
+  const char *l = g_config.language;
+  return l && StringEqualsNoCase(l, "es");
+}
+
+// La fuente moderna solo tiene los alfabetos US/IT/redux: para es/de/fr/pt...
+// el menu usa la fuente de los dialogos del juego (con sus acentos).
+static bool ModernMenuFont(void) {
+  const char *l = g_config.language;
+  return g_config.modern_text && (!l || !*l || StringEqualsNoCase(l, "us") ||
+         StringEqualsNoCase(l, "it") || StringEqualsNoCase(l, "redux"));
+}
+
 static void Font_Load() {
   MemBlk data = FindIndexInMemblk(g_zenv.dialogue_font_blk, 0);
   MemBlk width = FindIndexInMemblk(g_zenv.dialogue_font_blk, 1);
@@ -142,6 +155,27 @@ static void Font_Load() {
 
 // Restituisce l'indice del glifo per un carattere unicode, o -1
 static int Font_GlyphFor(uint32 c) {
+  if (IsSpanish()) {
+    switch (c) {
+    case 0xe1: return 73;  // á
+    case 0xe9: return 23;  // é (la fuente ES no tiene X)
+    case 0xed: return 81;  // í
+    case 0xf3: return 48;  // ó (la fuente ES no tiene w)
+    case 0xfa: return 72;  // ú
+    case 0xf1: return 71;  // ñ
+    case 0xd1: return 98;  // Ñ
+    case 0xbf: return 97;  // ¿
+    case 0xa1: return 96;  // ¡
+    case 0xfc: return 46;  // ü -> u
+    case 0xc1: return 0;   // Á -> A
+    case 0xc9: return 4;   // É -> E
+    case 0xcd: return 8;   // Í -> I
+    case 0xd3: return 14;  // Ó -> O
+    case 0xda: return 20;  // Ú -> U
+    case 'X': return -1;   // la fuente ES usa 23 para é
+    case 'w': return -1;   // la fuente ES usa 48 para ó
+    }
+  }
   if (c >= 'A' && c <= 'Z') return c - 'A';
   if (c >= 'a' && c <= 'z') return c - 'a' + 26;
   if (c >= '0' && c <= '9') return c - '0' + 52;
@@ -175,18 +209,24 @@ static int Font_GlyphFor(uint32 c) {
 static const uint8 *Font_Fallback(uint32 c) {
   static const uint8 kPlus[8] = { 0, 0x04, 0x04, 0x1f, 0x04, 0x04, 0, 0 };
   static const uint8 kColon[8] = { 0, 0x06, 0x06, 0, 0x06, 0x06, 0, 0 };
-  static const uint8 kSlash[8] = { 0x10, 0x10, 0x08, 0x04, 0x04, 0x02, 0x01, 0x01 };
+  static const uint8 kSlash[8] = { 0x01, 0x02, 0x04, 0x08, 0x10, 0x10, 0x00, 0x00 };
+  static const uint8 kBackslash[8] = { 0x10, 0x10, 0x08, 0x04, 0x04, 0x02, 0x01, 0x01 };
   static const uint8 kPercent[8] = { 0x13, 0x13, 0x08, 0x04, 0x04, 0x02, 0x19, 0x19 };
   static const uint8 kUnderscore[8] = { 0, 0, 0, 0, 0, 0, 0, 0x1f };
   static const uint8 kEquals[8] = { 0, 0, 0x1f, 0, 0x1f, 0, 0, 0 };
   static const uint8 kBox[8] = { 0x1f, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1f };
+  static const uint8 kX[8] = { 0x11, 0x11, 0x0a, 0x04, 0x0a, 0x11, 0x11, 0 };
+  static const uint8 kW[8] = { 0x11, 0x11, 0x15, 0x15, 0x1b, 0x11, 0x11, 0 };
   switch (c) {
   case '+': return kPlus;
   case ':': return kColon;
-  case '/': case '\\': return kSlash;
+  case '/': return kSlash;
+  case '\\': return kBackslash;
   case '%': return kPercent;
   case '_': return kUnderscore;
   case '=': return kEquals;
+  case 'X': case 'x': return kX;
+  case 'W': case 'w': return kW;
   }
   return kBox;
 }
@@ -259,6 +299,16 @@ static int DrawChar(Canvas *cv, int x, int y, uint32 c, uint32 color) {
     }
     return w;
   }
+  if (g < 0 && c == 'X') {
+    static const uint8 kX16[16] = { 0x11, 0x11, 0x11, 0x0a, 0x0a, 0x04, 0x04,
+                                    0x0a, 0x0a, 0x11, 0x11, 0, 0, 0, 0, 0 };
+    for (int pass = 0; pass < 2; pass++)
+      for (int row = 0; row < 16; row++)
+        for (int col = 0; col < 5; col++)
+          if (kX16[row] >> (4 - col) & 1)
+            Canvas_Pixel(cv, x + col + pass, y + row + pass, pass ? color : 0x101018);
+    return 7;
+  }
   const uint8 *f = Font_Fallback(c);
   for (int row = 0; row < 8; row++)
     for (int col = 0; col < 5; col++)
@@ -285,6 +335,9 @@ static const char *ShortLabel(const char *s) {
     { "Specchio verso il Mondo delle Tenebre", "Specchio verso M. delle Tenebre" },
     { "Interazione bruciatura e congelamento", "Bruciatura e congelamento" },
     { "Bagliore degli strumenti ricevuti", "Bagliore strumenti ricevuti" },
+    { "Espejo al Mundo de las Tinieblas", "Espejo al Mundo Oscuro" },
+    { "Interacción de fuego y hielo", "Fuego y hielo" },
+    { "Brillo de objetos recibidos", "Brillo de objetos" },
   };
   for (int i = 0; i < countof(kShort); i++)
     if (strcmp(s, kShort[i][0]) == 0)
@@ -521,12 +574,181 @@ static const char *Tr(const char *it) {
     { "Mondo continuo acceso dal salvataggio", "Continuous world turned on by the save" },
     { "Mondo continuo spento dal salvataggio", "Continuous world turned off by the save" },
   };
+  static const char *const kTrEs[][2] = {
+    { "Fast transitions", "Transiciones rápidas" },
+    { "Continuous world", "Mundo continuo" },
+    { "Modern HUD", "HUD moderno" },
+    { "Modern item menu", "Menú de objetos moderno" },
+    { "Dungeon names", "Nombres de laberintos" },
+    { "X button for items", "Botón X para objetos" },
+    { "Switch items with L and R", "Cambiar objetos con L y R" },
+    { "L and R buttons for items", "Botones L y R para objetos" },
+    { "Sword and items as on GBA", "Espada y objetos como en GBA" },
+    { "Items refill resources", "Los objetos recargan recursos" },
+    { "Gold potion", "Poción dorada" },
+    { "Burn and freeze interaction", "Interacción de fuego y hielo" },
+    { "Extended inventory", "Inventario ampliado" },
+    { "Improved map", "Mapa mejorado" },
+    { "Improved dungeon map", "Mapa de laberinto mejorado" },
+    { "Modern dungeon map", "Mapa de laberinto moderno" },
+    { "Progressive map", "Mapa progresivo" },
+    { "Allow turning while dashing", "Girar mientras se corre" },
+    { "More active bombs", "Más bombas activas" },
+    { "Indicate max resources", "Indicar recursos al máximo" },
+    { "Disable low heart beep", "Sin pitido de vida baja" },
+    { "Save hearts and magic", "Guardar vida y magia" },
+    { "Bird travel point 9", "Punto de viaje 9" },
+    { "Mirror to the Dark World", "Espejo al Mundo de las Tinieblas" },
+    { "Miscellaneous minor fixes", "Correcciones menores varias" },
+    { "Game changing bug fixes", "Correcciones importantes" },
+    { "Various GBA fixes", "Correcciones varias de GBA" },
+    { "Limit L/R to the first 4 items", "Limitar L/R a los 4 primeros objetos" },
+    { "Switch items with %s and %s", "Cambiar objetos con %s y %s" },
+    { "Limit %s/%s to the first 4 items", "Limitar %s/%s a los 4 primeros objetos" },
+    { "Larger wallet", "Cartera más grande" },
+    { "Up", "Arriba" },
+    { "Down", "Abajo" },
+    { "Left", "Izquierda" },
+    { "Right", "Derecha" },
+    { "Off", "Apagado" },
+    { "Light", "Suave" },
+    { "Medium", "Medio" },
+    { "Strong", "Fuerte" },
+    { "Original", "Original" },
+    { "Fast with A or B", "Rápido con A o B" },
+    { "Instant", "Instantáneo" },
+    { "Graphics", "Gráficos" },
+    { "Game", "Juego" },
+    { "Items", "Objetos" },
+    { "Controls", "Controles" },
+    { "Saves", "Partidas" },
+    { "Options", "Opciones" },
+    { "Resume", "Continuar" },
+    { "Quit game", "Salir del juego" },
+    { "Fullscreen", "Pantalla completa" },
+    { "Enhanced Mode7", "Modo 7 mejorado" },
+    { "3D Triforce and crystals", "Trifuerza y cristales en 3D" },
+    { "Music as in A Link Between Worlds", "Música como en A Link Between Worlds" },
+    { "Show FPS", "Mostrar FPS" },
+    { "Sharp dialogue text", "Texto de diálogo nítido" },
+    { "Modern text", "Texto moderno" },
+    { "Smoothness above 60 Hz", "Fluidez por encima de 60 Hz" },
+    { "Dynamic lighting", "Iluminación dinámica" },
+    { "Heat and flames effect", "Efecto de calor y llamas" },
+    { "Sun rays from windows", "Rayos de sol por las ventanas" },
+    { "Glow of received items", "Brillo de objetos recibidos" },
+    { "Improved rain and lightning", "Lluvia y relámpagos mejorados" },
+    { "Fewer flashes (VC)", "Menos destellos (VC)" },
+    { "Fewer flashes (GBA)", "Menos destellos (GBA)" },
+    { "Improved fog", "Niebla mejorada" },
+    { "Realistic water and waterfalls", "Agua y cascadas realistas" },
+    { "Blur behind menus and dialogues", "Desenfoque tras menús y diálogos" },
+    { "Shadows of characters and enemies", "Sombras de personajes y enemigos" },
+    { "Soft transition circle", "Círculo de transición suave" },
+    { "Button hints", "Ayudas de botones" },
+    { "Tell whirlpools from Zoras", "Distinguir remolinos de Zoras" },
+    { "Room below in pits", "Habitación bajo los pozos" },
+    { "Blond Link", "Link rubio" },
+    { "Arrows stuck in walls", "Flechas clavadas en las paredes" },
+    { "Hurricane Spin", "Giro huracán" },
+    { "Items as in FSA", "Objetos como en FSA" },
+    { "Enchanted rocks", "Rocas encantadas" },
+    { "Enemy damage as on GBA", "Daño de enemigos como en GBA" },
+    { "Dialogue speed", "Velocidad de diálogo" },
+    { "General", "General" },
+    { "Image", "Imagen" },
+    { "HD look", "Aspecto HD" },
+    { "Effects", "Efectos" },
+    { "World and transitions", "Mundo y transiciones" },
+    { "Dialogue", "Diálogos" },
+    { "Maps", "Mapas" },
+    { "Interface", "Interfaz" },
+    { "Saves and start", "Partidas e inicio" },
+    { "Item selection", "Selección de objetos" },
+    { "Movement and travel", "Movimiento y viaje" },
+    { "World interaction", "Interacción con el entorno" },
+    { "Items and combat", "Objetos y combate" },
+    { "Bug fixes", "Correcciones" },
+    { "Dialogue language", "Idioma de los diálogos" },
+    { "(on restart)", "(al reiniciar)" },
+    { "Options menu", "Menú de opciones" },
+    { "Restore default keys", "Restaurar teclas predeterminadas" },
+    { "Rewind", "Rebobinar" },
+    { "Rewinding", "Rebobinando" },
+    { "Controller rumble", "Vibración del mando" },
+    { "Slot action", "Acción en la ranura" },
+    { "Save", "Guardar" },
+    { "Load", "Cargar" },
+    { "empty", "vacío" },
+    { "Yes", "Sí" },
+    { "The slot is empty", "La ranura está vacía" },
+    { "Saved to slot %d", "Guardado en la ranura %d" },
+    { "Slot %d loaded", "Ranura %d cargada" },
+    { "Default keys restored", "Teclas predeterminadas restauradas" },
+    { "Select", "Elegir" },
+    { "Confirm", "Confirmar" },
+    { "Back", "Atrás" },
+    { "Select and change", "Elegir y cambiar" },
+    { "Close", "Cerrar" },
+    { "Marker", "Marcador" },
+    { "Center on Link", "Centrar en Link" },
+    { "Fast", "Rápido" },
+    { "Zoom out", "Alejar" },
+    { "Zoom in", "Acercar" },
+    { "Change floor", "Cambiar planta" },
+    { "D-pad", "Cruceta" },
+    { "Arrows", "Flechas" },
+    { "Sewers", "Alcantarillas" },
+    { "Hyrule Castle", "Castillo de Hyrule" },
+    { "Eastern Palace", "Palacio del Este" },
+    { "Desert Palace", "Palacio del Desierto" },
+    { "Agahnim's Tower", "Torre de Agahnim" },
+    { "Swamp Palace", "Palacio del Pantano" },
+    { "Palace of Darkness", "Palacio de la Oscuridad" },
+    { "Misery Mire", "Pantano de la Miseria" },
+    { "Skull Woods", "Bosque de las Calaveras" },
+    { "Ice Palace", "Palacio de Hielo" },
+    { "Tower of Hera", "Torre de Hera" },
+    { "Thieves' Town", "Pueblo de los Ladrones" },
+    { "Turtle Rock", "Roca Tortuga" },
+    { "Ganon's Tower", "Torre de Ganon" },
+    { "Press the new key or button  (Esc or Back cancels)", "Pulsa la nueva tecla o botón  (Esc o Atrás cancela)" },
+    { "Press the new key  (Delete removes the key, Esc cancels)", "Pulsa la nueva tecla  (Supr la quita, Esc cancela)" },
+    { "Press the new key or button  (Delete removes the key, Esc cancels)", "Pulsa la nueva tecla o botón  (Supr la quita, Esc cancela)" },
+    { "Key %s already used by %s", "La tecla %s ya la usa %s" },
+    { "Marker removed", "Marcador eliminado" },
+    { "Too many markers, remove some", "Demasiados marcadores, elimina alguno" },
+    { "Marker added", "Marcador añadido" },
+    { "Continuous world turned on by the save", "El guardado activó el mundo continuo" },
+    { "Continuous world turned off by the save", "El guardado desactivó el mundo continuo" },
+    { "Volume", "Volumen" },
+    { "Slot %d", "Ranura %d" },
+    { "Start", "Inicio" },
+    { "Return", "Intro" },
+    { "Escape", "Esc" },
+    { "Delete", "Supr" },
+    { "Shift", "Mayús" },
+    { "Space", "Espacio" },
+    { "DpadUp", "Cruceta arriba" },
+    { "DpadDown", "Cruceta abajo" },
+    { "DpadLeft", "Cruceta izq." },
+    { "DpadRight", "Cruceta der." },
+    { "Guide", "Guía" },
+  };
+  const char *en = it;
+  for (int i = 0; i < countof(kTr); i++)
+    if (!strcmp(it, kTr[i][0])) {
+      en = kTr[i][1];
+      break;
+    }
   if (HudIt_Active())
     return it;
-  for (int i = 0; i < countof(kTr); i++)
-    if (!strcmp(it, kTr[i][0]))
-      return kTr[i][1];
-  return it;
+  if (IsSpanish()) {
+    for (int i = 0; i < countof(kTrEs); i++)
+      if (!strcmp(en, kTrEs[i][0]))
+        return kTrEs[i][1];
+  }
+  return en;
 }
 
 static void SetFeature(uint32 bit, bool on) {
@@ -659,6 +881,20 @@ static MenuItem *AddItem(int id, const char *label, const char *value) {
 
 static const char *YesNo(bool b) {
   return b ? "S\xc3\xac" : "No";
+}
+
+static const char *LanguageName(void) {
+  const char *l = g_config.language;
+  if (l && StringEqualsNoCase(l, "es")) return "Espa\xc3\xb1ol";
+  if (l && StringEqualsNoCase(l, "it")) return "Italiano";
+  return "English";
+}
+
+static const char *NextLanguage(void) {
+  const char *l = g_config.language;
+  if (l && StringEqualsNoCase(l, "es")) return "us";
+  if (l && StringEqualsNoCase(l, "it")) return "es";
+  return "it";
 }
 
 static const char *PageTitle() {
@@ -827,7 +1063,7 @@ static void BuildItemsRaw(void) {
     AddItem(100, "Velocit\xc3\xa0 dei dialoghi", kTextSpeedNames[g_config.text_speed % 3]);
     AddGfx(4, kGfxInGame);
     AddGfx(22, kGfxInGame);
-    AddItem(101, "Lingua dei dialoghi", HudIt_Active() ? "Italiano" : "English");
+    AddItem(101, "Lingua dei dialoghi", LanguageName());
     AddHeader("Mappe");
     AddFeature(kFeatures0_ImprovedWorldMap);
     AddFeature(kFeatures0_ImprovedDungeonMap);
@@ -887,7 +1123,7 @@ static void BuildItemsRaw(void) {
     for (int i = 0; i < 12; i++) {
       Config_KeyName(Config_GetKeyForCmd(kKeys_Controls + i), buf2, sizeof(buf2));
       // testo tagliato se troppo lungo: va bene (gcc -Werror su Linux vuole il risultato usato)
-      if (snprintf(buf, sizeof(buf), "%s   -   %s", buf2, Host_PadButtonLabel(Config_GetPadButtonForCmd(kKeys_Controls + i))) < 0)
+      if (snprintf(buf, sizeof(buf), "%s   -   %s", Tr(buf2), Tr(Host_PadButtonLabel(Config_GetPadButtonForCmd(kKeys_Controls + i)))) < 0)
         buf[0] = 0;
       AddItem(i, kControlNames[i], buf);
     }
@@ -924,7 +1160,7 @@ static void BuildItemsRaw(void) {
       char name[64];
       QuickSlotName(i, name, sizeof(name));
       FormatFileTime(name, buf2, sizeof(buf2));
-      snprintf(buf, sizeof(buf), "Slot %d", i + 1);
+      snprintf(buf, sizeof(buf), Tr("Slot %d"), i + 1);
       AddItem(i, buf, buf2);
     }
     break;
@@ -1004,7 +1240,7 @@ static void Activate(int id, int dir) {
       g_config.text_speed = (g_config.text_speed + (dir < 0 ? 2 : 1)) % 3;
       g_text_speed = g_config.text_speed;
     } else if (id == 101) {
-      g_config.language = HudIt_Active() ? "us" : "it";
+      g_config.language = NextLanguage();
       g_lang_dirty = true;
       ZeldaSetLanguage(g_config.language);
       Font_Load();
@@ -1953,8 +2189,29 @@ static bool IsChoiceItem(int id) {
 enum { kHeaderH = 10 };
 
 static int DrawSmallText(Canvas *cv, int x, int y, const char *s, uint32 color) {
-  for (; *s; s++) {
-    char c = *s >= 'a' && *s <= 'z' ? *s - 32 : *s;
+  while (*s) {
+    uint32 u = Utf8Next(&s);
+    char c = u < 128 ? (char)u : 0;
+    if (IsSpanish()) {
+      switch (u) {
+      case 0xc1: c = 'A'; break;  // Á
+      case 0xc9: c = 'E'; break;  // É
+      case 0xcd: c = 'I'; break;  // Í
+      case 0xd3: c = 'O'; break;  // Ó
+      case 0xda: c = 'U'; break;  // Ú
+      case 0xd1: c = 'N'; break;  // Ñ
+      case 0xdc: c = 'U'; break;  // Ü
+      case 0xe1: c = 'a'; break;
+      case 0xe9: c = 'e'; break;
+      case 0xed: c = 'i'; break;
+      case 0xf3: c = 'o'; break;
+      case 0xfa: c = 'u'; break;
+      case 0xf1: c = 'n'; break;
+      case 0xfc: c = 'u'; break;
+      default: if (u >= 128) c = 0; break;
+      }
+    }
+    if (c >= 'a' && c <= 'z') c -= 32;
     const char *const *g = HudIt_SmallGlyph(c);
     if (!g) {
       x += 4;
@@ -1991,7 +2248,7 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
   if (!g_font_data)
     Font_Load();
   // the same font everywhere, also before the options menu is first opened
-  g_menu_modern = g_config.modern_text;
+  g_menu_modern = ModernMenuFont();
   g_hints_top = -1;
   // Darkening of the game under the options menu (less with the blur): it
   // fades in and out in 8 draws like the blur, not at once
