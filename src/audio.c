@@ -164,7 +164,7 @@ uint8 ZeldaGetEntranceMusicTrack(int i) {
   return rv;
 }
 
-static const uint8 kVolumeTransitionTarget[4] = { 0, 64, 255, 255};
+static const uint8 kVolumeTransitionTarget[4] = { 0, 255, 255, 255};
 static const uint8 kVolumeTransitionStep[4] = { 7, 3, 3, 24};
 // These are precomputed in the config parse
 static float kVolumeTransitionStepFloat[4];
@@ -223,6 +223,7 @@ static void MsuPlayer_Open(MsuPlayer *mp, int orig_track, bool resume_from_snaps
 
   mp->volume_target = kVolumeTransitionTargetFloat[3];
   mp->volume_step = kVolumeTransitionStepFloat[3];
+  mp->volume = mp->volume_target;
 
   mp->state = kMsuState_Idle;
   MsuPlayer_CloseFile(mp);
@@ -594,7 +595,7 @@ void ZeldaRestoreMusicAfterLoad_Locked(bool is_reset) {
 
   MsuPlayer *mp = &g_msu_player;
   if (mp->enabled) {
-    mp->volume = 0.0;
+    mp->volume = 1.0f;
     MsuPlayer_Open(mp, (music_unk1 == 0xf1) ? ((MsuPlayerResumeInfo*)msu_resume_info)->orig_track : 
                    music_unk1, true);
 
@@ -602,7 +603,7 @@ void ZeldaRestoreMusicAfterLoad_Locked(bool is_reset) {
     // the volume with that of the transition.
     if (last_music_control >= 0xf1 && last_music_control <= 0xf3) {
       uint8 target = kVolumeTransitionTarget[last_music_control - 0xf1];
-      if (target != msu_volume) {
+      if (target != msu_volume && target != 0) {
         float f = kVolumeTransitionTargetFloat[3] * (1.0f / 255);
         mp->volume = msu_volume * f;
         mp->volume_target = target * f;
