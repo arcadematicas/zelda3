@@ -26,6 +26,9 @@ const uint8 *ScreensIt_CreditsRow(int row);
 int ScreensIt_CreditsDigitsColumn(void);
 
 typedef struct Ppu Ppu;
+// Pixels screen line `line` of BG3 goes right: the ending captions with an
+// odd number of letters, put in the middle to the pixel
+int ScreensIt_Bg3LineShift(const Ppu *ppu, int line);
 // "Nintendo presenta" all'inizio e "Fine" al posto di "The End" alla fine
 // dei titoli di coda, solo mentre la
 // PPU disegna il fotogramma (rimessi da ScreensIt_AfterRender)

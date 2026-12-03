@@ -33,5 +33,4 @@ __pycache__
 /token.txt
 /build_obj/
 /spanish.sfc
-/shaders/retroarch/
 third_party/rcheevos/**/*.o

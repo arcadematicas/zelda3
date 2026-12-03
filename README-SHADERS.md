@@ -1,20 +1,46 @@
 # Shaders GLSL
 
-El motor del juego carga presets **`.glslp`** (GLSL). El pack **RetroCrisis** se
-distribuye como **`.slangp`** (Vulkan/RetroArch) y no se puede cargar tal cual.
-El menú incluye equivalentes GLSL:
+The game loads GLSL shader presets (`.glslp`, the libretro format) with its
+OpenGL renderer. The menu entry is **Grafica (Graphics) → Shader**.
 
-- **SNES CRT** — Gizmo CRT, un solo pase.
-- **SNES NTSC** — Guest Advanced / Dr. Venom NTSC, 12 pases; es la base de RetroCrisis.
-- **Four Swords** — el shader del fork.
+## Choices
 
-## Instalación
+- **Nessuno / None** — no shader.
+- **Four Swords** — the project's own Four Swords Adventures look
+  (`shaders/foursword/foursword.glslp`, 4 passes).
+- **CRT MIT** — the CRT shader in `shaders/crt-mit/`, written for this project
+  and released under the MIT licence (see the header of `crt-mit.glsl` and
+  `shaders/crt-mit/LICENSE`).
+- **Personalizzato / Custom** — the user's own `.glsl` or `.glslp`, set with
+  `ShaderCustom` in `zelda3.ini`:
 
-```sh
-./install-shaders.sh
-```
+  ```ini
+  [Graphics]
+  # Path of the shader used by "Personalizzato" in the menu
+  ShaderCustom = shaders/my-shader.glslp
+  ```
 
-Luego, en el juego: **Gráficos → Aspecto HD → Shader**.
+  The active shader is stored as `Shader` in the same section. A `Shader`
+  path that is not one of the presets is also shown as *Personalizzato*, so
+  existing configurations keep working.
 
-El script descarga `libretro/glsl-shaders` (GPL) en `shaders/retroarch`; esa
-carpeta no se sube al repo (está en `.gitignore`).
+No GPL preset is bundled or downloaded. The old `install-shaders.sh` that
+cloned `libretro/glsl-shaders` has been removed.
+
+## CRT MIT
+
+`shaders/crt-mit/crt-mit.glslp` is a single pass with:
+
+- **scanlines** on the lines of the game (`CRT_SCANLINE`,
+  `CRT_SCANLINE_SHARP`);
+- a **phosphor mask** on the output pixels, **slot** or **aperture grille**
+  (`CRT_MASK`, `CRT_MASK_TYPE`);
+- **gamma** correction, with the effects applied in linear light
+  (`CRT_GAMMA`);
+- an optional **soft curvature**, with black outside the tube
+  (`CRT_CURVATURE`);
+- brightness and vignette (`CRT_BRIGHTNESS`, `CRT_VIGNETTE`).
+
+Edit the values in `crt-mit.glslp` with the game off, or copy the preset and
+point *Personalizzato* at your copy. The shader has no external textures and
+no code taken from GPL shader packs.

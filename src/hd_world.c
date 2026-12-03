@@ -3448,6 +3448,7 @@ static void HideObj(Ppu *p, int i) {
 // that do not apply to a separate drawing
 static void ClearObjEffects(Ppu *p) {
   memset(p->objIce, 0, sizeof(p->objIce));
+  memset(p->objRecolor, 0, sizeof(p->objRecolor));
   memset(p->objGrey, 0, sizeof(p->objGrey));
   memset(p->objShake, 0, sizeof(p->objShake));
   memset(p->objUnderWater, 0, sizeof(p->objUnderWater));

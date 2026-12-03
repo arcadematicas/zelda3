@@ -110,9 +110,15 @@ struct Ppu {
   int objShadowStride;
   uint8_t objShadowLine[kPpuXPixels];
   // Ghiaccio (hd_fx.c): le voci OAM con objIce si disegnano con i blu dei
-  // nemici congelati (palette 2), ogni colore v sostituito da iceRemap[v]
+  // nemici congelati (palette 2), ogni colore v sostituito da iceRemap[objIce - 1][v]
+  // (objIce - 1: the sprite palette whose brightness picks the blue)
   uint8_t objIce[128];
-  uint8_t iceRemap[16];
+  uint8_t iceRemap[8][16];
+  // Recoloured OAM entries (hd_fx.c, the pieces of a Deadrock broken by the
+  // hammer): drawn with sprite palette (objRecolor & 15) - 1, every colour v
+  // replaced by recolorRemap[objRecolor >> 4][v]
+  uint8_t objRecolor[128];
+  uint8_t recolorRemap[2][16];
   // Fewer flashes (GBA, hd_fx.c): OAM entries drawn in the flat grey of the
   // GBA (1: palettes 0-3, 2: palettes 4-7, for the colour math). Their pixels
   // take colour 0 of sprite palette 0/1 (4/5 with 2), which no layer shows and

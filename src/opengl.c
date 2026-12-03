@@ -632,6 +632,9 @@ bool OpenGLRenderer_HasShader(void) {
   return g_glsl_shader != NULL;
 }
 
+// Loads the shader chosen in the menu, replacing the current one. Returns
+// false only when a non-empty path cannot be loaded (an empty path means no
+// shader). MIT CRT preset, Four Swords or the user's own .glsl/.glslp.
 bool OpenGLRenderer_ReloadShader(void) {
   if (g_glsl_shader) {
     GlslShader_Destroy(g_glsl_shader);

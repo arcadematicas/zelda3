@@ -102,6 +102,8 @@ void Ancilla07_Bomb(int k);
 // bombs still waiting (Link's and the enemies') that touch takes go off
 // within delay frames
 void Bombs_SetOff(bool (*touch)(int x, int y, void *ctx), void *ctx, int delay);
+// bombs still waiting that touch takes freeze (the Ice Rod)
+void Bombs_Freeze(bool (*touch)(int x, int y, void *ctx), void *ctx);
 void Ancilla_ApplyConveyor(int k);
 void Bomb_CheckSpriteAndPlayerDamage(int k);
 void Ancilla_HandleLiftLogic(int k);

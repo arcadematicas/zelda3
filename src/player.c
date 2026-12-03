@@ -186,7 +186,8 @@ static void Link_CheckMeltedIce(void) {
 // il negozio della strega da' la pozione d'oro come la blu (oggetto 0x30):
 // g_gold_potion_next lo chiede, g_gold_potion_receipt vale per l'oggetto
 // ricevuto adesso (bottiglia, colore e messaggio)
-bool g_gold_potion_next, g_gold_potion_receipt;
+// g_gold_potion_receipt: in free RAM (variables.h), kept by quick saves and the rewind
+bool g_gold_potion_next;
 // g_link_dive_wait: in free RAM (variables.h)
 
 void Link_Main() {  // 878000
@@ -2588,6 +2589,26 @@ bool Link_BowWalks(void) {
          Link_ItemButtonHeld(g_item_btn);
 }
 
+// The side the shield covers (0 up, 2 down, 4 left, 6 right), for the
+// projectiles it blocks (Sprite_CheckDamageToLink, Zora fireballs). The game:
+// in front, to the side during a sword swing. Items as in FSA, as Link's
+// shield box in FSA (main.dol 8027c628, by Link's state): behind him with the
+// bow and the hammer (states 58, 60), to the side as in a sword swing with
+// the rods and the boomerang (states 68, 69, 61), for the whole use
+uint8 Link_ShieldDirection(void) {
+  static const uint8 kShieldToTheSide[4] = { 6, 4, 0, 0 };  // kSpriteDamage_Tab2
+  uint8 d = link_direction_facing;
+  if (button_b_frames)
+    return kShieldToTheSide[d >> 1];
+  if (g_config.fsa_items) {
+    if (link_item_in_hand & (0x10 | 2))  // bow, hammer
+      return d ^ 2;
+    if (link_item_in_hand & (1 | 0x80))  // Fire and Ice Rods, boomerang
+      return kShieldToTheSide[d >> 1];
+  }
+  return d;
+}
+
 bool Link_ItemWalks(void) {
   return Link_RodWalks() || Link_BowWalks();
 }
@@ -2603,12 +2624,6 @@ static bool Link_ChargeHeldStill(void) {
   return (link_item_in_hand & 2) && player_handler_timer == 0 && g_hammer_charge != 0 ||
          (link_item_in_hand & 0x10) && player_handler_timer == 2 && g_bow_charge != 0 ||
          (link_item_in_hand & 1) && player_handler_timer == 2 && g_rod_stream != 0;
-}
-
-// FsaItems: an item held down (hammer charging, bow drawn, rod stream) is a
-// weapon in use, walking or still: the shield does not block meanwhile
-bool Link_ItemChargeHeld(void) {
-  return g_config.fsa_items && (Link_ItemWalks() || Link_ChargeHeldStill());
 }
 
 // The same walk for the rod stream and the drawn bow: the charged sword's
@@ -3642,8 +3657,10 @@ void LinkItem_Mirror() {  // 87a91a
   }
   button_mask_b_y &= ~0x40;
 
-  if (is_standing_in_doorway || 
-      !cheatWalkThroughWalls && !(enhanced_features0 & kFeatures0_MirrorToDarkworld) && 
+  // only the option lets the mirror work in the Light World (the original
+  // also let it with the walk-through-walls cheat on)
+  if (is_standing_in_doorway ||
+      !(enhanced_features0 & kFeatures0_MirrorToDarkworld) &&
       !player_is_indoors && !(overworld_screen_index & 0x40)) {
     Ancilla_Sfx2_Near(60);
     return;

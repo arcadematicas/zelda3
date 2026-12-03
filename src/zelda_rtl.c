@@ -15,6 +15,7 @@
 #include "assets.h"
 #include "hd_light.h"
 #include "hd_fx.h"
+#include "screens_it.h"
 #include "hd_water.h"
 #include "hd_pit.h"
 #include "hd_rumble.h"
@@ -410,6 +411,12 @@ static void ConfigurePpuSideSpace() {
     extra_left = IntMax(BG2HOFS_copy2 - lx, 0);
     extra_right = IntMax(hx - BG2HOFS_copy2, 0);
     extra_bottom = IntMax(hy - BG2VOFS_copy2, 0);
+  } else if (mod == 26 && submodule_index >= 32) {
+    // the last screen of the ending (the Triforce, the deaths, the end): its
+    // sky and trees (BG2) fill the whole 64-column map, so they go on to the
+    // edges; the texts stay in the middle
+    extra_left = kPpuExtraLeftRight, extra_right = kPpuExtraLeftRight;
+    extra_bottom = 16;
   } else if (mod == 20 || mod == 0 || mod == 1 || mod == 18) {
     // (18: schermo rosso e nero della morte, senza il mondo)
     extra_left = kPpuExtraLeftRight, extra_right = kPpuExtraLeftRight;
@@ -904,6 +911,17 @@ static void ResolveSpritePositions(Ppu *ppu) {
       k0 = aslot[a], k1 = k0 + 1;
     else if (o == 0xff && g_cached_oam_ref[i])  // enemy of the room being left
       oy[40] = (int16)(g_cached_oam_y[i] - cy), ox[40] = (int16)(g_cached_oam_x[i] - cx), k0 = 40, k1 = 41;
+    // A piece with its own owner takes, of the 9 bit x (steps of 512), the
+    // value nearest to it. Scrolling to the next area the enemies of the area
+    // being left still draw: one 173 pixels past the left edge (-173) read as
+    // 339 and showed at the right edge of the wide screen
+    if (!g_link_oam_mask[i] && k1 - k0 == 1) {
+      int bx = x;
+      for (int c = -1; c <= 1; c++)
+        if (abs(x + c * 512 - ox[k0]) < abs(bx - ox[k0]))
+          bx = x + c * 512;
+      ppu->objX[i] = (int16)(x = bx);
+    }
     // With a single reference (the piece's own owner) the search also goes
     // two turns away: when Link enters the area below, the game camera jumps
     // down by up to 224 pixels while the view stays, and a Death Mountain
@@ -1044,7 +1062,10 @@ void ZeldaDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
       }
     }
     HdFx_AreaEdgeLine(i, true);
+    int bg3_shift = ScreensIt_Bg3LineShift(g_zenv.ppu, i);
+    g_zenv.ppu->bgLayer[2].hScroll -= bg3_shift;
     ppu_runLine(g_zenv.ppu, i);
+    g_zenv.ppu->bgLayer[2].hScroll += bg3_shift;
     HdFx_AreaEdgeLine(i, false);
     SimpleHdma_DoLine(&hdma_chans[0]);
     SimpleHdma_DoLine(&hdma_chans[1]);
@@ -2168,6 +2189,19 @@ void ZeldaSetLanguage(const char *language) {
   g_zenv.dialogue_blk = kDialogue(found.ptr[0]);
   g_zenv.dialogue_font_blk = kDialogueFont(found.ptr[1]);
   g_zenv.dialogue_flags = found.ptr[2];
+}
+
+// The dialogue languages in the assets besides US English (always there)
+bool ZeldaHasLanguage(const char *language) {
+  size_t n = strlen(language);
+  for (int i = 0; ; i++) {
+    MemBlk mb = kDialogueMap(i);
+    if (mb.ptr == 0)
+      return false;
+    MemBlk name = FindIndexInMemblk(mb, 0);
+    if (name.size == n && !memcmp(name.ptr, language, n))
+      return true;
+  }
 }
 
 

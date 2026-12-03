@@ -77,11 +77,15 @@ typedef struct Config {
   uint8 enable_msu;
   bool resume_msu;
   bool disable_frame_delay;
-  bool vsync;
+  bool vsync;  // wait for the screen refresh (on unless VSync = 0)
   uint8 msuvolume;
+  // Volume of all the sound, the MSU music included ([Sound] Volume, 0-100)
+  uint8 volume;
   // Music as in A Link Between Worlds: Zelda's Lullaby and the Dark World
   // Death Mountain theme with their longer endings (audio.c)
   bool albw_music;
+  // Mute ([Sound] Mute): the game runs and makes its sound, nothing is heard
+  bool mute;
   uint32 features0;
   // Migliorie HD
   bool hd_text;
@@ -134,6 +138,10 @@ typedef struct Config {
   const char *link_graphics;
   char *memory_buffer;
   const char *shader;
+  // Path of the user's own shader (menu "Shader: Personalizado"), [Graphics]
+  // ShaderCustom. Kept apart from the active choice so that switching to a
+  // preset and back does not lose it
+  const char *shader_custom;
   const char *msu_path;
   const char *language;
 } Config;
@@ -170,6 +178,7 @@ extern Config g_config;
 void ParseConfigFile(const char *filename);
 // Flipper dive and bird travel cancel follow SwordAndItemsInteraction
 void Config_ApplySwordAndItems(void);
+bool Config_NeedsNewRenderer(void);
 int FindCmdForSdlKey(SDL_Keycode code, SDL_Keymod mod);
 int FindCmdForGamepadButton(int button, uint32 modifiers);
 

@@ -60,6 +60,13 @@ enum {
   kDelaySide = 2,        // ritardo per i vicini di lato (piu' fino a kDelayRand)
   kDelayDiagonal = 10,   // e per quelli in diagonale, che sono piu' lontani
   kDelayRand = 6,
+  // Each neighbour catches only by chance (per cent), less on the diagonal
+  // and much less for the bushes (green wood) than for the dry tall grass,
+  // which also take longer to catch: the fronts come out ragged and a fire
+  // can die out by itself in a thin field instead of always burning all of it
+  kCatchGrassSide = 90, kCatchGrassDiagonal = 60,
+  kCatchBushSide = 55, kCatchBushDiagonal = 30,
+  kDelayBush = 14,
   // Bombs ("Burn and freeze interaction"): a bomb going off sets the grass
   // within kBlastFire pixels of its middle on fire and sets off the bombs
   // within kBlastChain pixels after kChainDelay frames, while its first
@@ -469,8 +476,17 @@ static bool StartBurning(uint16 x, uint16 y, bool spread, uint16 fire) {
 static void Spread(uint16 x, uint16 y, uint16 fire) {
   for (int dy = -16; dy <= 16; dy += 16) {
     for (int dx = -16; dx <= 16; dx += 16) {
-      if ((dx | dy) && IsBurnable(x + dx, y + dy))
-        Queue(x + dx, y + dy, ((dx && dy) ? kDelayDiagonal : kDelaySide) + Rand(kDelayRand), fire);
+      int t = (dx | dy) ? TileAt(x + dx, y + dy) : -1;
+      uint16 repl;
+      uint8 what;
+      if (t < 0 || !Burnable(t, &repl, &what))
+        continue;
+      bool diagonal = dx && dy, grass = what == 3;
+      int chance = grass ? (diagonal ? kCatchGrassDiagonal : kCatchGrassSide)
+                         : (diagonal ? kCatchBushDiagonal : kCatchBushSide);
+      if (Rand(100) >= chance)
+        continue;
+      Queue(x + dx, y + dy, (diagonal ? kDelayDiagonal : kDelaySide) + (grass ? 0 : kDelayBush) + Rand(kDelayRand), fire);
     }
   }
 }
@@ -537,30 +553,59 @@ void HdBurn_HurtSpritesInArea(uint8 area) {
   }
 }
 
-// Il fuoco si spegne: resta il cespuglio bruciato
-static void BurnOut(uint16 x, uint16 y) {
+// The bush or the tall grass of the tile goes as when it is cut: the tile
+// changes, the secret under it comes out and it leaves its remains (in pieces
+// of ice if it was frozen, HdBurn_TakeFrozen). Returns its map16 before, -1
+// if there was none; *remote: in a neighbouring area (continuous world)
+static int CutTile(uint16 x, uint16 y, bool *remote) {
   int pos = TilePos(x, y);
   uint16 repl;
   uint8 what;
+  *remote = pos < 0;
   if (pos < 0) {
     // tile di un'area vicina (mondo unico): cambia nel mondo persistente; il
     // segreto sotto il cespuglio si scopre quando Link entra nell'area
     int t = TileAt(x, y);
     if (t < 0 || !Burnable(t, &repl, &what) || !HdWorld_SetWorldTile(x, y, repl))
-      return;
+      return -1;
     BYTE(dung_secrets_unk1) = 0;
     Sprite_SpawnImmediatelySmashedTerrain(what, x, y);
-    AddScorched((HdBurnTile){ x, y, 0, (uint8)Rand(256), AreaOf(x, y), 1 });
-    return;
+    return t;
   }
-  if (!Burnable(overworld_tileattr[pos >> 1], &repl, &what))
-    return;
+  uint16 t = overworld_tileattr[pos >> 1];
+  if (!Burnable(t, &repl, &what))
+    return -1;
   uint16 secret = Overworld_RevealSecret(pos);
   if (secret != 0)
     repl = secret;
   SetAreaTile(pos, repl);
   Sprite_SpawnImmediatelySmashedTerrain(what, x, y);
-  AddScorched((HdBurnTile){ x, y, 0, (uint8)Rand(256), (uint8)overworld_area_index });
+  return t;
+}
+
+// Il fuoco si spegne: resta il cespuglio bruciato
+static void BurnOut(uint16 x, uint16 y) {
+  bool remote;
+  if (CutTile(x, y, &remote) >= 0)
+    AddScorched((HdBurnTile){ x, y, 0, (uint8)Rand(256), remote ? AreaOf(x, y) : (uint8)overworld_area_index, remote });
+}
+
+// The hammer comes down on the tile at (x, y): a frozen bush or tall grass is
+// cut and pulverized as a frozen enemy (Sprite_PulverizeFrozen), also without
+// "Sword and items" (the hammer does not cut them otherwise). Returns its
+// map16 before, -1 if there was nothing frozen to break
+int HdBurn_HammerSmash(uint16 x, uint16 y) {
+  if (!Enabled() || player_is_indoors)
+    return -1;
+  x &= ~0xf, y &= ~0xf;
+  int f = FindFrozen(x, y);
+  if (f < 0 || g_frozen[f].water || !IsBurnable(x, y))
+    return -1;
+  bool remote;
+  g_frozen_pulverize = true;
+  int t = CutTile(x, y, &remote);
+  g_frozen_pulverize = false;
+  return t;
 }
 
 // La tile (gia' allineata a 16) si congela; se bruciava il fuoco si spegne.
@@ -684,9 +729,10 @@ static bool NearBlast(int x, int y, void *ctx) {
 }
 
 // A flame of Link's (Fire Rod shot, also its FSA stream, and the Lamp flame)
-// touching the bomb: their 16x16 squares overlap by more than a few pixels;
-// under the rain fire does nothing (HdBurn_RainAt), as for the grass
-static bool UnderFlame(int x, int y, void *ctx) {
+// or a shot of the Ice Rod (also its stream) touching the bomb: their 16x16
+// squares overlap by more than a few pixels; under the rain fire and ice do
+// nothing (HdBurn_RainAt), as for the grass
+static bool UnderShot(int x, int y, void *ctx) {
   const int *f = ctx;
   int dx = x - f[0], dy = y - f[1];
   return dx >= -12 && dx <= 12 && dy >= -12 && dy <= 12 && !HdBurn_RainAt((uint16)x, (uint16)y);
@@ -736,7 +782,14 @@ void HdBurn_Bombs(void) {
   for (int k = 0; k < kAncilla_Slots; k++) {
     if (ancilla_type[k] == 2 || ancilla_type[k] == 0x2f) {
       int f[2] = { Ancilla_GetX(k) + 8, Ancilla_GetY(k) + 8 };
-      Bombs_SetOff(UnderFlame, f, 1);
+      Bombs_SetOff(UnderShot, f, 1);
+    }
+  }
+  // the shots of the Ice Rod freeze them (ancilla 0xb flying, Bombs_Freeze)
+  for (int k = 0; k < kAncilla_Slots; k++) {
+    if (ancilla_type[k] == 0xb && ancilla_step[k]) {
+      int f[2] = { Ancilla_GetX(k) + 8, Ancilla_GetY(k) + 8 };
+      Bombs_Freeze(UnderShot, f);
     }
   }
 }

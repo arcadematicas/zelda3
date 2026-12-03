@@ -21,6 +21,12 @@ void HdHud_CanTalk(void);
 // lavender, A and B purple), see HdHud_UsController. ch: 'A', 'B', 'X' or 'Y'
 bool HdHud_UsController(void);
 uint32 HdHud_ButtonColor(char ch);
+// Counts (arrows, bombs, heart pieces "n/4") with the game's small refill
+// digits: a lone digit large, the digits of longer numbers small. Fills mask
+// (kHdCountMaskH rows of max_w bytes: 0 empty, 1 outline, 2 digit; the
+// digits from column 1 and row 1) and returns the width used
+enum { kHdCountMaskH = 7 };
+int HdHud_CountMask(const char *s, uint8 *mask, int max_w);
 
 // Dark translucent band of the modern dialogues (HdText_Draw): mixed over
 // the game with PxBlend, also known to hd_triforce.c
@@ -44,6 +50,12 @@ bool HdText_ModernActive(void);
 // Simbolo c del font del testo moderno (9 righe di bit, il bit alto della
 // larghezza a sinistra): larghezza, 0 se il simbolo e' quello del gioco
 int HdText_ModernGlyph(int c, const uint16 **bits);
+// Symbol of the modern font (US / Italian codes, from 105 the Spanish
+// letters) for code c of the dialogue font of the loaded language, -1 if none
+int HdText_ModernCode(int c);
+// The other way: code in the dialogue font of the loaded language of symbol m
+// of the modern font, -1 if that font does not have it
+int HdText_GameCode(int m);
 // Disegna il dialogo nel frame (come HdHud_Draw)
 void HdText_Draw(uint8 *pixels, int pitch, int width, int height, int scale);
 

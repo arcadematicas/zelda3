@@ -133,6 +133,11 @@ bool Sprite_TutorialGuard_ShowMessageOnContact(int k, uint16 msg);
 void Sprite_ShowMessageMinimal();
 void Prepare_ApplyRumbleToSprites();
 void Sprite_SpawnImmediatelySmashedTerrain(uint8 what, uint16 x, uint16 y);
+void Sprite_SpawnFrozenDebris(uint16 x, uint16 y, uint8 floor);
+// sprite_unk5 of a frozen thing pulverized by the hammer (Sprite_PulverizeFrozen)
+enum { kSpriteUnk5_Pulverized = 0x80 };
+extern bool g_frozen_pulverize;
+void Sprite_PulverizeFrozen(int k);
 void Sprite_SpawnThrowableTerrain(uint8 what, uint16 x, uint16 y);
 int Sprite_SpawnThrowableTerrain_silently(uint8 what, uint16 x, uint16 y);
 void Sprite_SpawnSecret(int k);

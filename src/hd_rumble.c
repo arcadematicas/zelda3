@@ -29,9 +29,11 @@ static const struct { float strength; int ms; } kRumble[kRumble_Count] = {
   [kRumble_Bomb] = { MEDIUM(100), kFsaLevel1 },
   [kRumble_SuperBomb] = { MEDIUM(100), kFsaLevel3 },
   [kRumble_BossDefeat] = { MEDIUM(70), 2700 },  // FSA SLK2: 160 frames
+  [kRumble_BossQuake] = { MEDIUM(15), 100 },  // renewed while the screen shakes
   [kRumble_DungeonOpen] = { MEDIUM(100), 100 },  // renewed while the screen shakes
   [kRumble_DungeonBoom] = { MEDIUM(100), kFsaLevel1 },
   [kRumble_BirdFreed] = { MEDIUM(30), 250 },
+  [kRumble_StatueShake] = { MEDIUM(15), 100 },  // renewed while they shake
 };
 #undef MEDIUM
 
