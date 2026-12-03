@@ -2191,6 +2191,19 @@ void ZeldaSetLanguage(const char *language) {
   g_zenv.dialogue_flags = found.ptr[2];
 }
 
+// The dialogue languages in the assets besides US English (always there)
+bool ZeldaHasLanguage(const char *language) {
+  size_t n = strlen(language);
+  for (int i = 0; ; i++) {
+    MemBlk mb = kDialogueMap(i);
+    if (mb.ptr == 0)
+      return false;
+    MemBlk name = FindIndexInMemblk(mb, 0);
+    if (name.size == n && !memcmp(name.ptr, language, n))
+      return true;
+  }
+}
+
 
 static const char *const kReferenceSaves[] = {
   "Chapter 1 - Zelda's Rescue.sav",

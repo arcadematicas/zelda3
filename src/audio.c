@@ -17,7 +17,20 @@ typedef struct MsuPlayerResumeInfo {
   uint64 initial_packet_bytes;  // To verify we seeked right
   uint8 orig_track;        // Using the old zelda track numbers
   uint8 actual_track;      // The MSU track index we're playing (Different if using msu deluxe)
+  // Samples played since the start of the track (at the rate of its file,
+  // loops included): where the game's song goes on if the MSU stops. In the
+  // padding of the struct, so its size (and the saved states) stay as they were
+  uint32 played;
 } MsuPlayerResumeInfo;
+
+static int MsuPlayedMs(const MsuPlayerResumeInfo *r) {
+  bool opuz = r->tag == (('Z' << 24) | ('U' << 16) | ('P' << 8) | 'O');
+  // states saved before the count: a PCM file's sample offset is close to it
+  uint32 played = r->played ? r->played : opuz ? 0 : r->offset;
+  return (int)((uint64)played * 1000 / (opuz ? 48000 : 44100));
+}
+
+static void ZeldaSpcPlaySongAt_Locked(uint8 track, int ms);
 
 enum {
   kMsuState_Idle = 0,
@@ -120,14 +133,26 @@ bool ZeldaMsuHasTrack(uint8 track) {
   return f != NULL;
 }
 
+// The MSU has the file of the track itself, wherever Link is (no MSU Deluxe
+// choice by area): for the options menu
+bool ZeldaMsuHasTrackFile(uint8 track) {
+  MsuPlayer *mp = &g_msu_player;
+  if (!mp->enabled)
+    return false;
+  char fname[256];
+  MsuTrackName(mp, track, fname, sizeof(fname));
+  FILE *f = fopen(fname, "rb");
+  if (f)
+    fclose(f);
+  return f != NULL;
+}
+
 // Position of the MSU track being played, in ms (-1 if another track or none).
 int ZeldaMsuTrackPosMs(uint8 track) {
   MsuPlayer *mp = &g_msu_player;
   if (mp->state < kMsuState_Resuming || mp->resume_info.orig_track != track)
     return -1;
-  if (mp->opus)
-    return -1;
-  return (int)((uint64)mp->resume_info.offset * 1000 / 44100);
+  return MsuPlayedMs(&mp->resume_info);
 }
 
 void ZeldaMsuSetStart(uint8 track, uint32 ms) {
@@ -162,6 +187,19 @@ uint8 ZeldaGetEntranceMusicTrack(int i) {
   }
 
   return rv;
+}
+
+// The next open of the MSU track starts where the game's song playing is,
+// unless the saved point of the MSU (msu_resume_info) is of this track
+static void MsuStartAtSongPos(MsuPlayer *mp, uint8 track) {
+  const MsuPlayerResumeInfo *r = (const MsuPlayerResumeInfo *)msu_resume_info;
+  if (r->tag != 0 && r->actual_track == RemapMsuDeluxeTrack(mp, track))
+    return;
+  if (g_zenv.player->port_to_snes[0] != track)
+    return;
+  int ms = SpcPlayer_SongPosMs(g_zenv.player);
+  if (ms > 0)
+    ZeldaMsuSetStart(track, ms);
 }
 
 static const uint8 kVolumeTransitionTarget[4] = { 0, 64, 255, 255};
@@ -210,8 +248,11 @@ static void MsuPlayer_Open(MsuPlayer *mp, int orig_track, bool resume_from_snaps
 
   if (!resume_from_snapshot) {
     resume.tag = 0;
-    // Attempt to resume MSU playback when exiting back to the overworld.
-    if (main_module_index == 9 &&
+    // Attempt to resume MSU playback when exiting back to the overworld,
+    // and also when going back to a dungeon, cave or castle (their music
+    // started again from the beginning): the songs of places, not the others
+    // (boss, fanfares...)
+    if (orig_track < sizeof(kIsMusicOwOrDungeon) && kIsMusicOwOrDungeon[orig_track] &&
         actual_track == ((MsuPlayerResumeInfo *)msu_resume_info_alt)->actual_track && g_config.resume_msu) {
       memcpy(&resume, msu_resume_info_alt, sizeof(mp->resume_info));
     }
@@ -262,6 +303,8 @@ static void MsuPlayer_Open(MsuPlayer *mp, int orig_track, bool resume_from_snaps
     mp->start_skip = (uint32)((uint64)g_msu_start_ms * (mp->enabled & kMsuEnabled_Opuz ? 48000 : 44100) / 1000);
     mp->cur_file_offs = (file_tag == (('1' << 24) | ('U' << 16) | ('S' << 8) | 'M')) ? mp->start_skip : 0;
   }
+  if (mp->state == kMsuState_Playing)
+    mp->resume_info.played = mp->start_skip;
   g_msu_start_track = 0, g_msu_start_ms = 0;
   if (file_tag == (('Z' << 24) | ('U' << 16) | ('P' << 8) | 'O')) {
     mp->opus = opus_decoder_create(48000, 2, NULL);
@@ -342,8 +385,12 @@ void MsuPlayer_Mix(MsuPlayer *mp, int16 *audio_buffer, int audio_samples) {
           uint8 *file_data = (uint8 *)mp->buffer;
           if (fread(file_data, 1, 10, mp->f) != 10) READ_ERROR: {
             fprintf(stderr, "MSU read/decode error!\n");
-            zelda_apu_write(APUI00, mp->resume_info.orig_track);
+            // the game's song goes on from the point of the MSU track
+            // (it is a song: the ports hold the 0xf0 that paused it)
+            uint8 track = mp->resume_info.orig_track;
+            int ms = MsuPlayedMs(&mp->resume_info);
             MsuPlayer_CloseFile(mp);
+            ZeldaSpcPlaySongAt_Locked(track, ms);
             return;
           }
           uint32 file_offs = *(uint32 *)&file_data[0];
@@ -435,6 +482,7 @@ void MsuPlayer_Mix(MsuPlayer *mp, int16 *audio_buffer, int audio_samples) {
     }
 #endif
     MixToBuffer(mp, audio_buffer, buf, nr);
+    mp->resume_info.played += nr;
 
 #if 0
     static FILE *f;
@@ -502,8 +550,23 @@ void ZeldaRenderAudio(int16 *audio_buffer, int samples, int channels) {
   ZeldaPopApuState();
   SpcPlayer_GenerateSamples(g_zenv.player);
   dsp_getSamples(g_zenv.player->dsp, audio_buffer, samples, channels);
-  if (g_msu_player.f && channels == 2)
+  if (g_msu_player.f && channels == 2) {
     MsuPlayer_Mix(&g_msu_player, audio_buffer, samples);
+  } else if (g_msu_player.f && channels == 1) {
+    // mono output: the MSU track (stereo) mixed into a stereo buffer, then
+    // both its channels into the one of the game
+    int16 tmp[512 * 2];
+    for (int done = 0; done < samples && g_msu_player.f; ) {
+      int n = IntMin(samples - done, 512);
+      memset(tmp, 0, n * 2 * sizeof(int16));
+      MsuPlayer_Mix(&g_msu_player, tmp, n);
+      for (int i = 0; i < n; i++) {
+        int v = audio_buffer[done + i] + (tmp[i * 2] + tmp[i * 2 + 1]) / 2;
+        audio_buffer[done + i] = (int16)IntMax(IntMin(v, 32767), -32768);
+      }
+      done += n;
+    }
+  }
   ZeldaApuUnlock();
 }
 
@@ -595,14 +658,21 @@ void ZeldaRestoreMusicAfterLoad_Locked(bool is_reset) {
   MsuPlayer *mp = &g_msu_player;
   if (mp->enabled) {
     mp->volume = 0.0;
-    MsuPlayer_Open(mp, (music_unk1 == 0xf1) ? ((MsuPlayerResumeInfo*)msu_resume_info)->orig_track : 
-                   music_unk1, true);
+    uint8 track = (music_unk1 == 0xf1) ? ((MsuPlayerResumeInfo *)msu_resume_info)->orig_track : music_unk1;
+    // A state saved without the MSU playing this track (MSU off, another
+    // version or pack) has no point of it: the MSU track starts where the
+    // game's song is
+    if (!is_reset)
+      MsuStartAtSongPos(mp, track);
+    MsuPlayer_Open(mp, track, true);
 
     // If resuming in the middle of a transition, then override
     // the volume with that of the transition.
     if (last_music_control >= 0xf1 && last_music_control <= 0xf3) {
       uint8 target = kVolumeTransitionTarget[last_music_control - 0xf1];
-      if (target != msu_volume) {
+      // Also when the transition has already ended (lowered by the map,
+      // or faded out): the volume stays as saved, as the SPC one does.
+      {
         float f = kVolumeTransitionTargetFloat[3] * (1.0f / 255);
         mp->volume = msu_volume * f;
         mp->volume_target = target * f;
@@ -612,6 +682,16 @@ void ZeldaRestoreMusicAfterLoad_Locked(bool is_reset) {
 
     if (g_msu_player.state)
       zelda_apu_write(APUI00, 0xf0);  // pause spc player
+  }
+  // Saved while the MSU played the song (the game's one paused) and now no
+  // MSU plays it (MSU off, its file missing or unreadable): the game's song
+  // goes on from the point of the MSU track, instead of no music at all
+  const MsuPlayerResumeInfo *saved = (const MsuPlayerResumeInfo *)msu_resume_info;
+  if (!is_reset && mp->state == kMsuState_Idle && saved->tag != 0 &&
+      g_apu_write.ports[0] == 0xf0 && g_zenv.player->port_to_snes[0] == 0) {
+    // (not while it fades out: 0xf1)
+    if (music_unk1 == saved->orig_track)
+      ZeldaSpcPlaySongAt_Locked(music_unk1, MsuPlayedMs(saved));
   }
   ZeldaResetApuQueue();
 }
@@ -644,6 +724,54 @@ void ZeldaEnableMsu(uint8 enable) {
   for (size_t i = 0; i != countof(kVolumeTransitionStepFloat); i++) {
     kVolumeTransitionStepFloat[i] = kVolumeTransitionStep[i] * stepscale;
     kVolumeTransitionTargetFloat[i] = kVolumeTransitionTarget[i] * volscale;
+  }
+}
+
+// MSU music turned on, off or to another version from the options menu: the
+// song playing goes on with the new music (the MSU track from the start, or
+// the game's song again when the MSU stops)
+void ZeldaMsuSwitch(uint8 enable) {
+  MsuPlayer *mp = &g_msu_player;
+  if (enable == mp->enabled)
+    return;
+  uint8 track = music_unk1;
+  ZeldaApuLock();
+  bool was_msu = mp->state != kMsuState_Idle && mp->f != NULL;
+  // the point of the MSU track, or else of the game's song
+  int ms = was_msu ? ZeldaMsuTrackPosMs(track) :
+           g_zenv.player->port_to_snes[0] == track ? SpcPlayer_SongPosMs(g_zenv.player) : -1;
+  mp->state = kMsuState_Idle;
+  MsuPlayer_CloseFile(mp);
+  ZeldaApuUnlock();
+  ZeldaEnableMsu(enable);
+  if (track == 0 || track >= 0xf0)
+    return;
+  if (enable && ZeldaMsuHasTrack(track)) {
+    if (ms > 0)
+      ZeldaMsuSetStart(track, ms);
+    ZeldaPlayMsuAudioTrack(track);  // also pauses the game's song
+  } else if (was_msu) {
+    // the game's song, paused under the MSU, from the point of the MSU track
+    ZeldaApuLock();
+    ZeldaSpcPlaySongAt_Locked(track, ms > 0 ? ms : 0);
+    ZeldaApuUnlock();
+  }
+}
+
+// The game's song `track` from ms milliseconds in, at once (g_apu_write and
+// the queue hold it as already sent, so it does not start again)
+static void ZeldaSpcPlaySongAt_Locked(uint8 track, int ms) {
+  if (track == 0 || track >= 0xf0)
+    return;
+  g_apu_write.ports[0] = track;
+  ZeldaResetApuQueue();
+  SpcPlayer *p = g_zenv.player;
+  SpcPlayer_StartSongAt(p, track, ms);
+  // music lowered by the map (0xf2, not raised again by 0xf3): lowered as
+  // the driver does, so the 0xf3 on closing the map raises it back
+  if (last_music_control == 0xf2 && p->byte_3E1 == 0) {
+    p->byte_3E1 = HIBYTE(p->master_volume);
+    HIBYTE(p->master_volume) = 0x70;
   }
 }
 

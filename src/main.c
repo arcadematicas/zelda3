@@ -49,6 +49,7 @@ static void OpenOneGamepad(int i);
 static void UpdatePadConnected(void);
 static void NotePadUsed(SDL_JoystickID id);
 static void HandleVolumeAdjustment(int volume_adjustment);
+static void ApplyVolume(void);
 static void LoadAssets();
 static void SwitchDirectory();
 
@@ -118,6 +119,12 @@ static int g_ppu_render_flags = 0;
 static int g_snes_width, g_snes_height;
 static int g_sdl_audio_mixer_volume = SDL_MIX_MAXVOLUME;
 static struct RendererFuncs g_renderer_funcs;
+
+// The volume heard: none with Mute (the game still makes its sound, so the
+// music goes on and the rewind keeps it)
+static int OutVolume(void) {
+  return g_config.mute ? 0 : g_sdl_audio_mixer_volume;
+}
 static uint32 g_gamepad_modifiers;
 static uint16 g_gamepad_last_cmd[kGamepadBtn_Count];
 static bool g_running = true;
@@ -140,9 +147,10 @@ void OpenGLRenderer_MotionCompose(bool on);
 void OpenGLRenderer_MotionPresent(int64 cycle, float raster, float fph, bool white);
 
 // Black / white page (LinearFiltering 2 / 3): needs OpenGL and at least
-// 100 Hz, so that each 60 Hz picture has more than one refresh
+// 100 Hz, so that each 60 Hz picture has more than one refresh, and VSync,
+// as its time is counted in refreshes of the screen
 static bool MotionClarityActive() {
-  return g_config.motion_clarity && Host_IsOpenGL() && g_display_refresh >= 100;
+  return g_config.motion_clarity && Host_IsOpenGL() && g_display_refresh >= 100 && g_config.vsync;
 }
 
 void NORETURN Die(const char *error) {
@@ -255,6 +263,7 @@ static void DrawPpuFrameWithPerf() {
 }
 
 static SDL_mutex *g_audio_mutex;
+static SDL_AudioDeviceID g_audio_device;  // opened in main, reopened by Host_SetAudioFreq
 static uint8 *g_audiobuffer, *g_audiobuffer_cur, *g_audiobuffer_end;
 static int g_frames_per_block;
 static uint8 g_audio_channels;
@@ -332,7 +341,7 @@ static void ReverseAudio_Fill(int16 *out, int frames) {
       uint32 p = (uint32)g_hist_rd & (kHistFrames - 1);
       l = g_hist[p * 2], r = g_hist[p * 2 + 1];
     }
-    int g = g_rev_gain * g_sdl_audio_mixer_volume / SDL_MIX_MAXVOLUME;
+    int g = g_rev_gain * OutVolume() / SDL_MIX_MAXVOLUME;
     int16 *o = out + i * ch;
     o[0] = (int16)(l * g >> 8);
     if (ch > 1) o[1] = (int16)(r * g >> 8);
@@ -424,7 +433,7 @@ static void SDLCALL AudioCallback(void *userdata, Uint8 *stream, int len) {
   }
   if (g_turbo_audio) {
     int frames = len / (g_audio_channels * (int)sizeof(int16));
-    if (g_sdl_audio_mixer_volume == SDL_MIX_MAXVOLUME) {
+    if (OutVolume() == SDL_MIX_MAXVOLUME) {
       TurboAudio_Fill((int16 *)stream, frames);
     } else {
       if (g_turbo_out_len < len) {
@@ -435,7 +444,7 @@ static void SDLCALL AudioCallback(void *userdata, Uint8 *stream, int len) {
       SDL_memset(stream, 0, len);
       if (g_turbo_out_len >= len) {
         TurboAudio_Fill(g_turbo_out, frames);
-        SDL_MixAudioFormat(stream, (Uint8 *)g_turbo_out, AUDIO_S16, len, g_sdl_audio_mixer_volume);
+        SDL_MixAudioFormat(stream, (Uint8 *)g_turbo_out, AUDIO_S16, len, OutVolume());
       }
     }
     SDL_UnlockMutex(g_audio_mutex);
@@ -451,11 +460,11 @@ static void SDLCALL AudioCallback(void *userdata, Uint8 *stream, int len) {
       g_audiobuffer_end = g_audiobuffer + g_frames_per_block * g_audio_channels * sizeof(int16);
     }
     int n = IntMin(len, g_audiobuffer_end - g_audiobuffer_cur);
-    if (g_sdl_audio_mixer_volume == SDL_MIX_MAXVOLUME) {
+    if (OutVolume() == SDL_MIX_MAXVOLUME) {
       memcpy(stream, g_audiobuffer_cur, n);
     } else {
       SDL_memset(stream, 0, n);
-      SDL_MixAudioFormat(stream, g_audiobuffer_cur, AUDIO_S16, n, g_sdl_audio_mixer_volume);
+      SDL_MixAudioFormat(stream, g_audiobuffer_cur, AUDIO_S16, n, OutVolume());
     }
     g_audiobuffer_cur += n;
     stream += n;
@@ -488,7 +497,7 @@ static bool SdlRenderer_Init(SDL_Window *window) {
 
   SDL_Renderer *renderer = SDL_CreateRenderer(g_window, -1,
                                               g_config.output_method == kOutputMethod_SDLSoftware ? SDL_RENDERER_SOFTWARE :
-                                              SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+                                              SDL_RENDERER_ACCELERATED | (g_config.vsync ? SDL_RENDERER_PRESENTVSYNC : 0));
   if (renderer == NULL) {
     printf("Failed to create renderer: %s\n", SDL_GetError());
     return false;
@@ -683,6 +692,8 @@ int main(int argc, char** argv) {
     g_audio_channels = have.channels;
     g_frames_per_block = (534 * have.freq) / 32000;
     g_audiobuffer = malloc(g_frames_per_block * have.channels * sizeof(int16));
+    g_audio_device = device;
+    ApplyVolume();
   }
 
   if (argc >= 1 && !g_run_without_emu)
@@ -767,8 +778,8 @@ int main(int argc, char** argv) {
     // gioco (niente musica e niente suoni, anche durante la navigazione)
     if ((g_paused || menu_open) != audiopaused) {
       audiopaused = g_paused || menu_open;
-      if (device)
-        SDL_PauseAudioDevice(device, audiopaused);
+      if (g_audio_device)
+        SDL_PauseAudioDevice(g_audio_device, audiopaused);
     }
 
     // Con il menu opzioni aperto il gioco e' fermo: si ridisegna solo
@@ -940,7 +951,12 @@ int main(int argc, char** argv) {
     // if vsync isn't working, delay manually
     curTick = SDL_GetTicks();
 
-    if (!g_config.disable_frame_delay) {
+    // Without it the game runs as fast as the screen: only a 60 Hz screen
+    // with VSync keeps it at 60 by itself. On a faster screen, with VSync off
+    // or with the software renderer (never in sync) it ran at 120, 144 or
+    // more frames a second, too fast
+    bool vsync = g_config.vsync && g_config.output_method != kOutputMethod_SDLSoftware;
+    if (!g_config.disable_frame_delay || !vsync || g_display_refresh > 62) {
       static const uint8 delays[3] = { 17, 17, 16 }; // 60 fps
       lastTick += delays[frameCtr % 3];
 
@@ -964,8 +980,8 @@ int main(int argc, char** argv) {
 
   // clean sdl
   if (g_config.enable_audio) {
-    SDL_PauseAudioDevice(device, 1);
-    SDL_CloseAudioDevice(device);
+    SDL_PauseAudioDevice(g_audio_device, 1);
+    SDL_CloseAudioDevice(g_audio_device);
   }
 
   SDL_DestroyMutex(g_audio_mutex);
@@ -1096,9 +1112,14 @@ static void HandleCommand_Locked(uint32 j, bool pressed) {
     case kKeys_ClearKeyLog: PatchCommand('k'); break;
     case kKeys_StopReplay: PatchCommand('l'); break;
     case kKeys_Fullscreen:
-      g_win_flags ^= SDL_WINDOW_FULLSCREEN_DESKTOP;
+      // from either fullscreen back to the window (the exclusive one too,
+      // chosen in the options menu or with Fullscreen = 2)
+      if (g_win_flags & SDL_WINDOW_FULLSCREEN)
+        g_win_flags &= ~SDL_WINDOW_FULLSCREEN_DESKTOP;
+      else
+        g_win_flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
       SDL_SetWindowFullscreen(g_window, g_win_flags & SDL_WINDOW_FULLSCREEN_DESKTOP);
-      g_cursor = !g_cursor;
+      g_cursor = !(g_win_flags & SDL_WINDOW_FULLSCREEN);
       SDL_ShowCursor(g_cursor);
       break;
     case kKeys_Reset:
@@ -1116,7 +1137,12 @@ static void HandleCommand_Locked(uint32 j, bool pressed) {
     case kKeys_WindowBigger: ChangeWindowScale(1); break;
     case kKeys_WindowSmaller: ChangeWindowScale(-1); break;
     case kKeys_DisplayPerf: g_display_perf ^= 1; break;
-    case kKeys_ToggleRenderer: g_ppu_render_flags ^= kPpuRenderFlags_NewRenderer; break;
+    case kKeys_ToggleRenderer:
+      // the old renderer knows nothing of the wide screen, the layers the HD
+      // effects read and the moved view: the key does nothing while any of them is on
+      if (!(g_ppu_render_flags & kPpuRenderFlags_NewRenderer) || !Config_NeedsNewRenderer())
+        g_ppu_render_flags ^= kPpuRenderFlags_NewRenderer;
+      break;
     case kKeys_VolumeUp:
     case kKeys_VolumeDown: HandleVolumeAdjustment(j == kKeys_VolumeUp ? 1 : -1); break;
     case kKeys_HdMenu: HdMenu_Open(); break;
@@ -1271,16 +1297,25 @@ static void HandleGamepadInput(int button, bool pressed) {
     g_input1_state |= lr2_bit;
 }
 
-static void HandleVolumeAdjustment(int volume_adjustment) {
+// The one volume of the game (0-100), the MSU music included: in the
+// Windows mixer for the game, or in the SDL mixer
+static void ApplyVolume(void) {
 #if SYSTEM_VOLUME_MIXER_AVAILABLE
-  int current_volume = GetApplicationVolume();
-  int new_volume = IntMin(IntMax(0, current_volume + volume_adjustment * 5), 100);
-  SetApplicationVolume(new_volume);
-  printf("[System Volume]=%i\n", new_volume);
+  SetApplicationVolume(g_config.volume);
 #else
-  g_sdl_audio_mixer_volume = IntMin(IntMax(0, g_sdl_audio_mixer_volume + volume_adjustment * (SDL_MIX_MAXVOLUME >> 4)), SDL_MIX_MAXVOLUME);
-  printf("[SDL mixer volume]=%i\n", g_sdl_audio_mixer_volume);
+  g_sdl_audio_mixer_volume = g_config.volume * SDL_MIX_MAXVOLUME / 100;
 #endif
+}
+
+// Volume keys and the options menu: 5% a step, kept in the ini as the
+// launcher shows it
+static void HandleVolumeAdjustment(int volume_adjustment) {
+  g_config.volume = (uint8)IntMin(IntMax(0, g_config.volume + volume_adjustment * 5), 100);
+  ApplyVolume();
+  printf("[Volume]=%i\n", g_config.volume);
+  IniValue v = { "[Sound]", "Volume" };
+  snprintf(v.value, sizeof(v.value), "%d", g_config.volume);
+  Config_WriteIniValues(&v, 1);
 }
 
 // Approximates atan2(y, x) normalized to the [0,4) range
@@ -1463,28 +1498,94 @@ MemBlk FindInAssetArray(int asset, int idx) {
 // ---------------------------------------------------------------------------
 // Funzioni usate dal menu opzioni (hd_menu.c)
 
-bool Host_IsFullscreen() {
-  return (g_win_flags & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0;
+int Host_GetDisplayMode(void) {
+  if ((g_win_flags & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP)
+    return 1;
+  return (g_win_flags & SDL_WINDOW_FULLSCREEN) ? 2 : 0;
 }
 
-void Host_ToggleFullscreen() {
-  HandleCommand_Locked(kKeys_Fullscreen, true);
+void Host_SetDisplayMode(int mode) {
+  uint32 f = mode == 1 ? SDL_WINDOW_FULLSCREEN_DESKTOP : mode == 2 ? SDL_WINDOW_FULLSCREEN : 0;
+  g_win_flags = (g_win_flags & ~SDL_WINDOW_FULLSCREEN_DESKTOP) | f;
+  g_config.fullscreen = mode;
+  SDL_SetWindowFullscreen(g_window, f);
+  g_cursor = (mode == 0);
+  SDL_ShowCursor(g_cursor);
 }
 
-bool Host_GetDisplayPerf() {
-  return g_display_perf;
+bool Host_AudioOn(void) {
+  return g_audio_device != 0;
 }
 
-void Host_SetDisplayPerf(bool on) {
-  g_display_perf = on;
+// The sound output from the options menu, at once: turned on or off, or the
+// device opened again with another frequency (MSU needs 44100, OPUZ 48000),
+// buffer or number of channels. The game's sound is made for any of them;
+// the sound kept for the rewind is dropped (it was in the old format). Left
+// paused: the options menu is open, and the main loop resumes it on closing
+void Host_SetAudioOutput(bool on, int freq, int samples, int channels) {
+  if (on == (g_audio_device != 0) && (!on || (freq == g_config.audio_freq &&
+      samples == g_config.audio_samples && channels == g_config.audio_channels)))
+    return;
+  if (g_audio_device) {
+    SDL_PauseAudioDevice(g_audio_device, 1);
+    SDL_CloseAudioDevice(g_audio_device);
+    g_audio_device = 0;
+  }
+  g_config.enable_audio = on;
+  g_config.audio_freq = freq;
+  g_config.audio_samples = samples;
+  g_config.audio_channels = channels;
+  if (!on)
+    return;
+  SDL_AudioSpec want = { 0 }, have;
+  want.freq = freq;
+  want.format = AUDIO_S16;
+  want.channels = channels;
+  want.samples = samples;
+  want.callback = &AudioCallback;
+  SDL_AudioDeviceID device = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+  if (!device) {
+    printf("Failed to open audio device: %s\n", SDL_GetError());
+    g_config.enable_audio = false;
+    return;
+  }
+  SDL_LockMutex(g_audio_mutex);
+  g_audio_channels = have.channels;
+  g_frames_per_block = (534 * have.freq) / 32000;
+  free(g_audiobuffer);
+  g_audiobuffer = malloc(g_frames_per_block * have.channels * sizeof(int16));
+  g_audiobuffer_cur = g_audiobuffer_end = g_audiobuffer;
+  g_hist_wr = g_hist_rd = 0;
+  g_turbo_wr = 0, g_turbo_rd = 0;
+  SDL_UnlockMutex(g_audio_mutex);
+  SDL_PauseAudioDevice(device, 1);
+  g_audio_device = device;
+  ApplyVolume();
+}
+
+void Host_SetAudioFreq(int freq) {
+  if (g_audio_device)
+    Host_SetAudioOutput(true, freq, g_config.audio_samples, g_config.audio_channels);
+}
+
+void Host_SetPerfInTitle(bool on) {
+  g_config.display_perf_title = on;
+  if (!on)
+    SDL_SetWindowTitle(g_window, kWindowTitle);
+}
+
+
+// VSync turned on or off from the options menu, at once
+void Host_SetVSync(bool on) {
+  g_config.vsync = on;
+  if (Host_IsOpenGL())
+    SDL_GL_SetSwapInterval(on ? 1 : 0);
+  else if (g_renderer)
+    SDL_RenderSetVSync(g_renderer, on ? 1 : 0);
 }
 
 int Host_GetVolume() {
-#if SYSTEM_VOLUME_MIXER_AVAILABLE
-  return GetApplicationVolume();
-#else
-  return g_sdl_audio_mixer_volume * 100 / SDL_MIX_MAXVOLUME;
-#endif
+  return g_config.volume;
 }
 
 void Host_AdjustVolume(int step) {

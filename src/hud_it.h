@@ -7,6 +7,9 @@
 // con caratteri piu' stretti di quelli del gioco in caselle del BG3 libere
 // mentre il menu e' aperto (quelle del testo dei dialoghi)
 bool HudIt_Active(void);
+// Spanish dialogue language ("es"): the options menu, the modern item menu
+// and the button hints in Spanish
+bool HudEs_Active(void);
 
 // Intestazioni dei riquadri
 enum {

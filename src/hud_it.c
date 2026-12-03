@@ -28,6 +28,10 @@ bool HudIt_Active(void) {
   return g_config.language && StringEqualsNoCase(g_config.language, "it");
 }
 
+bool HudEs_Active(void) {
+  return g_config.language && StringEqualsNoCase(g_config.language, "es");
+}
+
 // Caratteri: ogni lettera e' una riga di testo per riga di pixel, '#' acceso.
 // Stretto (nomi): alto 6, largo 4 (I e T 3, M, V, W e Y 5). Piccolo
 // (intestazioni): alto 5, largo 3 (I 1, N 4, M e W 5), come "ITEM" del gioco.

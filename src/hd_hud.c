@@ -24,6 +24,7 @@
 #include "util.h"
 #include "hud_it.h"
 #include "hd_inv.h"
+#include "hd_menu.h"
 
 const uint16 *Hud_GetItemIconTiles(int item);
 const uint16 *Hud_GetSwordIconTiles(void);
@@ -47,7 +48,7 @@ enum { kClassicEdgeLeft = 20, kClassicEdgeRight = 16 };
 enum { kModernEdge = 5 };
 
 static bool ModernHudOn(void) {
-  return (enhanced_features0 & kFeatures0_ModernHud) != 0;
+  return (HdMenu_Features0() & kFeatures0_ModernHud) != 0;
 }
 
 // Moduli di gioco: labirinti (7), esterno (9) e aree speciali (11: Dominio
@@ -131,6 +132,11 @@ void HdHud_BeforeRender(Ppu *ppu) {
         v[i] = 0x207f;
   } else if (g_hud_was_active && !ModernHudOn()) {
     flag_update_hud_in_nmi = 1;  // opzione appena spenta: il gioco ricarica l'HUD originale
+    // the tiles hidden above come back at once: with the game stopped under
+    // the Esc menu the reload above would wait until it is closed
+    for (int i = 0; i < 165 && (word_7E0219 & 0x7fff) + i < 0x8000; i++)
+      if (v[i] == 0x207f)
+        v[i] = hud_tile_indices_buffer[i];
   }
   g_hud_was_active = active;
   // HUD classico con lo schermo largo: magia e oggetto a sinistra, il resto a
@@ -240,7 +246,8 @@ static int StableAction(void) {
 static const char *ActionLabel(int a) {
   static const char *const kIt[] = { "", "PARLA", "LEGGI", "APRI", "SOLLEVA", "AFFERRA", "TIRA", "LANCIA", "CORRI", "NUOTA" };
   static const char *const kEn[] = { "", "TALK", "READ", "OPEN", "LIFT", "GRAB", "PULL", "THROW", "DASH", "SWIM" };
-  return (HudIt_Active() ? kIt : kEn)[a];
+  static const char *const kEs[] = { "", "HABLAR", "LEER", "ABRIR", "LEVANTAR", "AGARRAR", "TIRAR", "LANZAR", "CORRER", "NADAR" };
+  return (HudIt_Active() ? kIt : HudEs_Active() ? kEs : kEn)[a];
 }
 
 // ---------------------------------------------------------------------------
@@ -528,7 +535,7 @@ static void TileFirstPixel(uint16 entry, int *row, int *col) {
 // "Massimi in giallo nell'HUD": come nell'HUD normale (hud.c), i valori al
 // massimo usano la palette gialla
 static bool ShowMaxInYellow(int value, int max) {
-  return (enhanced_features0 & kFeatures0_ShowMaxItemsInYellow) && value == max;
+  return (HdMenu_Features0() & kFeatures0_ShowMaxItemsInYellow) && value == max;
 }
 
 // Oggetto dentro un tasto 18x18, con il numero se e' un consumabile; gli
@@ -999,7 +1006,7 @@ static void HudDraw(uint8 *pixels, int pitch, int width, int height, int scale) 
     // (the rupee tile is drawn from its first column to its last row)
     int ry = H - kModernEdge - 8, rx = kModernEdge;
     DrawTile(&cv, rx, ry, 0x3ca8);
-    int max_rupees = (enhanced_features0 & kFeatures0_CarryMoreRupees) ? 9999 : 999;  // come MaxRupees (hud.c)
+    int max_rupees = (HdMenu_Features0() & kFeatures0_CarryMoreRupees) ? 9999 : 999;  // come MaxRupees (hud.c)
     DrawNumberTiles(&cv, rx + 10, ry, link_rupees_actual, 3, ShowMaxInYellow(link_rupees_goal, max_rupees));
     if (link_num_keys != 0xff) {
       DrawTile(&cv, rx, ry - 10, 0x2871);
@@ -1062,7 +1069,7 @@ static bool g_mt_hidden;
 static bool ModernTextAlphabet(void) {
   const char *l = g_config.language;
   return !l || !*l || StringEqualsNoCase(l, "us") || StringEqualsNoCase(l, "it") ||
-         StringEqualsNoCase(l, "redux");
+         StringEqualsNoCase(l, "redux") || StringEqualsNoCase(l, "es");
 }
 
 // The original text is on the screen: BG3 shown (not the mode 7 world map)
@@ -1288,9 +1295,13 @@ static bool MtIsSignMessage(int msg) {
   return false;
 }
 
+static bool EsFont(void);
+
 // Colours of the names found in s (n codes) into col
 static void MtFindWords(const uint8 *s, int n, uint8 *col) {
-  if (MtIsSignMessage(dialogue_message_index)) {
+  // the Spanish texts have no list of names (and the English one would match
+  // only by chance)
+  if (MtIsSignMessage(dialogue_message_index) || EsFont()) {
     memset(col, 0, n);
     return;
   }
@@ -1548,11 +1559,60 @@ int HdText_ModernGlyph(int c, const uint16 **bits) {
   return 0;
 }
 
+// The codes of the Spanish font that differ from the US one (LangES in
+// assets/text_compression.py) and the symbol of the modern font for each
+static const uint8 kEsModern[][2] = {
+  { 23, 101 },  // e acute (X in the US font)
+  { 48, 107 },  // o acute (w)
+  { 64, 72 },   // waves (-)
+  { 71, 109 },  // n tilde (ankh)
+  { 72, 108 },  // u acute (waves)
+  { 73, 105 },  // a acute (snake)
+  { 81, 106 },  // i acute (')
+  { 87, 71 },   // ankh (heart)
+  { 90, 73 },   // snake (<)
+  { 96, 112 },  // inverted exclamation mark
+  { 97, 111 },  // inverted question mark
+  { 98, 110 },  // N tilde
+};
+
+// The Spanish dialogue font is loaded (language "es", in the assets)
+static bool EsFont(void) {
+  return HudEs_Active() && ZeldaHasLanguage("es");
+}
+
+int HdText_ModernCode(int c) {
+  if (EsFont()) {
+    for (int i = 0; i < (int)countof(kEsModern); i++)
+      if (kEsModern[i][0] == c)
+        return kEsModern[i][1];
+  }
+  return c;
+}
+
+int HdText_GameCode(int m) {
+  if (m < 0)
+    return -1;
+  if (EsFont()) {
+    for (int i = 0; i < (int)countof(kEsModern); i++)
+      if (kEsModern[i][1] == m)
+        return kEsModern[i][0];
+    for (int i = 0; i < (int)countof(kEsModern); i++)
+      if (kEsModern[i][0] == m)
+        return -1;  // that code is another letter in the Spanish font
+  }
+  int size = (int)FindIndexInMemblk(g_zenv.dialogue_font_blk, 1).size;
+  if (m >= 99 && size < 105)
+    return -1;  // the accented vowels are only in the Italian font
+  return m < size ? m : -1;
+}
+
 static int MtAdvance(int c) {
   if (c == 74)
     return 8;  // le due meta' della faccia di Link sono attaccate
-  if ((unsigned)c < kModernTextGlyphs && kModernTextWidth[c])
-    return kModernTextWidth[c] + 1;
+  int m = HdText_ModernCode(c);
+  if ((unsigned)m < kModernTextGlyphs && kModernTextWidth[m])
+    return kModernTextWidth[m] + 1;
   return GameGlyphWidth(c);
 }
 
@@ -1577,8 +1637,8 @@ static void DrawGameGlyph(Canvas *cv, int x, int y, int c, int clip0, int clip1,
 static void DrawModernLine(Canvas *cv, int x, int y, int line, int clip0, int clip1) {
   for (int pass = 0; pass < 2; pass++) {
     for (int i = 0; i < g_mt_len[line]; i++) {
-      int c = g_mt_chars[line][i], px = x + g_mt_x[line][i];
-      int w = (unsigned)c < kModernTextGlyphs ? kModernTextWidth[c] : 0;
+      int c = g_mt_chars[line][i], px = x + g_mt_x[line][i], m = HdText_ModernCode(c);
+      int w = (unsigned)m < kModernTextGlyphs ? kModernTextWidth[m] : 0;
       // comparsa morbida: 0 = ancora nascosto, 256 = pieno
       float t = (g_mt_reveal - g_mt_seq[line][i]) / (kMtRevealStep * kMtFadeFrames);
       int alpha = g_mt_seq[line][i] < 0 || t >= 1 ? 256 : t <= 0 ? 0 : (int)(t * 256);
@@ -1612,7 +1672,7 @@ static void DrawModernLine(Canvas *cv, int x, int y, int line, int clip0, int cl
         }
         continue;
       }
-      const uint16 *g = kModernTextFont[c];
+      const uint16 *g = kModernTextFont[m];
       // tasti A B X Y: colori SNES come i tasti dell'HUD (HdHud_ButtonColor)
       uint32 ink = c >= 91 && c <= 94 ? HdHud_ButtonColor("ABXY"[c - 91]) : 0;
       // coloured names: the OoT colour on every line of the letter

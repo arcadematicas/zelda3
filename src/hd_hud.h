@@ -50,6 +50,12 @@ bool HdText_ModernActive(void);
 // Simbolo c del font del testo moderno (9 righe di bit, il bit alto della
 // larghezza a sinistra): larghezza, 0 se il simbolo e' quello del gioco
 int HdText_ModernGlyph(int c, const uint16 **bits);
+// Symbol of the modern font (US / Italian codes, from 105 the Spanish
+// letters) for code c of the dialogue font of the loaded language, -1 if none
+int HdText_ModernCode(int c);
+// The other way: code in the dialogue font of the loaded language of symbol m
+// of the modern font, -1 if that font does not have it
+int HdText_GameCode(int m);
 // Disegna il dialogo nel frame (come HdHud_Draw)
 void HdText_Draw(uint8 *pixels, int pitch, int width, int height, int scale);
 

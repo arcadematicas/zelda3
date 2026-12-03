@@ -3152,25 +3152,52 @@ static void BoxBlur1D(const int32 *src, int32 *dst, int n, int stride) {
   }
 }
 
-// Sums (r, g, b, how many) of the w x h rectangle at x0, y0 with two
+// A picture drawn bigger than the game (the world map with the HD Mode 7) is
+// blurred in cells of g_blur_step x g_blur_step pixels, the game's own pixels:
+// the same blur as on the rest of the game, and 16 times less work at 4x,
+// where the options menu over the map dropped to a few draws per second.
+// BlurRow gives the cells of the row y of the rectangle, BlurCol the offset
+// in it of the cell holding the pixel x
+static int g_blur_step = 1, g_blur_cells_w, *g_blur_col, g_blur_col_cap;
+
+static inline const int32 *BlurRow(const int32 *acc, int y) {
+  return acc + (y / g_blur_step) * g_blur_cells_w * 4;
+}
+#define BlurCol(x) g_blur_col[x]
+
+// Average (r, g, b, 1 or 0 if none) of the w x h rectangle at x0, y0 with two
 // horizontal and vertical passes of radius 3 (almost a gaussian), the HUD
-// left out of the average unless all; laid out w * 4 per row. NULL without
-// memory
+// left out of the average unless all; read with BlurRow and BlurCol. NULL
+// without memory
 static const int32 *BlurRect(const uint8 *pixels, int pitch, int x0, int y0, int w, int h, bool all) {
-  int n = w * h;
-  if (n > g_blur_cap) {
+  int step = IntMax(1, h / 224);
+  int cw = (w + step - 1) / step, ch = (h + step - 1) / step;
+  if (cw * ch > g_blur_cap) {
     free(g_blur_buf), free(g_blur_tmp);
-    g_blur_buf = malloc(n * 16);
-    g_blur_tmp = malloc(n * 16);
-    g_blur_cap = g_blur_buf && g_blur_tmp ? n : 0;
+    g_blur_buf = malloc(cw * ch * 16);
+    g_blur_tmp = malloc(cw * ch * 16);
+    g_blur_cap = g_blur_buf && g_blur_tmp ? cw * ch : 0;
     if (!g_blur_cap)
       return NULL;
   }
-  for (int y = 0; y < h; y++) {
+  if (w > g_blur_col_cap) {
+    free(g_blur_col);
+    g_blur_col = malloc(w * sizeof(int));
+    g_blur_col_cap = g_blur_col ? w : 0;
+    if (!g_blur_col)
+      return NULL;
+  }
+  for (int x = 0; x < w; x++)
+    g_blur_col[x] = x / step * 4;
+  g_blur_step = step, g_blur_cells_w = cw;
+  // one pixel per cell, the middle one: after the blur it is as good as
+  // the average of the cell, and step * step times less reading
+  for (int cy = 0; cy < ch; cy++) {
+    int y = IntMin(cy * step + step / 2, h - 1);
     const uint32 *row = (const uint32 *)(pixels + (y0 + y) * pitch) + x0;
-    int32 *b = g_blur_buf + y * w * 4;
-    for (int x = 0; x < w; x++, b += 4) {
-      uint32 c = row[x];
+    int32 *b = g_blur_buf + cy * cw * 4;
+    for (int cx = 0; cx < cw; cx++, b += 4) {
+      uint32 c = row[IntMin(cx * step + step / 2, w - 1)];
       bool ui = !all && IsHud(c);
       b[0] = ui ? 0 : (c >> 16) & 0xff;
       b[1] = ui ? 0 : (c >> 8) & 0xff;
@@ -3179,11 +3206,17 @@ static const int32 *BlurRect(const uint8 *pixels, int pitch, int x0, int y0, int
     }
   }
   for (int pass = 0; pass < 2; pass++) {
-    for (int y = 0; y < h; y++)
-      BoxBlur1D(g_blur_buf + y * w * 4, g_blur_tmp + y * w * 4, w, 1);
-    for (int x = 0; x < w; x++)
-      BoxBlur1D(g_blur_tmp + x * 4, g_blur_buf + x * 4, h, w);
+    for (int y = 0; y < ch; y++)
+      BoxBlur1D(g_blur_buf + y * cw * 4, g_blur_tmp + y * cw * 4, cw, 1);
+    for (int x = 0; x < cw; x++)
+      BoxBlur1D(g_blur_tmp + x * 4, g_blur_buf + x * 4, ch, cw);
   }
+  // averages (how many = 1), once per cell instead of once per pixel
+  for (int32 *b = g_blur_buf, *e = b + cw * ch * 4; b != e; b += 4)
+    if (b[3] > 1) {
+      float inv = 1.0f / b[3];
+      b[0] = (int32)(b[0] * inv), b[1] = (int32)(b[1] * inv), b[2] = (int32)(b[2] * inv), b[3] = 1;
+    }
   return g_blur_buf;
 }
 
@@ -3238,8 +3271,9 @@ static void DialogGlass(uint8 *pixels, int pitch, int width, int height) {
     return;
   for (int y = 0; y < h; y++) {
     uint32 *row = (uint32 *)(pixels + (y0 + y) * pitch) + x0;
-    const int32 *b = acc + y * w * 4;
-    for (int x = 0; x < w; x++, b += 4) {
+    const int32 *brow = BlurRow(acc, y);
+    for (int x = 0; x < w; x++) {
+      const int32 *b = brow + BlurCol(x);
       uint32 c = row[x];
       if (IsHud(c) || b[3] == 0)
         continue;
@@ -3310,19 +3344,20 @@ void HdFx_MenuBlur(uint8 *pixels, int pitch, int width, int height) {
   if (!acc)
     return;
   // during the dimmed pause the darkening is the pause one (HdMenu_Draw)
-  float keep = 1.0f - amount, dark = Host_PauseDimmed() ? 1.0f : 1.0f - 0.30f * amount;
+  float dark = Host_PauseDimmed() ? 1.0f : 1.0f - 0.30f * amount;
   g_blur_applied = amount, g_blur_dark = dark;
+  int ai = (int)(amount * 256), ki = 256 - ai, di = (int)(dark * 256);
   for (int y = 0; y < height; y++) {
     uint32 *row = (uint32 *)(pixels + y * pitch);
-    const int32 *b = acc + y * width * 4;
-    for (int x = 0; x < width; x++, b += 4) {
+    const int32 *brow = BlurRow(acc, y);
+    for (int x = 0; x < width; x++) {
+      const int32 *b = brow + BlurCol(x);
       uint32 c = row[x];
       if (IsHud(c) || b[3] == 0)
         continue;
-      float inv = amount / b[3];
-      int r = (int)((((c >> 16) & 0xff) * keep + b[0] * inv) * dark);
-      int g = (int)((((c >> 8) & 0xff) * keep + b[1] * inv) * dark);
-      int bl = (int)(((c & 0xff) * keep + b[2] * inv) * dark);
+      int r = ((((c >> 16) & 0xff) * ki + b[0] * ai) >> 8) * di >> 8;
+      int g = ((((c >> 8) & 0xff) * ki + b[1] * ai) >> 8) * di >> 8;
+      int bl = (((c & 0xff) * ki + b[2] * ai) >> 8) * di >> 8;
       row[x] = (c & 0xff000000) | HdFx_ClampByte(r) << 16 | HdFx_ClampByte(g) << 8 | HdFx_ClampByte(bl);
     }
   }
@@ -3331,24 +3366,24 @@ void HdFx_MenuBlur(uint8 *pixels, int pitch, int width, int height) {
 void HdFx_BlurAll(uint8 *pixels, int pitch, int width, int height, float amount) {
   if (amount <= 0)
     return;
+  // the game already blurred by HdFx_MenuBlur (inventory, or the same fade
+  // of the options menu) only gets what is missing
+  int hud_ai = (int)(amount * 256), game_ai = (int)((amount - g_blur_applied) * 256);
   const int32 *acc = BlurRect(pixels, pitch, 0, 0, width, height, true);
   if (!acc)
     return;
-  // the game already blurred by HdFx_MenuBlur (inventory, or the same fade
-  // of the options menu) only gets what is missing
-  float game = amount - g_blur_applied;
   for (int y = 0; y < height; y++) {
     uint32 *row = (uint32 *)(pixels + y * pitch);
-    const int32 *b = acc + y * width * 4;
-    for (int x = 0; x < width; x++, b += 4) {
+    const int32 *brow = BlurRow(acc, y);
+    for (int x = 0; x < width; x++) {
+      const int32 *b = brow + BlurCol(x);
       uint32 c = row[x];
-      float a = IsHud(c) ? amount : game;
-      if (a <= 0)
+      int a = IsHud(c) ? hud_ai : game_ai;
+      if (a <= 0 || b[3] == 0)
         continue;
-      float keep = 1.0f - a, inv = a / b[3];
-      int r = (int)(((c >> 16) & 0xff) * keep + b[0] * inv);
-      int g = (int)(((c >> 8) & 0xff) * keep + b[1] * inv);
-      int bl = (int)((c & 0xff) * keep + b[2] * inv);
+      int r = (((c >> 16) & 0xff) * (256 - a) + b[0] * a) >> 8;
+      int g = (((c >> 8) & 0xff) * (256 - a) + b[1] * a) >> 8;
+      int bl = ((c & 0xff) * (256 - a) + b[2] * a) >> 8;
       row[x] = (c & 0xff000000) | HdFx_ClampByte(r) << 16 | HdFx_ClampByte(g) << 8 | HdFx_ClampByte(bl);
     }
   }

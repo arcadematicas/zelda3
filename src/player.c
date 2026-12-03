@@ -186,7 +186,8 @@ static void Link_CheckMeltedIce(void) {
 // il negozio della strega da' la pozione d'oro come la blu (oggetto 0x30):
 // g_gold_potion_next lo chiede, g_gold_potion_receipt vale per l'oggetto
 // ricevuto adesso (bottiglia, colore e messaggio)
-bool g_gold_potion_next, g_gold_potion_receipt;
+// g_gold_potion_receipt: in free RAM (variables.h), kept by quick saves and the rewind
+bool g_gold_potion_next;
 // g_link_dive_wait: in free RAM (variables.h)
 
 void Link_Main() {  // 878000

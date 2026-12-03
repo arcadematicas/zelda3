@@ -240,6 +240,84 @@ static int QuestFirst(void) {
 // ---------------------------------------------------------------------------
 // Names
 
+// Spanish: the names of the GBA version (its dialogues and the list of its
+// ending), the others as in the Spanish translation of pull request #2.
+// Capitals without accents: the fonts have no accented capitals
+static const char *BottleNameEs(int b) {
+  static const char *const k[9] = {
+    "SETA", "BOTELLA", "POCION ROJA", "POCION VERDE", "POCION AZUL",
+    "HADA", "ABEJA", "ABEJA DORADA", "POCION DORADA",
+  };
+  return b >= 1 && b <= 9 ? k[b - 1] : "";
+}
+
+static const char *ItemNameEs(int item) {
+  bool ext = Hud_ExtendedInventory();
+  if (ext && item >= kHudItem_Bottle1 && item <= kHudItem_Bottle4)
+    return BottleNameEs(link_bottle_info[item - kHudItem_Bottle1]);
+  if (!ext && item == kHudItem_BottleOld) {
+    int i = link_item_bottle_index;
+    return i >= 1 && i <= 4 ? BottleNameEs(link_bottle_info[i - 1]) : "";
+  }
+  switch (item) {
+  case 1: return link_item_bow == 2 ? "ARCO Y FLECHAS" : link_item_bow == 4 ? "ARCO Y FLECHAS DE PLATA" : "ARCO";
+  case 2: return link_item_boomerang == 2 ? "BUMERAN MAGICO" : "BUMERAN";
+  case 3: return "GANCHO";
+  case 4: return "BOMBAS";
+  case 5: return link_item_mushroom != 1 ? "POLVOS MAGICOS" : "SETA";
+  case 6: return "CETRO DE FUEGO";
+  case 7: return "CETRO DE HIELO";
+  case 8: return "MEDALLON DE LA LLAMARADA";
+  case 9: return "MEDALLON DE LA HELADA";
+  case 10: return "MEDALLON DEL TEMBLOR";
+  case 11: return "LINTERNA";
+  case 12: return "MARTILLO MAGICO";
+  case 13: return link_item_flute != 1 ? "OCARINA" : "PALA";
+  case 14: return "RED";
+  case 15: return "LIBRO DE MUDORA";
+  case 16: return "PALA";
+  case 17: return "VARA DE SOMARIA";
+  case 18: return "VARA DE BYRNA";
+  case 19: return "CAPA MAGICA";
+  case 20: return link_item_mirror != 1 ? "ESPEJO MAGICO" : "";
+  }
+  return "";
+}
+
+static const char *QuestNameEs(int what) {
+  switch (what) {
+  case kHudQuest_Sword: {
+    static const char *const k[4] = { "ESPADA DEL GUERRERO", "ESPADA MAESTRA", "ESPADA TEMPLADA", "ESPADA DORADA" };
+    int t = link_sword_type;
+    return t >= 1 && t <= 4 ? k[t - 1] : "";
+  }
+  case kHudQuest_Shield: {
+    static const char *const k[3] = { "ESCUDO DEL GUERRERO", "ESCUDO ROJO", "ESCUDO ESPEJO" };
+    int t = link_shield_type;
+    return t >= 1 && t <= 3 ? k[t - 1] : "";
+  }
+  case kHudQuest_Armor: {
+    static const char *const k[3] = { "TUNICA VERDE", "COTA DE MALLA AZUL", "COTA DE MALLA ROJA" };
+    return k[link_armor <= 2 ? link_armor : 0];
+  }
+  case kHudQuest_Boots: return !link_item_boots ? "" : "ZAPATOS DE PEGASO";
+  case kHudQuest_Gloves:
+    if (!link_item_gloves) return "";
+    return link_item_gloves >= 2 ? "GUANTE DEL TITAN" : "GUANTE DE FUERZA";
+  case kHudQuest_Flippers: return !link_item_flippers ? "" : "ALETAS DE ZORA";
+  case kHudQuest_MoonPearl: return !link_item_moon_pearl ? "" : "PERLA DE LA LUNA";
+  case kHudQuest_HeartPieces: return "PIEZAS DE CORAZON";
+  case kHudQuest_Mushroom: return !QuestMushroom() ? "" : "SETA";
+  case kHudQuest_Map: return !Hud_GetQuestIconTiles(what) ? "" : "MAPA";
+  case kHudQuest_Compass: return !Hud_GetQuestIconTiles(what) ? "" : "BRUJULA";
+  case kHudQuest_BigKey: return !Hud_GetQuestIconTiles(what) ? "" : "LLAVE MAESTRA";
+  case kHudQuest_Pendant0: return !Hud_GetQuestIconTiles(what) ? "" : "COLGANTE DE LA SABIDURIA";
+  case kHudQuest_Pendant1: return !Hud_GetQuestIconTiles(what) ? "" : "COLGANTE DE LA FUERZA";
+  case kHudQuest_Pendant2: return !Hud_GetQuestIconTiles(what) ? "" : "COLGANTE DEL VALOR";
+  }
+  return "";
+}
+
 static const char *BottleNameEn(int b) {
   static const char *const k[9] = {
     "MUSHROOM", "BOTTLE", "RED POTION", "GREEN POTION", "BLUE POTION",
@@ -283,7 +361,7 @@ static const char *ItemNameEn(int item) {
 
 // Name of an item, in one line
 static void ItemName(int item, char *out, int size) {
-  const char *s = HudIt_Active() ? HudIt_ItemNameFor(item) : ItemNameEn(item);
+  const char *s = HudIt_Active() ? HudIt_ItemNameFor(item) : HudEs_Active() ? ItemNameEs(item) : ItemNameEn(item);
   int n = 0;
   for (; *s && n < size - 1; s++)
     out[n++] = *s == '\n' ? ' ' : *s;
@@ -291,6 +369,8 @@ static void ItemName(int item, char *out, int size) {
 }
 
 static const char *QuestName(int what) {
+  if (HudEs_Active())
+    return QuestNameEs(what);
   bool it = HudIt_Active();
   switch (what) {
   case kHudQuest_Sword: {
@@ -344,6 +424,12 @@ static const char *const kCrystalEn[13] = {
   [9] = "ICE PALACE CRYSTAL", [11] = "THIEVES' TOWN CRYSTAL",
   [12] = "TURTLE ROCK CRYSTAL",
 };
+static const char *const kCrystalEs[13] = {
+  [5] = "CRISTAL RUINAS DEL PANTANO", [6] = "CRISTAL PALACIO OSCURO",
+  [7] = "CRISTAL GRUTA DE LAS MARISMAS", [8] = "CRISTAL BOSQUE DE OSAMENTAS",
+  [9] = "CRISTAL PALACIO DEL HIELO", [11] = "CRISTAL CUEVA DE LOS BANDIDOS",
+  [12] = "CRISTAL ROCA DE LA TORTUGA",
+};
 static const uint8 kCrystalNumber[13] = { [5] = 2, [6] = 1, [7] = 6, [8] = 3, [9] = 5, [11] = 4, [12] = 7 };
 
 static bool NameFits(const char *name);
@@ -352,8 +438,8 @@ static void CrystalName(int what, char *out, int size) {
   out[0] = 0;
   if (!Hud_GetQuestIconTiles(what))
     return;
-  bool it = HudIt_Active();
-  const char *const *names = it ? kCrystalIt : kCrystalEn;
+  bool it = HudIt_Active(), es = HudEs_Active();
+  const char *const *names = it ? kCrystalIt : es ? kCrystalEs : kCrystalEn;
   bool all_fit = true;
   for (int d = 5; d < 13; d++)
     if (names[d] && !NameFits(names[d]))
@@ -364,7 +450,7 @@ static void CrystalName(int what, char *out, int size) {
       if (all_fit)
         snprintf(out, size, "%s", names[d]);
       else
-        snprintf(out, size, it ? "CRISTALLO %d" : "CRYSTAL %d", kCrystalNumber[d]);
+        snprintf(out, size, it ? "CRISTALLO %d" : es ? "CRISTAL %d" : "CRYSTAL %d", kCrystalNumber[d]);
       return;
     }
 }
@@ -377,6 +463,10 @@ static const char *const kLongestIt[] = {
 static const char *const kLongestEn[] = {
   "BOW AND SILVER ARROWS", "PENDANT OF WISDOM", "PENDANT OF COURAGE",
   "BUG-CATCHING NET", "MAGICAL BOOMERANG", "FIGHTER'S SHIELD",
+};
+static const char *const kLongestEs[] = {
+  "ARCO Y FLECHAS DE PLATA", "MEDALLON DE LA LLAMARADA", "COLGANTE DE LA SABIDURIA",
+  "COTA DE MALLA AZUL", "ESPADA DEL GUERRERO", "ESCUDO DEL GUERRERO",
 };
 
 // ---------------------------------------------------------------------------
@@ -585,6 +675,12 @@ static int FontCode(char ch) {
 
 enum { kSpaceW = 3 };
 
+// Code of a character in the game font of the loaded language (the Spanish
+// one has other codes), -1 if it has none (drawn as a space)
+static int GameCode(char ch) {
+  return HdText_GameCode(FontCode(ch));
+}
+
 // Modern text off: the dialogue font of the game (16 rows, 2 bits a pixel)
 static const uint8 *g_gf_data, *g_gf_width;
 static int g_gf_count, g_gf_top, g_gf_h;
@@ -599,7 +695,7 @@ static bool GameFontLoad(void) {
     g_gf_data = data.ptr, g_gf_width = width.ptr, g_gf_count = (int)width.size;
     int top = 16, bottom = -1;
     for (int c = 0; c < 26; c++)
-      for (int r = 0; r < 16; r++)
+      for (int r = 0; r < 16 && HdText_GameCode(c) == c; r++)
         for (int i = 0; i < 8; i++)
           if (HdFx_GameGlyphPixel(g_gf_data, c, r, i))
             top = IntMin(top, r), bottom = IntMax(bottom, r);
@@ -630,7 +726,7 @@ static int TextW(const char *s) {
   int w = 0;
   if (UseGameFont()) {
     for (; *s; s++)
-      w += GameAdvance(FontCode(*s));
+      w += GameAdvance(GameCode(*s));
     return w ? w - 1 : 0;
   }
   for (; *s; s++) {
@@ -647,7 +743,7 @@ static int TextW(const char *s) {
 static void Text(const char *s, int x, int y, int fp, uint32 col) {
   if (UseGameFont()) {
     for (; *s; s++) {
-      int code = FontCode(*s);
+      int code = GameCode(*s);
       if (code >= 0 && code < g_gf_count)
         for (int r = 0; r < g_gf_h; r++)
           for (int i = 0; i < 8; i++) {
@@ -794,7 +890,7 @@ static int NameFontPixel(void) {
   if (UseGameFont())
     return s;
   int longest = 1;
-  const char *const *l = HudIt_Active() ? kLongestIt : kLongestEn;
+  const char *const *l = HudIt_Active() ? kLongestIt : HudEs_Active() ? kLongestEs : kLongestEn;
   for (int i = 0; i < 6; i++)
     longest = IntMax(longest, TextW(l[i]));
   int fp = IntMin((kGridW - 10) * s / longest, (kBarH - 6) * s / 7);
@@ -887,7 +983,7 @@ static void DrawItemsPage(float x, float y) {
       n = n > 99 ? 99 : n;
       if (n >= 10) buf[0] = '0' + n / 10, buf[1] = '0' + n % 10, buf[2] = 0;
       else buf[0] = '0' + n, buf[1] = 0;
-      bool yellow = (enhanced_features0 & kFeatures0_ShowMaxItemsInYellow) && n == max;
+      bool yellow = (HdMenu_Features0() & kFeatures0_ShowMaxItemsInYellow) && n == max;
       Digits(buf, sx + kSlot - 2, sy + kSlot - 2, yellow ? 0xffde52 : 0xf8f8f8);
     }
     // buttons the item is on (none with Y alone: the cursor is the Y item)
@@ -925,10 +1021,11 @@ static void DrawItemsPage(float x, float y) {
 
 static void DrawQuestPage(float x, float y) {
   BuildQuestLayout();
-  bool it = HudIt_Active();
+  bool it = HudIt_Active(), es = HudEs_Active();
   float rx0 = x + kQuestGridW + 12, rcx = (rx0 + x + kGridW) / 2, lcx = x + kQuestGridW / 2.0f;
-  const char *le = it ? "EQUIPAGGIAMENTO" : "EQUIPMENT", *ld = it ? "OGGETTI LABIRINTO" : "DUNGEON ITEMS";
-  const char *lp = it ? "AMULETI" : "PENDANTS", *lc = it ? "CRISTALLI" : "CRYSTALS";
+  const char *le = it ? "EQUIPAGGIAMENTO" : es ? "EQUIPO" : "EQUIPMENT";
+  const char *ld = it ? "OGGETTI LABIRINTO" : es ? "OBJETOS DE MAZMORRA" : "DUNGEON ITEMS";
+  const char *lp = it ? "AMULETI" : es ? "COLGANTES" : "PENDANTS", *lc = it ? "CRISTALLI" : es ? "CRISTALES" : "CRYSTALS";
   SmallText(le, lcx - SmallW(le) / 2.0f, y, kColInkSoft);
   if (InDungeon() && !g_config.modern_map)
     SmallText(ld, lcx - SmallW(ld) / 2.0f, y + kQDungeonHead, kColInkSoft);
@@ -1247,10 +1344,13 @@ static void DrawPage(int page, float x, float y) {
 }
 
 static const char *PageName(int page) {
-  bool it = HudIt_Active();
+  bool it = HudIt_Active(), es = HudEs_Active();
   if (page == kPageMap)
-    return it ? "MAPPA" : "MAP";
-  return page == kPageItems ? (it ? "STRUMENTO" : "ITEMS") : (it ? "AVVENTURA" : "QUEST");
+    return it ? "MAPPA" : es ? "MAPA" : "MAP";
+  // the quest as in the list at the end of the GBA ending ("LA AVENTURA")
+  if (page != kPageItems)
+    return it ? "AVVENTURA" : es ? "AVENTURA" : "QUEST";
+  return it ? "STRUMENTO" : es ? "OBJETOS" : "ITEMS";
 }
 
 static int TabH(void) {
