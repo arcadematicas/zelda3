@@ -115,7 +115,7 @@ static void OnRuntimeEvent(const rc_runtime_event_t *ev) {
   SetUnlockedIndex(index);
   SaveProgress();
 
-  HdMenu_ShowAchievement(kHdAchievementDefs[index].title);
+  HdMenu_ShowAchievement(kHdAchievementDefs[index].title, kHdAchievementDefs[index].id);
 }
 
 void HdAchievements_Init(void) {

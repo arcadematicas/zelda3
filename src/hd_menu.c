@@ -30,6 +30,7 @@
 #include "audio.h"
 #include "misc.h"
 #include "hd_achievements.h"
+#include "third_party/stb/stb_image.h"
 
 void ZeldaApuLock();
 void ZeldaApuUnlock();
@@ -81,6 +82,7 @@ static char g_message[96];
 static int g_message_timer;
 // the message was given by the options menu: the game ones stay under it
 static bool g_message_menu;
+static uint32_t g_achievement_badge_id;
 static bool g_menu_modern; // menu col font del testo moderno
 static int g_open_anim;    // fotogrammi dall'apertura (discesa del riquadro)
 static bool g_last_input_pad;  // ultimo tasto premuto sul pad (non sulla tastiera)
@@ -498,6 +500,7 @@ void HdMenu_ShowMessage(const char *msg) {
   snprintf(g_message, sizeof(g_message), "%s", Tr(msg));
   g_message_timer = 150;
   g_message_menu = g_menu_open;
+  g_achievement_badge_id = 0;
 }
 
 void HdMenu_AfterFrame(void) {
@@ -507,10 +510,11 @@ void HdMenu_AfterFrame(void) {
     g_message_timer--;
 }
 
-void HdMenu_ShowAchievement(const char *title) {
+void HdMenu_ShowAchievement(const char *title, uint32_t id) {
   char buf[96];
   snprintf(buf, sizeof(buf), "%s: %s", Tr("Obiettivo sbloccato"), title);
   HdMenu_ShowMessage(buf);
+  g_achievement_badge_id = id;
   // Aviso retro: mismo efecto de "objeto conseguido" del juego.
   sound_effect_1 = Link_CalculateSfxPan() | 0x1b;
 }
@@ -984,6 +988,16 @@ static void SaveSettings() {
   AddIni(v, &n, "[Graphics]", "OfficialArtwork", "%d", g_config.official_artwork);
   AddIni(v, &n, "[Graphics]", "TriforceTitle", "%d", g_config.triforce_title);
   AddIni(v, &n, "[Graphics]", "Fullscreen", "%d", Host_GetDisplayMode());
+  AddIni(v, &n, "[Graphics]", "WindowScale", "%d", g_config.window_scale);
+  AddIni(v, &n, "[Graphics]", "LinearFiltering", "%d", g_config.linear_filtering);
+  AddIni(v, &n, "[Graphics]", "NewRenderer", "%d", g_config.new_renderer);
+  AddIni(v, &n, "[Graphics]", "DisableFrameDelay", "%d", g_config.disable_frame_delay);
+  AddIniStr(v, &n, "[Graphics]", "OutputMethod",
+            (g_config.output_method == kOutputMethod_OpenGL ||
+             g_config.output_method == kOutputMethod_OpenGL_ES) ? "OpenGL" : "SDL");
+  AddIniStr(v, &n, "[Graphics]", "ExtendedAspectRatio",
+            g_config.extended_aspect_ratio >= 90 ? "18:9, unchanged_sprites, extend_y" :
+            g_config.extended_aspect_ratio >= 60 ? "16:9, unchanged_sprites, extend_y" : "4:3");
   AddIni(v, &n, "[General]", "DisplayPerfInTitle", "%d", g_config.display_perf_title);
   AddIni(v, &n, "[General]", "Autosave", "%d", g_config.autosave);
   AddIni(v, &n, "[Features]", "LakeClearing", "%d", g_config.lake_clearing);
@@ -1303,6 +1317,20 @@ static void BuildItemsRaw(void) {
     AddHeader("Prestazioni");
     AddGfx(25, kGfxInGame);
     AddGfx(3, kGfxInGame);
+    AddHeader("Pantalla y render");
+    snprintf(buf, sizeof(buf), "%s", g_config.window_scale == 0 ? "Auto" : "");
+    if (g_config.window_scale != 0)
+      snprintf(buf, sizeof(buf), "x%d", g_config.window_scale);
+    AddItem(120, "Escala de ventana", buf);
+    AddItem(121, "Relación de aspecto",
+            g_config.extended_aspect_ratio >= 90 ? "18:9" :
+            g_config.extended_aspect_ratio >= 60 ? "16:9" : "4:3");
+    AddItem(122, "Filtro lineal/CRT", YesNo(g_config.linear_filtering));
+    AddItem(123, "Renderer", (g_config.output_method == kOutputMethod_OpenGL ||
+                              g_config.output_method == kOutputMethod_OpenGL_ES) ? "OpenGL" : "SDL");
+    AddItem(124, "PPU optimizada", YesNo(g_config.new_renderer));
+    AddItem(125, "Disable frame delay", YesNo(g_config.disable_frame_delay));
+    AddItem(126, "Aplicar y reiniciar", NULL);
     AddHeader("Lingua");
     AddItem(101, "Lingua", LanguageName(CurrentLanguage()));
     break;
@@ -1583,7 +1611,30 @@ static void Activate(int id, int dir) {
     }
     break;
   case kPage_Game:
-    if (id == 100) {
+    if (id == 120) {
+      g_config.window_scale = g_config.window_scale >= 10 ? 0 : g_config.window_scale + 1;
+      HdMenu_ShowMessage("Reinicia el juego para aplicar la escala");
+    } else if (id == 121) {
+      g_config.extended_aspect_ratio = g_config.extended_aspect_ratio >= 90 ? 0 :
+                                       g_config.extended_aspect_ratio >= 60 ? 96 : 71;
+      HdMenu_ShowMessage("Reinicia el juego para aplicar el aspecto");
+    } else if (id == 122) {
+      g_config.linear_filtering = !g_config.linear_filtering;
+      HdMenu_ShowMessage("Reinicia el juego para aplicar el filtro");
+    } else if (id == 123) {
+      g_config.output_method = (g_config.output_method == kOutputMethod_OpenGL ||
+                                g_config.output_method == kOutputMethod_OpenGL_ES) ? 0 : 2;
+      HdMenu_ShowMessage("Reinicia el juego para aplicar el renderer");
+    } else if (id == 124) {
+      g_config.new_renderer = !g_config.new_renderer;
+      HdMenu_ShowMessage("Reinicia el juego para aplicar la PPU");
+    } else if (id == 125) {
+      g_config.disable_frame_delay = !g_config.disable_frame_delay;
+      HdMenu_ShowMessage("Reinicia el juego para aplicar el frame delay");
+    } else if (id == 126) {
+      SaveSettings();
+      Host_Quit();
+    } else if (id == 100) {
       g_config.text_speed = (g_config.text_speed + (dir < 0 ? 2 : 1)) % 3;
       g_text_speed = g_config.text_speed;
     } else if (id == 101) {
@@ -1949,6 +2000,7 @@ static void DrawPanel(Canvas *cv, int x, int y, int w, int h, uint32 color, floa
 
 // Short message: the same card as the hints, on their row or just above them
 // when they are shown (it does not cover them)
+static void BlendPixel(Canvas *cv, int x, int y, uint32 c, float a);
 static void DrawMessage(Canvas *cv) {
   const char *msg = g_rewinding ? Tr("Riavvolgimento") : g_message;
   if (!g_rewinding && (!g_message_timer || !g_message[0]))
@@ -1957,10 +2009,28 @@ static void DrawMessage(Canvas *cv) {
   // save loaded) waits for it to close
   if (!g_rewinding && g_menu_open && !g_message_menu)
     return;
-  int w = TextWidth(msg) + 16;
+  int badge = g_achievement_badge_id ? 20 : 0;
+  int w = TextWidth(msg) + 16 + badge;
   int x = (cv->width - w) / 2, y = g_hints_top >= 0 ? g_hints_top - 3 - 20 : cv->height - 24;
   DrawPanel(cv, x, y, w, 20, 0x101020, 0.70f);
-  DrawText(cv, x + 8, y + 1, msg, 0xf8e070);
+  if (g_achievement_badge_id) {
+    char path[64];
+    snprintf(path, sizeof(path), "saves/badges/%u.png", (unsigned)g_achievement_badge_id);
+    int iw, ih, n;
+    unsigned char *img = stbi_load(path, &iw, &ih, &n, 4);
+    if (img) {
+      for (int yy = 0; yy < 16; yy++) {
+        for (int xx = 0; xx < 16; xx++) {
+          int sx = xx * iw / 16, sy = yy * ih / 16;
+          unsigned char *p = img + (sy * iw + sx) * 4;
+          uint32 c = (uint32)p[0] << 16 | (uint32)p[1] << 8 | p[2];
+          BlendPixel(cv, x + 4 + xx, y + 2 + yy, c, p[3] / 255.0f);
+        }
+      }
+      stbi_image_free(img);
+    }
+  }
+  DrawText(cv, x + 8 + badge, y + 1, msg, 0xf8e070);
 }
 
 // Pixel mescolato con quello sotto (a = opacita')
