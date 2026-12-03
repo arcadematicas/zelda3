@@ -3,7 +3,7 @@
 
 extern const uint8 kSwimmingTab1[4];
 extern const uint8 kSwimmingTab2[2];
-extern bool g_gold_potion_next, g_gold_potion_receipt;
+extern bool g_gold_potion_next;
 // tavolozze degli sprite della pozione d'oro (calderone nella bottega e
 // bottiglia sollevata): i colori li mette GoldPotion_SetPalette
 enum { kGoldPotion_SprPal = 3, kGoldPotion_BottlePal = 0 };
@@ -120,8 +120,8 @@ bool Link_ItemButtonHeld(int btn);
 bool Link_RodWalks(void);
 bool Link_BowWalks(void);
 bool Link_ItemWalks(void);
-// FsaItems: hammer, bow or rod held down (no shield meanwhile)
-bool Link_ItemChargeHeld(void);
+// The side the shield covers (0 up, 2 down, 4 left, 6 right), as in FSA with FsaItems
+uint8 Link_ShieldDirection(void);
 void LinkRod_CancelInDoorway(void);
 // charged hammer (FsaItems): true during the swing of a charged blow
 bool Link_HammerBlowCharged(void);

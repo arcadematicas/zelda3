@@ -4,6 +4,7 @@
 #include <string.h>
 #include "screens_it.h"
 #include "hud_it.h"
+#include "hd_fx.h"
 #include "zelda_rtl.h"
 #include "variables.h"
 #include "snes/ppu.h"
@@ -201,6 +202,31 @@ bool ScreensIt_EndingScene(int scene, const uint8 *orig, const uint8 *orig_end,
   return true;
 }
 
+// The captions of the ending are put in the middle with whole tiles
+// (PutEndingLine): one with an odd number of letters is half a tile left of
+// the middle, and the lines of a scene were not centred on each other. Read
+// from the map (also after a saved state): a row whose letters start where
+// PutEndingLine puts an odd number of them is drawn 4 pixels further right
+int ScreensIt_Bg3LineShift(const Ppu *ppu, int line) {
+  if (!HudIt_Active() || !HdFx_EndingScene())
+    return 0;
+  const BgLayer *bg = &ppu->bgLayer[2];
+  // screen line 0 is line 1 of the background (as HdWorld_Composite)
+  int y = (line + bg->vScroll) & (bg->tilemapHigher ? 511 : 255);
+  int row = y >> 3;
+  const uint16 *map = &ppu->vram[(bg->tilemapAdr + (row & 31) * 32 + (row & 32 ? (bg->tilemapWider ? 0x800 : 0x400) : 0)) & 0x7fff];
+  // the blank of the row: its first entry (the captions never reach it)
+  int c0 = 1, c1 = 31;
+  while (c0 < 32 && map[c0] == map[0])
+    c0++;
+  while (c1 > c0 && map[c1] == map[0])
+    c1--;
+  if (c0 >= 32)
+    return 0;
+  int len = c1 - c0 + 1;
+  return (len & 1) && c0 == (32 - len) / 2 ? 4 : 0;
+}
+
 // Storia dell'avventura in fondo ai titoli di coda (righe di
 // kEnding_Credits_Offs). Le cifre delle vite vanno due caselle piu' a destra
 // che nell'originale, perche' "TANA DEI LADRONI" e "ROCCA TARTARUGA" non ci
@@ -255,10 +281,16 @@ const uint8 *ScreensIt_CreditsRow(int row) {
       // numero (cifra grande, parte di sopra), spazio, nome
       col = 8;
       *p++ = 84 + i;
-    } else {
+    } else if (enhanced_features0 & kFeatures0_GbaMinorFixes) {
       // "L" rossa come sulla GBA al posto di "LEVEL", poi la cifra di sotto
       col = 7;
       *p++ = EndingChar('L', kFontRed);
+      *p++ = 122 + i;
+    } else {
+      // "LIVELLO" in red where the SNES has "LEVEL": it ends right before
+      // the digit, as there
+      col = 1;
+      p = PutCreditsText(p, "LIVELLO", kFontRed);
       *p++ = 122 + i;
     }
     *p++ = 159;
@@ -287,6 +319,7 @@ enum { kEndW = 64, kEndH = 16, kEndTheEndHash = 0x60223b15 };
 
 static uint16 g_end_saved[16][16];
 static uint8 g_end_moved;  // logo sprites moved right (bit i: OAM entry i)
+static uint16 g_end_oam_saved[4], g_end_oam_high;  // their x before the move
 enum { kEndShift = (kDigitsColumn - 0x19) * 8 };  // as far as the deaths digits
 static uint16 g_end_adr;
 static bool g_end_changed;
@@ -770,9 +803,52 @@ static void TrademarkAfterRender(Ppu *ppu) {
   g_tm_adr = -1;
 }
 
+// ---------------------------------------------------------------------------
+// Wide title screen: the landscape behind the title is made for 256 pixels
+// (BG2, 64x64 map at 0: only the first 32 columns are used, the other screen
+// is black). On a wide screen it is laid out again with the game's own map
+// entries: the mountains and the left part of the lake (columns 0-17) go to
+// the left edge, the castle and the right part (columns 18-31) to the right
+// edge, and the middle gets more of the plain sky, trees and lake of
+// columns 18-19 (the lake rows repeat every 2 columns, an even number of
+// columns keeps them in step). The logo, the sword and the copyright line
+// stay in the middle. Up to 18:9 (96 pixels a side, 56 of the 64 columns);
+// 4:3 is untouched. As the subtitle, the map changes only while the PPU
+// draws, and only when the whole first screen is the title's landscape
+
+enum { kWideHash = 0x3864e7f4, kWideSplit = 18 };
+
+static uint16 g_wide_saved[2048];  // the two top screens of the map
+static bool g_wide_changed;
+
+static void TitleWideBeforeRender(Ppu *ppu) {
+  const BgLayer *bg = &ppu->bgLayer[1];
+  int e = (IntMax(ppu->extraLeftCur, ppu->extraRightCur) + 7) >> 3;
+  if (e == 0 || 32 + 2 * e > 64 || ppu->mode != 1 || bg->tilemapAdr != 0 ||
+      !bg->tilemapWider || bg->hScroll != 0 ||
+      Fnv1a((const uint8 *)ppu->vram, 1024 * sizeof(uint16)) != kWideHash)
+    return;
+  memcpy(g_wide_saved, ppu->vram, sizeof(g_wide_saved));
+  for (int d = -e; d < 32 + e; d++) {
+    int s = d < kWideSplit - e ? d + e :
+            d >= kWideSplit + e ? d - e : kWideSplit + ((d - kWideSplit + e) & 1);
+    int c = d & 63;
+    for (int r = 0; r < 32; r++)
+      ppu->vram[(c >> 5) * 1024 + r * 32 + (c & 31)] = g_wide_saved[r * 32 + s];
+  }
+  g_wide_changed = true;
+}
+
+static void TitleWideAfterRender(Ppu *ppu) {
+  if (g_wide_changed)
+    memcpy(ppu->vram, g_wide_saved, sizeof(g_wide_saved));
+  g_wide_changed = false;
+}
+
 void ScreensIt_BeforeRender(Ppu *ppu) {
   g_end_changed = false;
   g_logo_changed = false;
+  TitleWideBeforeRender(ppu);
   SubtitleBeforeRender(ppu);
   TrademarkBeforeRender(ppu);
   if (HudIt_Active() && main_module_index == 0)
@@ -791,14 +867,22 @@ void ScreensIt_BeforeRender(Ppu *ppu) {
   WriteEnd(ppu, out);
   g_end_changed = true;
   // the four sprites of the logo (Credits_HangForever: tiles 0x00-0x06 of the
-  // second table) move right as much as the deaths digits, for this frame
+  // second table) move right as much as the deaths digits, for this frame.
+  // On a wide screen also as much as the band on the right: the same distance
+  // from the right edge as in 4:3 (the texts stay in the middle)
+  int shift = kEndShift + ppu->extraRightCur;
   g_end_moved = 0;
+  g_end_oam_high = ppu->oam[0x100];
   for (int i = 0; i < 4; i++)
     if ((ppu->oam[i * 2 + 1] & 0x1ff) == 0x100 + i * 2) {
-      if (ppu->objXValid)
-        ppu->objX[i] += kEndShift;
-      else
-        ppu->oam[i * 2] = (ppu->oam[i * 2] & 0xff00) | (uint8)(ppu->oam[i * 2] + kEndShift);
+      if (ppu->objXValid) {
+        ppu->objX[i] += shift;
+      } else {
+        g_end_oam_saved[i] = ppu->oam[i * 2];
+        int x = ((ppu->oam[i * 2] & 0xff) | (ppu->oam[0x100] >> (i * 2) & 1) << 8) + shift;
+        ppu->oam[i * 2] = (ppu->oam[i * 2] & 0xff00) | (uint8)x;
+        ppu->oam[0x100] = (ppu->oam[0x100] & ~(1 << (i * 2))) | (x >> 8 & 1) << (i * 2);
+      }
       g_end_moved |= 1 << i;
     }
 }
@@ -806,13 +890,17 @@ void ScreensIt_BeforeRender(Ppu *ppu) {
 void ScreensIt_AfterRender(Ppu *ppu) {
   TrademarkAfterRender(ppu);
   SubtitleAfterRender(ppu);
+  TitleWideAfterRender(ppu);
   if (g_logo_changed) {
     memcpy(&ppu->vram[g_logo_adr], g_logo_saved, sizeof(g_logo_saved));
     g_logo_changed = false;
   }
-  for (int i = 0; i < 4; i++)
-    if (g_end_moved >> i & 1 && !ppu->objXValid)
-      ppu->oam[i * 2] = (ppu->oam[i * 2] & 0xff00) | (uint8)(ppu->oam[i * 2] - kEndShift);
+  if (g_end_moved && !ppu->objXValid) {
+    for (int i = 0; i < 4; i++)
+      if (g_end_moved >> i & 1)
+        ppu->oam[i * 2] = g_end_oam_saved[i];
+    ppu->oam[0x100] = g_end_oam_high;
+  }
   g_end_moved = 0;
   if (!g_end_changed || ppu->objTileAdr2 != g_end_adr)
     return;

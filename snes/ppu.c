@@ -1953,8 +1953,13 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
     bool is_shadow = (oam1 >> 9 & 7) == 4 && ((oam1 & 0x1ff) == 0x6c || (oam1 & 0x1ff) == 0x38);
     const uint8 *ice = NULL;
     if (ppu->objIce[(index >> 1) & 127]) {
-      ice = ppu->iceRemap;
+      ice = ppu->iceRemap[ppu->objIce[(index >> 1) & 127] - 1];
       z = 0x80 + 16 * 2 + (prio << 8);
+    }
+    uint8 recolor = ppu->objRecolor[(index >> 1) & 127];
+    if (recolor) {
+      ice = ppu->recolorRemap[recolor >> 4 & 1];
+      z = 0x80 + 16 * ((recolor & 15) - 1) + (prio << 8);
     }
     // grey of the GBA: colour 5 (the outline) darker, all the others the same
     static const uint8 kObjGreyRemap[16] = { 0, 0, 0, 0, 0, 0x10 };
@@ -1996,6 +2001,8 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
           dst[0] = z + (ice ? ice[pixel] : pixel);
           ppu->objShadowLine[bx] = cast;
           game_shadow[bx] = is_shadow;
+        } else if (pixel != 0 && cast) {
+          ppu->objShadowLine[bx] = cast;  // hidden by a sprite in front: still casts its shadow
         }
       }
       continue;
@@ -2033,6 +2040,10 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
             dst[0] = z + (ice ? ice[pixel] : pixel);
             ppu->objShadowLine[bx] = cast;
             game_shadow[bx] = is_shadow;
+          } else if (pixel != 0 && cast) {
+            // a sprite hidden by one in front of it (a bird flying over
+            // someone) still casts its shadow: the one in front only covers it
+            ppu->objShadowLine[bx] = cast;
           }
         }
       }

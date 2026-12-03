@@ -1553,6 +1553,18 @@ bool Ancilla_CheckSpriteCollision_Single(int k, int j) {  // 888dae
   if (!CheckIfHitBoxesOverlap(&hb))
     return false;
 
+  // the Ice Rod freezes an enemy's bomb instead of setting it off (Bombs_Freeze;
+  // "Burn and freeze interaction", not under the rain)
+  if (ancilla_type[k] == 0xb && sprite_type[j] == 0x4a && sprite_C[j] == 1 &&
+      (enhanced_features0 & kFeatures0_BurnAndFreeze) &&
+      !HdBurn_RainAt(Sprite_GetX(j) + 8, Sprite_GetY(j) + 8)) {
+    if (!sprite_unk5[j]) {
+      sprite_unk5[j] = 1;
+      SpriteSfx_QueueSfx2WithPan(j, 15);
+    }
+    return true;
+  }
+
   bool return_value = true;
   if (sprite_flags[j] & 8 && ancilla_type[k] == 9) {
     if (sprite_type[j] != 0x1b) {
@@ -2051,6 +2063,59 @@ static int Bomb_FizzleInRain(int k) {
   return 2;
 }
 
+// Link's frozen bomb (g_bomb_frozen) goes to pieces of ice
+static void Bomb_Shatter(int k);
+
+// Link's frozen bomb in the air hits the enemies on its way as a thrown rock
+// (ThrownSprite_CheckDamageToSingleSprite: the same box, damage and recoil)
+// and goes to pieces on them
+static bool Bomb_FrozenHitsSprites(int k) {
+  if (!(ancilla_x_vel[k] | ancilla_y_vel[k]))
+    return false;
+  int x = Ancilla_GetX(k) - 8, y = Ancilla_GetY(k) - (int8)ancilla_z[k];
+  for (int j = 15; j >= 0; j--) {
+    if (sprite_state[j] < 9 || ((j ^ frame_counter) & 3 | sprite_ignore_projectile[j] | sprite_hit_timer[j]) ||
+        sprite_floor[j] != ancilla_floor[k])
+      continue;
+    SpriteHitBox hb;
+    hb.r0_xlo = x, hb.r8_xhi = x >> 8, hb.r2 = 15;
+    hb.r1_ylo = y, hb.r9_yhi = y >> 8, hb.r3 = 8;
+    Sprite_SetupHitBox(j, &hb);
+    if (!CheckIfHitBoxesOverlap(&hb))
+      continue;
+    if (sprite_type[j] != 0x3f) {
+      Ancilla_CheckDamageToSprite_preset(j, 3);
+      sprite_x_recoil[j] = ancilla_x_vel[k] * 2;
+      sprite_y_recoil[j] = ancilla_y_vel[k] * 2;
+    }
+    return true;
+  }
+  return false;
+}
+
+// Link's frozen bomb on the ground in the box of the hammer, the one that
+// pulverizes a frozen enemy (Sprite_CheckDamageFromLink)
+static bool Bomb_HammerHits(int k) {
+  if (!(link_item_in_hand & 2) || ancilla_L[k] || k + 1 == flag_is_ancilla_to_pick_up ||
+      ancilla_floor[k] != link_is_on_lower_level || player_oam_y_offset == 0x80)
+    return false;
+  SpriteHitBox hb;
+  Player_SetupActionHitBox(&hb);
+  int x = Ancilla_GetX(k) - 8, y = Ancilla_GetY(k) - 8 - (int8)ancilla_z[k];
+  hb.r4_spr_xlo = x, hb.r10_spr_xhi = x >> 8, hb.r6_spr_xsize = 16;
+  hb.r5_spr_ylo = y, hb.r11_spr_yhi = y >> 8, hb.r7_spr_ysize = 16;
+  return CheckIfHitBoxesOverlap(&hb);
+}
+
+static void Bomb_Shatter(int k) {
+  uint16 x = Ancilla_GetX(k) - 8, y = Ancilla_GetY(k) - 8 - (int8)ancilla_z[k];
+  if (k + 1 == flag_is_ancilla_to_pick_up)
+    flag_is_ancilla_to_pick_up = 0;
+  ancilla_type[k] = 0;
+  g_bomb_frozen[k] = 0;
+  Sprite_SpawnFrozenDebris(x, y, ancilla_floor[k]);
+}
+
 void Ancilla07_Bomb(int k) {  // 88955a
   if (submodule_index) {
     if (submodule_index == 8 || submodule_index == 16) {
@@ -2141,11 +2206,30 @@ label1:
   Ancilla_SetY(k, old_y);
   ancilla_dir[k] = s1a;
   ancilla_objprio[k] |= s1b;
+  // frozen by the Ice Rod: thrown (or dropped) it shatters where it lands
+  // or against a wall, as a lifted frozen bush
+  if (g_bomb_frozen[k] && ancilla_item_to_link[k] == 0 &&
+      (ancilla_L[k] >= 2 || ancilla_R[k] >= 2 || (flag && ancilla_L[k] == 1))) {
+    Bomb_Shatter(k);
+    return;
+  }
+  if (g_bomb_frozen[k] && ancilla_item_to_link[k] == 0 && ancilla_L[k] == 1 && Bomb_FrozenHitsSprites(k)) {
+    Bomb_Shatter(k);
+    return;
+  }
+  // the hammer pulverizes it as a frozen enemy
+  if (g_bomb_frozen[k] && ancilla_item_to_link[k] == 0 && Bomb_HammerHits(k)) {
+    g_frozen_pulverize = true;
+    Bomb_Shatter(k);
+    g_frozen_pulverize = false;
+    return;
+  }
   Bomb_CheckSpriteAndPlayerDamage(k);
-  int fizzle = ancilla_item_to_link[k] == 0 && ancilla_arr3[k] == 1 ? Bomb_FizzleInRain(k) : 0;
+  int fizzle = ancilla_item_to_link[k] == 0 && ancilla_arr3[k] == 1 && !g_bomb_frozen[k] ? Bomb_FizzleInRain(k) : 0;
   if (fizzle == 2)
     return;
-  if (fizzle == 0 && !--ancilla_arr3[k]) {
+  // a frozen bomb's fuse waits (Bombs_SetOff melts it)
+  if (fizzle == 0 && !g_bomb_frozen[k] && !--ancilla_arr3[k]) {
     if (++ancilla_item_to_link[k] == 1) {
       Ancilla_Sfx2_Pan(k, 0xc);
       HdRumble_Ancilla(kRumble_Bomb, k);
@@ -2198,13 +2282,34 @@ void Bombs_SetOff(bool (*touch)(int x, int y, void *ctx), void *ctx, int delay) 
   for (int k = 0; k < kAncilla_Slots; k++) {
     if (ancilla_type[k] == 7 && ancilla_item_to_link[k] == 0 && ancilla_arr3[k] > delay &&
         touch(Ancilla_GetX(k), Ancilla_GetY(k), ctx))  // its middle (Bomb_Draw: -8,-8)
-      ancilla_arr3[k] = delay;  // Ancilla07_Bomb: goes off when it gets to 0
+      ancilla_arr3[k] = delay, g_bomb_frozen[k] = 0;  // Ancilla07_Bomb: goes off when it gets to 0
   }
   for (int k = 0; k < 16; k++) {
     // SpriteBomb_ExplosionIncoming: goes off at 1, counted down before it runs
     if (sprite_state[k] >= 9 && sprite_type[k] == 0x4a && sprite_C[k] == 1 && sprite_delay_aux1[k] > delay + 1 &&
         touch(Sprite_GetX(k) + 8, Sprite_GetY(k) + 8, ctx))
-      sprite_delay_aux1[k] = delay + 1;
+      sprite_delay_aux1[k] = delay + 1, sprite_unk5[k] = 0;  // also melts a frozen one
+  }
+}
+
+// The Ice Rod ("Burn and freeze interaction", hd_burn.c) freezes every bomb
+// still on its fuse that touch(x, y, ctx) takes, as Bombs_SetOff: the fuse
+// stops and the bomb can be lifted; thrown it shatters into pieces of ice.
+// Link's: g_bomb_frozen; the enemies': sprite_unk5 (SpriteBomb_Frozen)
+void Bombs_Freeze(bool (*touch)(int x, int y, void *ctx), void *ctx) {
+  for (int k = 0; k < kAncilla_Slots; k++) {
+    if (ancilla_type[k] == 7 && ancilla_item_to_link[k] == 0 && !g_bomb_frozen[k] &&
+        touch(Ancilla_GetX(k), Ancilla_GetY(k), ctx)) {
+      g_bomb_frozen[k] = 1;
+      Ancilla_Sfx2_Pan(k, 15);  // the sound of an enemy freezing
+    }
+  }
+  for (int k = 0; k < 16; k++) {
+    if (sprite_state[k] >= 9 && sprite_type[k] == 0x4a && sprite_C[k] == 1 && !sprite_unk5[k] &&
+        touch(Sprite_GetX(k) + 8, Sprite_GetY(k) + 8, ctx)) {
+      sprite_unk5[k] = 1;
+      SpriteSfx_QueueSfx2WithPan(k, 15);
+    }
   }
 }
 
@@ -2361,6 +2466,13 @@ clear_pickup_item:
     ancilla_z_vel[k] = 24;
     ancilla_y_vel[k] = kAncilla_Liftable_Yvel[j];
     ancilla_x_vel[k] = kAncilla_Liftable_Xvel[j];
+    // a frozen bomb is thrown as a rock (CarriedSprite_CheckForThrow): the
+    // same speed and arc, so it lands as far
+    if (ancilla_type[k] == 7 && g_bomb_frozen[k]) {
+      ancilla_z_vel[k] = 4;
+      ancilla_y_vel[k] = kAncilla_Liftable_Yvel[j] * 62 / 32;
+      ancilla_x_vel[k] = kAncilla_Liftable_Xvel[j] * 62 / 32;
+    }
     link_picking_throw_state = 2;
     ancilla_L[k] = 1;
     flag_is_ancilla_to_pick_up = 0;
@@ -6755,6 +6867,7 @@ void AncillaAdd_Bomb(uint8 a, uint8 y) {  // 89811f
   ancilla_item_to_link[k] = 0;
   ancilla_L[k] = 0;
   ancilla_arr3[k] = kBomb_Tab0[0];
+  g_bomb_frozen[k] = 0;
 
   // These are not used directly by bombs, but used by door debris
   ancilla_arr25[k] = 0;

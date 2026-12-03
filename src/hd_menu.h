@@ -6,10 +6,16 @@
 
 
 // Funzioni fornite da main.c
-bool Host_IsFullscreen();
-void Host_ToggleFullscreen();
-bool Host_GetDisplayPerf();
-void Host_SetDisplayPerf(bool on);
+// Display mode as in the launcher: 0 windowed, 1 borderless fullscreen, 2 fullscreen
+int Host_GetDisplayMode(void);
+void Host_SetDisplayMode(int mode);
+// Audio output on (EnableAudio) and its device reopened at another frequency
+bool Host_AudioOn(void);
+void Host_SetAudioFreq(int freq);
+void Host_SetAudioOutput(bool on, int freq, int samples, int channels);
+// Window title with the frames per second (DisplayPerfInTitle)
+void Host_SetPerfInTitle(bool on);
+void Host_SetVSync(bool on);
 int Host_GetVolume();
 // Vibrazione dei controller aperti: forza dei due motori (0-1, pesante e
 // leggero) e durata; si scala con l'opzione Rumble (spenta = niente). Una
@@ -24,8 +30,6 @@ bool Host_PadHasTriggers(void);
 const char *Host_PadButtonLabel(int button);
 // Disegno con uno shader GLSL (per esempio Four Swords)
 bool Host_HasShader();
-bool Host_ReloadShader();
-void Host_SetVSync(bool on);
 uint32 Host_GetPpuRenderFlags();
 void Host_SetPpuRenderFlags(uint32 flags);
 void Host_ClearInputs();
@@ -37,6 +41,9 @@ void Host_Quit();
 
 void HdMenu_ApplyConfig();
 bool HdMenu_IsOpen();
+// The game options to show: under the Esc menu the game is stopped and takes
+// them only at its next frame, so the HUD and the overlays follow the menu
+uint32 HdMenu_Features0();
 void HdMenu_Open();
 void HdMenu_Close();
 // After loading a quick save: the continuous world option as in the save

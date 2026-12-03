@@ -463,8 +463,6 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
     } else if (StringEqualsNoCase(key, "Shader")) {
       g_config.shader = *value ? value : NULL;
       return true;
-    } else if (StringEqualsNoCase(key, "VSync")) {
-      return ParseBool(value, &g_config.vsync);
     } else if (StringEqualsNoCase(key, "DimFlashes")) {
       return ParseBoolBit(value, &g_config.features0, kFeatures0_DimFlashes);
     } else if (StringEqualsNoCase(key, "FxHeatAndFlames")) {
@@ -485,6 +483,8 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
   } else if (section == 2) {
     if (StringEqualsNoCase(key, "EnableAudio")) {
       return ParseBool(value, &g_config.enable_audio);
+    } else if (StringEqualsNoCase(key, "Mute")) {
+      return ParseBool(value, &g_config.mute);
     } else if (StringEqualsNoCase(key, "AudioFreq")) {
       g_config.audio_freq = (uint16)strtol(value, (char**)NULL, 10);
       return true;
@@ -508,7 +508,9 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
       g_config.msu_path = value;
       return true;
     } else if (StringEqualsNoCase(key, "MSUVolume")) {
-      g_config.msuvolume = atoi(value);
+      return true;  // one volume for all the sound (Volume): the MSU follows it
+    } else if (StringEqualsNoCase(key, "Volume")) {
+      g_config.volume = (uint8)IntMin(IntMax(atoi(value), 0), 100);
       return true;
     } else if (StringEqualsNoCase(key, "ResumeMSU")) {
       return ParseBool(value, &g_config.resume_msu);
@@ -662,6 +664,27 @@ void Config_ApplySwordAndItems(void) {
 //   cose che il vecchio renderer non fa;
 // - con l'MSU la frequenza e' quella dei suoi file: 48000 per gli opuz,
 //   44100 per i pcm.
+// Options that need the optimized PPU, turned off without it
+static void DropNewRendererOptions(Config *c) {
+  c->enhanced_mode7 = c->sharp_triforce = false;
+  c->extended_aspect_ratio = 0;
+  c->features0 &= ~(kFeatures0_ExtendScreen64 | kFeatures0_WidescreenVisualFixes |
+                    kFeatures0_ContinuousWorld | kFeatures0_FastTransitions);
+  c->high_refresh = c->dynamic_light = false;
+  c->fx_heat = c->fx_window_rays = c->fx_item_glow = c->fx_rain = false;
+  c->fx_menu_blur = c->fx_sprite_shadows = c->fx_soft_iris = false;
+  c->fx_button_hints = c->fx_water = c->fx_whirlpool = c->fx_fog = false;
+  c->fx_pit = false;
+}
+
+// Some option on now needs the optimized PPU: the old renderer key
+// (ToggleRenderer) would leave it half working
+bool Config_NeedsNewRenderer(void) {
+  Config c = g_config;
+  DropNewRendererOptions(&c);
+  return memcmp(&c, &g_config, sizeof(c)) != 0;
+}
+
 static void ApplyConfigRules(void) {
   // testo nitido e testo moderno sono alternativi: vince il moderno
   if (g_config.modern_text)
@@ -699,24 +722,16 @@ static void ApplyConfigRules(void) {
   // loro); con meno flash GBA restano, e il lampo migliorato ha i tempi del GBA
   if (g_config.features0 & kFeatures0_DimFlashes)
     g_config.fx_rain = false;
-  if (!g_config.new_renderer) {
-    g_config.enhanced_mode7 = g_config.sharp_triforce = false;
-    g_config.extended_aspect_ratio = 0;
-    g_config.features0 &= ~(kFeatures0_ExtendScreen64 | kFeatures0_WidescreenVisualFixes |
-                            kFeatures0_ContinuousWorld | kFeatures0_FastTransitions);
-    g_config.high_refresh = g_config.dynamic_light = false;
-    g_config.fx_heat = g_config.fx_window_rays = g_config.fx_item_glow = g_config.fx_rain = false;
-    g_config.fx_menu_blur = g_config.fx_sprite_shadows = g_config.fx_soft_iris = false;
-    g_config.fx_button_hints = g_config.fx_water = g_config.fx_whirlpool = g_config.fx_fog = false;
-    g_config.fx_pit = false;
-  }
+  if (!g_config.new_renderer)
+    DropNewRendererOptions(&g_config);
   if (g_config.enable_msu)
     g_config.audio_freq = (g_config.enable_msu & kMsuEnabled_Opuz) ? 48000 : 44100;
 }
 
 void ParseConfigFile(const char *filename) {
   g_config.msuvolume = 100;  // default msu volume, 100%
-  g_config.vsync = true;     // VSync on by default
+  g_config.volume = 100;
+  g_config.vsync = true;  // an ini without VSync keeps it on
 
   if (filename != NULL || !ParseOneConfigFile("zelda3.user.ini", 0)) {
     if (filename == NULL)

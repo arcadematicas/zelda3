@@ -57,6 +57,8 @@ static uint8 *g_kind;
 static uint8 *g_depth;    // 0 = non si sa, 1 = acqua alta (0x08), 2 = acqua bassa (0x09)
 static uint8 *g_fixed;    // 1 = onda animata dello SNES: acqua in ogni fase (AnimWaterPixel)
 static uint8 *g_spr;      // 1 = pixel di uno sprite: un buco per l'acqua (FillSpriteHoles)
+                          // 2 = a place name of the ending: kept, but water and shore come
+                          // from the real background under it, not from the nearest pixel
 static int32 *g_spr_src;  // nearest real pixel of each sprite pixel (FillSpriteRows)
 static uint32 *g_sum;    // somme per la media, impacchettate (vedi BlurRows)
 static uint32 *g_sum2;
@@ -1426,13 +1428,17 @@ static void ClassifyRows(void *ctx, int part, int y0, int y1) {
       if (hole) {
         bool under = outdoors ? IsWaterCell(CellAt(x, y, cam_x, cam_y, ext)) : DungeonWaterUnderSprite(x, y, ext);
         l = under ? kLayerWater : 1;
+        // a letter of the ending: from here on it is the background under it
+        // (its colour is already there, SpritesShowBackground)
+        if (sl == kLayerHud)
+          g_pre[y * w + x] = (g_pre[y * w + x] & 0xffffff) | l << 24;
       }
       int cell = outdoors && (l <= 1 || l == 5 || l == kLayerWater) ? CellAt(x, y, cam_x, cam_y, ext) : kCellUnknown;
       dp[x] = cell == kCellShallow ? 2 : cell == kCellWater ? 1 : 0;
       if (!outdoors && l == kLayerWater)
         dp[x] = DungeonDepthAt(x - ext + cam_x, y + cam_y);
       g_fixed[y * w + x] = 0;
-      g_spr[y * w + x] = hole && x >= g_vis_x0 && x < g_vis_x1 && y < g_vis_y1;
+      g_spr[y * w + x] = hole && x >= g_vis_x0 && x < g_vis_x1 && y < g_vis_y1 ? (sl == kLayerHud ? 2 : 1) : 0;
       int spout =!outdoors && j->falls ? SpoutAt(x - ext + cam_x, y + cam_y) : 0;
       if (x < g_vis_x0 || x >= g_vis_x1 || y >= g_vis_y1) {
         k[x] = 0;  // fasce nere: non e' una riva
@@ -1970,7 +1976,10 @@ static void SpriteRowsShowBackground(void *ctx, int part, int y0, int y1) {
     for (int x = 0; x < w; x++) {
       int i = y * w + x;
       uint32 l = g_pre[i] >> 24;
-      if (l != 4 && l != 6)
+      // the place names of the ending too: the shore goes on under the letters
+      // as it is (filled from the nearest pixel, the letters made a shore of
+      // their own shape when an island passed under them, with its foam)
+      if (l != 4 && l != 6 && !(l == kLayerHud && HdFx_EndingScene()))
         continue;
       int c15 = BgUnderSprite(x, y, ext, NULL, NULL, NULL);
       if (c15 >= 0)
@@ -2009,7 +2018,7 @@ static void FillSpriteRows(void *ctx, int part, int y0, int y1) {
   for (int y = y0; y < y1; y++)
     for (int x = 0; x < w; x++) {
       int i = y * w + x;
-      if (!g_spr[i])
+      if (g_spr[i] != 1)
         continue;
       int best = -1;
       if (j->ready) {
@@ -2023,7 +2032,7 @@ static void FillSpriteRows(void *ctx, int part, int y0, int y1) {
             if (xx < 0 || xx >= w || yy < 0 || yy >= h)
               break;
             int r = yy * w + xx;
-            if (!g_spr[r]) {
+            if (g_spr[r] != 1) {
               best = r, best_d = s;
               break;
             }
@@ -2060,7 +2069,7 @@ static void KeepSpritesOverWater(int w, int h, int ext) {
   g_num_see_through = 0;
   for (int i = 0; i < w * h; i++) {
     uint32 l = g_pre[i] >> 24;
-    if (g_kind[i] != 1 || (l != 4 && l != 6 && !(l == kLayerHud && g_spr[i])))
+    if (g_kind[i] != 1 || (l != 4 && l != 6 && !g_spr[i]))
       continue;
     if (g_obj_math_valid && (g_obj_math[i] >> 31) && SeeThroughWater(i, w, ext)) {
       g_num_see_through++;

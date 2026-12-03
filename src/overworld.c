@@ -4174,6 +4174,11 @@ uint16 Overworld_ToolAndTileInteraction(uint16 x, uint16 y) {  // 9bbd82
   // (Overworld_OtherAreaCut); niente pala, pioli e cartelli
   bool other_cut;
   uint16 other_attr;
+  // the hammer pulverizes a frozen bush or tall grass ("Burn and freeze
+  // interaction"): the attribute of the cut tile's 8x8, as for a bush cut
+  int frozen = (link_item_in_hand & 0x22) == 2 ? HdBurn_HammerSmash(x << 3, y) : -1;
+  if (frozen >= 0)
+    return kMap8DataToTileAttr[GetMap16toMap8Table()[frozen * 4 + ((y & 8) >> 2) + (x & 1)] & 0x1ff];
   uint8 kinds = (link_item_in_hand & 2) ? ((enhanced_features0 & kFeatures0_SwordAndItems) ? kCut_Bush : 0) :
       link_position_mode == 1 ? 0 : kCut_Bush | (!(link_item_in_hand & 0x60) ? kCut_Grass : 0);
   if (Overworld_OtherAreaCut(x << 3, y, kinds, &other_cut, &other_attr))
