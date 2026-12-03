@@ -4,6 +4,7 @@
 #include <string.h>
 #include "screens_it.h"
 #include "hud_it.h"
+#include "hd_fx.h"
 #include "zelda_rtl.h"
 #include "variables.h"
 #include "snes/ppu.h"
