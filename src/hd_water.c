@@ -987,7 +987,7 @@ static bool SameTint(uint32 a, uint32 b) {
 // (ShorePixels arriva a 48 pixel) con un alone di schiuma bianca
 static bool IsWaterTint(uint32 c);
 
-static void FindWaterColors(int n, int n_water, bool tint_only) {
+static void FindWaterColors(int n, int n_water, bool tint_only, bool prefer_tint) {
   uint32 col[kMaxColors];
   int cnt[kMaxColors], inner[kMaxColors], nc = 0, last = -1;
   for (int i = 0; i < n; i++) {
@@ -1014,13 +1014,24 @@ static void FindWaterColors(int n, int n_water, bool tint_only) {
   for (int j = 0; j < nc; j++)
     if (inner[j] * 10 < cnt[j] * 3)
       cnt[j] = 0;
+  // Dark World: with only a strip of water next to a cliff on screen, the
+  // cliff's dark base (211000) outnumbers the green water (005229) and became
+  // the first colour; the tint rule below then threw the green away and the
+  // water was painted almost black. The first colour must look like water
+  // when one of the frequent colours does
+  bool want_tint = false;
+  if (prefer_tint)
+    for (int j = 0; j < nc; j++)
+      if (cnt[j] > 0 && cnt[j] * 50 >= n_water && IsWaterTint(col[j]))
+        want_tint = true;
   g_num_water_colors = 0;
   g_water_min_luma = 1 << 30;
   int found[kMaxWaterColors];
   for (int k = 0; k < kMaxWaterColors; k++) {
     int best = -1;
     for (int j = 0; j < nc; j++)
-      if (cnt[j] > 0 && (best < 0 || cnt[j] > cnt[best]))
+      if (cnt[j] > 0 && (best < 0 || cnt[j] > cnt[best]) &&
+          !(want_tint && !g_num_water_colors && !IsWaterTint(col[j])))
         best = j;
     // solo i colori che fanno almeno il 2% dell'acqua
     if (best < 0 || cnt[best] * 50 < n_water)
@@ -2672,7 +2683,7 @@ void HdWater_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
   bool dist_done = n_water && see_floor;
   if (n_water) {
     ComputeDistance(w, h, 2, 3, dist_done ? 27 : 5);
-    FindWaterColors(w * h, n_water, !outdoors && !see_floor);
+    FindWaterColors(w * h, n_water, !outdoors && !see_floor, outdoors && DarkWorldShown());
   }
   if (n_water && !see_floor) {
     // nelle caselle d'acqua della riva i pixel che non sono acqua (linee della

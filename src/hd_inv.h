@@ -14,6 +14,8 @@ typedef struct Ppu Ppu;
 bool HdInv_Option(void);
 // Option on and START menu open during the game (also while it opens/closes)
 bool HdInv_Enabled(void);
+// The cursor is on a side arrow of the modern menu (A there changes page)
+bool HdInv_OnSideArrow(void);
 // Pixels of BG3VOFS per frame while the menu opens and closes (the scroll of
 // the original menu only times the opening)
 int HdInv_MenuStep(void);

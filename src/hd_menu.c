@@ -434,6 +434,8 @@ static int TextWidth(const char *s) {
 static const char *ShortLabel(const char *s) {
   static const char *const kShort[][2] = {
     { "Specchio verso il Mondo delle Tenebre", "Specchio verso M. delle Tenebre" },
+    { "Negozi del Mondo delle Tenebre come su GBA", "Negozi M. delle Tenebre come GBA" },
+    { "Tiendas del Mundo de las Tinieblas como en GBA", "Tiendas M. de las Tinieblas GBA" },
     { "Bagliore degli strumenti ricevuti", "Bagliore strumenti ricevuti" },
     { "Espejo al Mundo de las Tinieblas", "Espejo al M. de las Tinieblas" },
     { "Brillo de los objetos recibidos", "Brillo objetos recibidos" },
@@ -696,8 +698,9 @@ static const char *Tr(const char *it) {
     { "Schermo intero esclusivo", "Fullscreen" },
     { "Prestazioni nel titolo", "Performance in title" },
     { "Aspetto dei disegni ufficiali", "Official artwork look" },
-    { "Titolo \"La Triforza degli Dei\"", "Title \"Triforce of the Gods\"" },
+    { "Titolo \"La Triforza delle Dee\"", "Title \"Triforce of the Gods\"" },
     { "Mappa come A Link Between Worlds", "Map like A Link Between Worlds" },
+    { "Negozi del Mondo delle Tenebre come su GBA", "Dark World shops as on GBA" },
     { "Palazzo 6 come su GBA", "Palace 6 as on GBA" },
     { "Salta intro con un tasto", "Skip intro with a key" },
     { "Riprendi da dove avevi lasciato", "Resume where you left off" },
@@ -871,8 +874,9 @@ static const char *Tr(const char *it) {
     { "Schermo intero esclusivo", "Pantalla completa exclusiva" },
     { "Prestazioni nel titolo", "Rendimiento en el t\xc3\xadtulo" },
     { "Aspetto dei disegni ufficiali", "Aspecto de las ilustraciones oficiales" },
-    { "Titolo \"La Triforza degli Dei\"", "T\xc3\xadtulo \"La Trifuerza de los Dioses\"" },
+    { "Titolo \"La Triforza delle Dee\"", "T\xc3\xadtulo \"La Trifuerza de los Dioses\"" },
     { "Mappa come A Link Between Worlds", "Mapa como A Link Between Worlds" },
+    { "Negozi del Mondo delle Tenebre come su GBA", "Tiendas del Mundo de las Tinieblas como en GBA" },
     { "Palazzo 6 come su GBA", "Palacio 6 como en GBA" },
     { "Salta intro con un tasto", "Saltar la intro con un bot\xc3\xb3n" },
     { "Riprendi da dove avevi lasciato", "Continuar donde lo dejaste" },
@@ -968,6 +972,7 @@ static void SaveSettings() {
   AddIni(v, &n, "[General]", "DisplayPerfInTitle", "%d", g_config.display_perf_title);
   AddIni(v, &n, "[General]", "Autosave", "%d", g_config.autosave);
   AddIni(v, &n, "[Features]", "LakeClearing", "%d", g_config.lake_clearing);
+  AddIni(v, &n, "[Features]", "DarkWorldShopsGba", "%d", g_config.dark_world_shops_gba);
   {
     int ver = 0;
     for (int i = 0; i < 4; i++)
@@ -1191,7 +1196,7 @@ static void AddGfx(int id, int off) {
   case 23: label = "Stanza sotto le buche", value = YesNo(g_config.fx_pit); break;
   case 19: label = "Link biondo", value = YesNo(g_config.blond_link); break;
   case 26: label = "Aspetto dei disegni ufficiali", value = YesNo(g_config.official_artwork); break;
-  case 27: label = "Titolo \"La Triforza degli Dei\"", value = YesNo(g_config.triforce_title); break;
+  case 27: label = "Titolo \"La Triforza delle Dee\"", value = YesNo(g_config.triforce_title); break;
   case 20: label = "Meno flash VC", value = YesNo((g_config.features0 & kFeatures0_DimFlashes) != 0); break;
   case 21: label = "Meno flash GBA", value = YesNo((g_config.features0 & kFeatures0_DimFlashesGba) != 0); break;
   default: return;
@@ -1265,6 +1270,7 @@ static void BuildItemsRaw(void) {
     AddItem(112, "Mappa dei labirinti moderna", YesNo(g_config.modern_map));
     AddFeature(kFeatures0_ProgressiveMap);
     AddItem(113, "Mappa come A Link Between Worlds", YesNo(g_config.lake_clearing));
+    AddItem(115, "Negozi del Mondo delle Tenebre come su GBA", YesNo(g_config.dark_world_shops_gba));
     AddHeader("Dialoghi");
     AddItem(100, "Velocit\xc3\xa0", kTextSpeedNames[g_config.text_speed % 3]);
     AddGfx(4, kGfxInGame);
@@ -1499,6 +1505,9 @@ static void Activate(int id, int dir) {
     } else if (id == 113) {
       // turned off, the lake clearing goes when its area is loaded again
       g_config.lake_clearing = !g_config.lake_clearing;
+    } else if (id == 115) {
+      // turned off, the shop goes when its area is loaded again
+      g_config.dark_world_shops_gba = !g_config.dark_world_shops_gba;
     } else if (id == 114) {
       g_config.autosave = !g_config.autosave;
     } else if (id == 103) {

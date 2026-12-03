@@ -42,6 +42,8 @@ static void LoadLinkGraphics();
 static void RenderNumber(uint8 *dst, size_t pitch, int n, bool big);
 static void HandleInput(int keyCode, int modCode, bool pressed);
 static void HandleCommand(uint32 j, bool pressed);
+static bool NameTyping_HandleKey(int keyCode, int keyMod);
+static int Utf8FirstChar(const char *s);
 static int RemapSdlButton(int button);
 static void HandleGamepadInput(int button, bool pressed);
 static void HandleGamepadAxisInput(int gamepad_id, int axis, int value);
@@ -758,8 +760,13 @@ int main(int argc, char** argv) {
         }
         break;
       case SDL_KEYDOWN:
-        if (!HdMenu_HandleKey(event.key.keysym.sym, event.key.keysym.mod, true))
+        if (!HdMenu_HandleKey(event.key.keysym.sym, event.key.keysym.mod, true) &&
+            !NameTyping_HandleKey(event.key.keysym.sym, event.key.keysym.mod))
           HandleInput(event.key.keysym.sym, event.key.keysym.mod, true);
+        break;
+      case SDL_TEXTINPUT:
+        if (NameFile_TypingActive() && !HdMenu_IsOpen())
+          NameFile_TypeChar(Utf8FirstChar(event.text.text));
         break;
       case SDL_KEYUP:
         if (!HdMenu_HandleKey(event.key.keysym.sym, event.key.keysym.mod, false))
@@ -1164,6 +1171,37 @@ static void HandleInput(int keyCode, int keyMod, bool pressed) {
     if (k != 0 && k != j && k <= kKeys_Controls_Last)
       HandleCommand(k, false);
   }
+}
+
+// Naming Link with a pad connected: the keyboard writes the name instead of
+// pressing pad buttons. Keys with Ctrl or Alt and the other commands
+// (savestates, window...) keep working; characters arrive as SDL_TEXTINPUT.
+static bool NameTyping_HandleKey(int keyCode, int keyMod) {
+  if (!NameFile_TypingActive() || HdMenu_IsOpen() || (keyMod & (KMOD_CTRL | KMOD_ALT)))
+    return false;
+  switch (keyCode) {
+  case SDLK_BACKSPACE: NameFile_TypeKey(kNameKey_Back); return true;
+  case SDLK_DELETE: NameFile_TypeKey(kNameKey_Delete); return true;
+  case SDLK_LEFT: NameFile_TypeKey(kNameKey_Left); return true;
+  case SDLK_RIGHT: NameFile_TypeKey(kNameKey_Right); return true;
+  case SDLK_RETURN: case SDLK_KP_ENTER: NameFile_TypeKey(kNameKey_Enter); return true;
+  }
+  if (keyCode >= 32 && keyCode < 127)
+    return true;
+  int j = FindCmdForSdlKey(keyCode, keyMod);
+  return j >= kKeys_Controls && j <= kKeys_Controls_Last;
+}
+
+// First character of a UTF-8 string, Latin-1 range only (else -1)
+static int Utf8FirstChar(const char *s) {
+  const uint8 *p = (const uint8 *)s;
+  if (p[0] < 0x80)
+    return p[0] ? p[0] : -1;
+  if ((p[0] & 0xe0) == 0xc0 && (p[1] & 0xc0) == 0x80) {
+    int c = (p[0] & 0x1f) << 6 | (p[1] & 0x3f);
+    return c < 0x100 ? c : -1;
+  }
+  return -1;
 }
 
 // Counted only when a pad is added or removed (SDL events), not every frame

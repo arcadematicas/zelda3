@@ -741,6 +741,7 @@ void Toppo_Flustered(int k);
 void Goriya_Draw(int k);
 void Moldorm_Draw(int k);
 void TalkingTree_Mouth(int k);
+void TalkingTree_MouthGba(int k);
 void TalkingTree_SpawnBomb(int k);
 void TalkingTree_Draw(int k);
 void TalkingTree_Eye(int k);

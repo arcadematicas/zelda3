@@ -20,6 +20,7 @@
 #include "hd_water.h"
 #include "hd_menu.h"
 #include "hd_icegba.h"
+#include "hd_gbashop.h"
 #include "hd_fx.h"
 #include "hd_pit.h"
 
@@ -2271,7 +2272,7 @@ const uint16 *GetRoomDoorInfo(int room) {
 }
 
 const uint8 *GetRoomHeaderPtr(int room) {
-  return HdIce_Header(room, kDungeonRoomHeaders + kDungeonRoomHeadersOffs[room]);
+  return GbaShop_Header(room, HdIce_Header(room, kDungeonRoomHeaders + kDungeonRoomHeadersOffs[room]));
 }
 
 const uint8 *GetDefaultRoomLayout(int i) {
@@ -2678,6 +2679,7 @@ void Dungeon_LoadRoom() {  // 81873a
   } while (i != 0x120);
 
   dung_load_ptr_offs = 0x120;
+  GbaShop_AfterRoomDraw();  // tiles of the GBA shop over room 0x10F
   g_hd_loaded_room = dungeon_room_index;  // le caselle in dung_bg2 sono ora di questa stanza (HdFx_LoadedRoom)
 }
 

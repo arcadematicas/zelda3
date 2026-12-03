@@ -787,6 +787,18 @@ int LinkOam_DrawnHeight(void) {
   return z <= 0 || (z >= 0xf0 && z < 0x100) ? 0 : z;
 }
 
+// Soft shadows: Link in the air with the game's shadow on the spot where he
+// lands. Hopping down a ledge, the first small hop is still over the top of
+// the ledge (link_incapacitated_timer 0, link_y_coord not moved yet): no
+// shadow there, it appears once the game has found the landing spot
+static bool LinkOam_InAirOverLanding(void) {
+  if (LinkOam_DrawnHeight() == 0)
+    return false;
+  if ((link_player_handler_state == 11 || link_player_handler_state == 14) && !link_incapacitated_timer)
+    return false;
+  return true;
+}
+
 // FsaItems, Link walking with the rod or the bow (Link_ItemWalks): how far
 // the item has moved with the steps, as the charged sword (0 otherwise). Also
 // for what sits on it (the nocked arrow, the charge flash and sparkles)
@@ -1131,7 +1143,11 @@ continue_after_set:
           LinkOam_DrawDungeonFallShadow(r4loc, xcoord);
           r4loc = 2; // wtf
         }
-      } else if (!g_config.fx_sprite_shadows || g_link_dive_timer || link_cape_mode) {  // con le ombre morbide (hd_fx.c) l'ovale serve solo sott'acqua; with the cape Link is invisible, only the oval shows where he is
+      } else if (!g_config.fx_sprite_shadows || g_link_dive_timer || link_cape_mode ||
+                 LinkOam_InAirOverLanding()) {  // con le ombre morbide (hd_fx.c) l'ovale serve solo sott'acqua; with the cape Link is invisible, only the oval shows where he is
+        // Link in the air (dropping from a ledge, bounced back): the soft
+        // shadow is cast only on the ground (HdFx_ShadowMarks), the oval
+        // shows where he lands until he touches it
         // draw shadow
         int shadow_idx = (link_auxiliary_state != 0) && (link_auxiliary_state != 1 || !link_cape_mode);
         uint16 oam_y = link_y_coord - BG2VOFS_copy2 + kOffsToShadowGivenDir_Y[link_direction_facing_mirror >> 1];

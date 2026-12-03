@@ -1,4 +1,5 @@
 #include "audio.h"
+#include <math.h>
 #include "zelda_rtl.h"
 #include "variables.h"
 #include "features.h"
@@ -50,6 +51,7 @@ typedef struct MsuPlayer {
   uint8 enabled;
   uint8 state;
   float volume, volume_step, volume_target;
+  float gain;  // the track brought to the loudness of the game's song (MsuTrackGain)
   uint16 range_cur, range_repeat;
   OpusDecoder *opus;
   int16 buffer[960 * 2];
@@ -61,6 +63,7 @@ static uint8 g_msu_start_track;
 static uint32 g_msu_start_ms;
 
 static void MsuPlayer_Open(MsuPlayer *mp, int orig_track, bool resume_from_snapshot);
+static float MsuTrackGain(int orig_track, int actual_track, const char *fname);
 
 static const uint8 kMsuTracksWithRepeat[48] = {
   1,0,1,1,1,1,1,1,0,1,0,1,1,1,1,0,
@@ -272,6 +275,7 @@ static void MsuPlayer_Open(MsuPlayer *mp, int orig_track, bool resume_from_snaps
   char fname[256], buf[8];
   MsuTrackName(mp, actual_track, fname, sizeof(fname));
   printf("Loading MSU %s\n", fname);
+  mp->gain = MsuTrackGain(orig_track, actual_track, fname);
   mp->f = fopen(fname, "rb");
   if (mp->f == NULL)
     goto READ_ERROR;
@@ -324,18 +328,18 @@ static void MsuPlayer_Open(MsuPlayer *mp, int orig_track, bool resume_from_snaps
   }
 }
 
+// The MSU track added to the game's sound, kept within 16 bits (a sum past
+// them would wrap around into clicks)
+static inline int16 MixSample(int16 d, int32 s) {
+  int32 v = d + s;
+  return (int16)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+}
+
 static void MixToBufferWithVolume(int16 *dst, const int16 *src, size_t n, float volume) {
-  if (volume == 1.0f) {
-    for (size_t i = 0; i < n; i++) {
-      dst[i * 2 + 0] += src[i * 2 + 0];
-      dst[i * 2 + 1] += src[i * 2 + 1];
-    }
-  } else {
-    uint32 vol = (int32)(65536 * volume);
-    for (size_t i = 0; i < n; i++) {
-      dst[i * 2 + 0] += src[i * 2 + 0] * vol >> 16;
-      dst[i * 2 + 1] += src[i * 2 + 1] * vol >> 16;
-    }
+  int32 vol = (int32)(65536 * volume);
+  for (size_t i = 0; i < n; i++) {
+    dst[i * 2 + 0] = MixSample(dst[i * 2 + 0], (int32)((int64)src[i * 2 + 0] * vol >> 16));
+    dst[i * 2 + 1] = MixSample(dst[i * 2 + 1], (int32)((int64)src[i * 2 + 1] * vol >> 16));
   }
 }
 
@@ -343,11 +347,122 @@ static void MixToBufferWithVolumeRamp(int16 *dst, const int16 *src, size_t n, fl
   int64 vol = volume * 281474976710656.0f;
   int64 step = volume_step * 281474976710656.0f;
   for (size_t i = 0; i < n; i++) {
-    uint32 v = (vol >> 32);
-    dst[i * 2 + 0] += src[i * 2 + 0] * v >> 16;
-    dst[i * 2 + 1] += src[i * 2 + 1] * v >> 16;
+    int32 v = (int32)(vol >> 32);
+    dst[i * 2 + 0] = MixSample(dst[i * 2 + 0], (int32)((int64)src[i * 2 + 0] * v >> 16));
+    dst[i * 2 + 1] = MixSample(dst[i * 2 + 1], (int32)((int64)src[i * 2 + 1] * v >> 16));
     vol += step;
   }
+}
+
+// How loud each song of the game is (active RMS of the SPC output, 44100 Hz
+// stereo: the blocks of 1/60 s above 100, measured over 90 s of each song)
+static const uint16 kSpcSongRms[35] = {
+     0, 2284, 1525, 2068, 1399, 1251, 1701, 1626, 2274, 1674, 2666, 1344, 1068, 1279, 1692, 2399,
+  1868, 1707, 1015, 2544, 3260, 1871, 1588, 3049, 1015, 1432, 1855, 1042, 1747, 1462, 2151, 1714,
+  1622, 1791, 1552,
+};
+
+// Active RMS of an MSU track (as kSpcSongRms), from blocks spread over it;
+// 0 if it cannot be read
+static float MsuTrackRms(const char *fname) {
+  FILE *f = fopen(fname, "rb");
+  if (!f)
+    return 0;
+  enum { kBlock = 1470, kBlocks = 192 };
+  static int16 buf[kBlock];
+  double sum = 0;
+  long cnt = 0;
+  uint8 hdr[8];
+  uint32 tag = fread(hdr, 1, 8, f) == 8 ? *(uint32 *)hdr : 0;
+  fseek(f, 0, SEEK_END);
+  long size = ftell(f);
+  if (tag == (('1' << 24) | ('U' << 16) | ('S' << 8) | 'M') && size > 8 + kBlock * 2) {
+    long nblk = (size - 8) / (kBlock * 2);
+    for (int i = 0; i < kBlocks; i++) {
+      fseek(f, 8 + (long)((int64)nblk * i / kBlocks) * kBlock * 2, SEEK_SET);
+      if (fread(buf, 2, kBlock, f) != kBlock)
+        break;
+      double s = 0;
+      for (int j = 0; j < kBlock; j++)
+        s += (double)buf[j] * buf[j];
+      if (s > 10000.0 * kBlock)
+        sum += s, cnt += kBlock;
+    }
+  } else if (tag == (('Z' << 24) | ('U' << 16) | ('P' << 8) | 'O') && size > 18 && size < (64 << 20)) {
+    // the packets after the first range header, decoded in groups spread
+    // over them (the first packets of a group only start the decoder)
+    uint8 *data = (uint8 *)malloc(size);
+    OpusDecoder *dec = opus_decoder_create(48000, 2, NULL);
+    fseek(f, 0, SEEK_SET);
+    if (data && dec && fread(data, 1, size, f) == (size_t)size) {
+      uint32 first = *(uint32 *)&data[8];
+      int npk = 0, cap = 1 << 16;
+      uint32 *pk = (uint32 *)malloc(cap * sizeof(uint32));
+      for (uint32 o = first; pk && o + 2 <= (uint32)size && npk < cap; ) {
+        int len = *(uint16 *)&data[o] & 0x7fff;
+        if (len > 1275 || o + 2 + len > (uint32)size)
+          break;
+        pk[npk++] = o;
+        o += 2 + len;
+      }
+      enum { kGroup = 8, kWarm = 3 };
+      int groups = npk / kGroup < 48 ? npk / kGroup : 48;
+      static int16 pcm[960 * 2];
+      uint8 pkt[1280];
+      for (int g = 0; g < groups; g++) {
+        opus_decoder_ctl(dec, OPUS_RESET_STATE);
+        int at = (int)((int64)(npk - kGroup) * g / (groups > 1 ? groups - 1 : 1));
+        for (int k = 0; k < kGroup; k++) {
+          uint32 o = pk[at + k];
+          int len = *(uint16 *)&data[o] & 0x7fff, toc = *(uint16 *)&data[o] >> 15;
+          pkt[0] = 0xfc;
+          memcpy(pkt + toc, &data[o + 2], len);
+          int r = opus_decode(dec, pkt, len + toc, pcm, 960, 0);
+          if (r <= 0 || k < kWarm)
+            continue;
+          // blocks of 735 frames as for the PCM files (48000 Hz: close enough)
+          for (int b = 0; b + kBlock <= r * 2; b += kBlock) {
+            double s = 0;
+            for (int j = 0; j < kBlock; j++)
+              s += (double)pcm[b + j] * pcm[b + j];
+            if (s > 10000.0 * kBlock)
+              sum += s, cnt += kBlock;
+          }
+        }
+      }
+      free(pk);
+    }
+    opus_decoder_destroy(dec);
+    free(data);
+  }
+  fclose(f);
+  return cnt ? (float)sqrt(sum / cnt) : 0;
+}
+
+// The gain that brings an MSU track to the loudness of the game's song it
+// replaces, whatever the pack (MSU Deluxe tracks: the song of the place)
+static float MsuTrackGain(int orig_track, int actual_track, const char *fname) {
+  static float cache_rms[256];
+  static char cache_path[256];
+  static uint8 cache_kind;
+  // another pack or version: measured again
+  const char *path = g_config.msu_path ? g_config.msu_path : "";
+  uint8 kind = g_msu_player.enabled & kMsuEnabled_Opuz ? 2 : 1;
+  if (strcmp(cache_path, path) != 0 || cache_kind != kind) {
+    memset(cache_rms, 0, sizeof(cache_rms));
+    snprintf(cache_path, sizeof(cache_path), "%s", path);
+    cache_kind = kind;
+  }
+  float rms = cache_rms[actual_track & 255];
+  if (rms == 0) {
+    rms = MsuTrackRms(fname);
+    cache_rms[actual_track & 255] = rms ? rms : -1;
+  }
+  if (rms <= 0)
+    return 1.0f;
+  float ref = orig_track > 0 && orig_track < (int)countof(kSpcSongRms) ? kSpcSongRms[orig_track] : 1700;
+  float gain = ref / rms;
+  return gain < 0.05f ? 0.05f : gain > 2.0f ? 2.0f : gain;
 }
 
 static void MixToBuffer(MsuPlayer *mp, int16 *dst, const int16 *src, uint32 n) {
@@ -362,10 +477,10 @@ static void MixToBuffer(MsuPlayer *mp, int16 *dst, const int16 *src, uint32 n) {
     }
     float vol = mp->volume;
     mp->volume = new_vol;
-    MixToBufferWithVolumeRamp(dst, src, curn, vol, step, new_vol);
+    MixToBufferWithVolumeRamp(dst, src, curn, vol * mp->gain, step * mp->gain, new_vol * mp->gain);
     dst += curn * 2, src += curn * 2, n -= curn;
   }
-  MixToBufferWithVolume(dst, src, n, mp->volume);
+  MixToBufferWithVolume(dst, src, n, mp->volume * mp->gain);
 }
 
 void MsuPlayer_Mix(MsuPlayer *mp, int16 *audio_buffer, int audio_samples) {

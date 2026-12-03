@@ -18,6 +18,7 @@
 #include "snes/snes_regs.h"
 #include "assets.h"
 #include "features.h"
+#include "hd_gbashop.h"
 
 static void KillAgahnim_LoadMusic();
 static void KillAghanim_Init();
@@ -881,6 +882,16 @@ void ItemReceipt_GiveBottledItem(uint8 item) {  // 89893e
   static const uint8 kBottleList[7] = { 0x16, 0x2b, 0x2c, 0x2d, 0x3d, 0x3c, 0x48 };
   static const uint8 kPotionList[5] = { 0x2e, 0x2f, 0x30, 0xff, 0xe };
   int j;
+  // GBA shop (hd_gbashop.c): the fairy or Golden Bee bought goes into an empty bottle
+  if ((j = GbaShop_TakeBottleFill(item)) != 0) {
+    for (int i = 0; i != 4; i++) {
+      if (link_bottle_info[i] == 2) {
+        link_bottle_info[i] = j;
+        return;
+      }
+    }
+    return;
+  }
   if ((j = FindInByteArray(kBottleList, item, 7)) >= 0) {
     for (int i = 0; i != 4; i++) {
       if (link_bottle_info[i] < 2) {

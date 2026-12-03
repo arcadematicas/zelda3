@@ -22,6 +22,7 @@
 #include "hd_trans.h"
 #include "hd_cheats.h"
 #include "tile_detect.h"
+#include "hd_gbashop.h"
 
 const uint16 kOverworld_OffsetBaseX[64] = {
   0,     0, 0x400, 0x600, 0x600, 0xa00, 0xa00, 0xe00,
@@ -260,14 +261,17 @@ const uint8 *GetMap8toTileAttr() {
 
 // Correzioni minori GBA: blocchi (map16) che la GBA aggiunge allo SNES.
 // Le caselle 8x8 sono quelle della VRAM GBA, nel formato dello SNES
-enum { kMap16_GbaBridge = 0xea8, kMap16_Count = 0xeac };
-static const uint16 kMap16_GbaExtra[4][4] = {
+enum { kMap16_GbaBridge = 0xea8, kMap16_GbaLedge = 0xeac, kMap16_Count = 0xead };
+static const uint16 kMap16_GbaExtra[5][4] = {
   // ponticello in rovina dell'area 0x5d (sopra a sinistra, sopra a destra,
   // sotto a sinistra, sotto a destra)
   { 0x0921, 0x4921, 0x4995, 0x092a },
   { 0x4921, 0x48b5, 0x092a, 0x488e },
   { 0xc995, 0x092a, 0x0921, 0x4921 },
   { 0x092a, 0x488e, 0x4921, 0x48a5 },
+  // graveyard 0x14: the grass of map16 0xe1 on top, the south ledge 0x1dd
+  // (attribute 0x29, as in map16 0x66b) at the bottom
+  { 0x15db, 0x488b, 0x09dd, 0x09dd },
 };
 
 const uint16 *GetMap16toMap8Table() {
@@ -299,6 +303,42 @@ static void Overworld_GbaAddTiles(bool live) {
     static const uint8 kPos[4][2] = { {21, 2}, {22, 2}, {21, 3}, {22, 3} };
     for (int i = 0; i < 4; i++)
       PutMap16(XY(kPos[i][0], kPos[i][1]) * 2, kMap16_GbaBridge + i, live);
+    if (live)
+      nmi_load_bg_from_vram = 1;
+  }
+  // Graveyard (area 0x14): inside the fence of the stairway with the hammer
+  // pegs, the ground above the two posts beside the pegs is a ledge on GBA
+  // (map8 0x1dd at ita.gba EWRAM 0x2018ee0): pushing down Link hops over the
+  // post; on SNES the posts only block him
+  if (overworld_screen_index == 0x14 && dung_bg2[XY(24, 13)] != kMap16_GbaLedge) {
+    PutMap16(XY(24, 13) * 2, kMap16_GbaLedge, live);
+    PutMap16(XY(27, 13) * 2, kMap16_GbaLedge, live);
+    if (live)
+      nmi_load_bg_from_vram = 1;
+  }
+}
+
+// Dark World shops as on GBA (option DarkWorldShopsGba): in the Village of
+// Outcasts (area 0x58) the ruined house is a shop, the
+// same building as the village shop (map16 of columns 49-55, rows 36-41)
+// moved to columns 37-43, with the door at 39-40 and bare ground beside the
+// steps as on GBA (hd_gbashop.c). The door is the closed one of the other
+// houses of the village (0x0fb/0x0fc), Link opens it walking up to it
+static void Overworld_DarkWorldShopsGba(bool live) {
+  if (!g_config.dark_world_shops_gba)
+    return;
+  if (overworld_screen_index == 0x58 && dung_bg2[XY(37, 36)] != 0x3f7) {
+    static const uint16 kShop[6][7] = {
+      { 0x3f7, 0x3f8, 0x3f9, 0x3f9, 0x3fa, 0x3fb, 0x0ec },
+      { 0x3fc, 0x3fd, 0x3fe, 0x3fe, 0x3ff, 0x400, 0x0f0 },
+      { 0x402, 0x403, 0x404, 0x404, 0x405, 0x406, 0x0f0 },
+      { 0x40a, 0x40b, 0x40c, 0x40d, 0x40b, 0x40e, 0x0f0 },
+      { 0x0f9, 0x0fa, 0x0fb, 0x0fc, 0x0fd, 0x0fe, 0x0ff },
+      { 0x034, 0x034, 0x414, 0x415, 0x034, 0x034, 0x034 },
+    };
+    for (int y = 0; y < 6; y++)
+      for (int x = 0; x < 7; x++)
+        PutMap16(XY(37 + x, 36 + y) * 2, kShop[y][x], live);
     if (live)
       nmi_load_bg_from_vram = 1;
   }
@@ -448,6 +488,20 @@ const uint8 *GetOverworldSpritePtr(int area) {
     memcpy(buf, src, n);
     buf[n] = 57, buf[n + 1] = 1, buf[n + 2] = 0x3f;  // y, x (blocchi di 16 px), tipo
     buf[n + 3] = 0xff;
+    return buf;
+  }
+  // Dark World shops as on GBA: the chicken of the Village of Outcasts starts
+  // inside the ruined house, now the shop building, and stayed stuck in it
+  if (g_config.dark_world_shops_gba && area == 0x58) {
+    static uint8 buf[3 * 32 + 1];
+    int n = 0;
+    for (; src[0] != 0xff && n < 3 * 32; src += 3) {
+      if (src[2] == 0x0b && src[0] >= 36 && src[0] <= 41 && src[1] >= 37 && src[1] <= 43)
+        continue;
+      memcpy(buf + n, src, 3);
+      n += 3;
+    }
+    buf[n] = 0xff;
     return buf;
   }
   return src;
@@ -976,7 +1030,7 @@ static void Overworld_LakeGuard(void) {
 
 void Module09_00_PlayerControl() {  // 82a53c
   if (!nmi_load_bg_from_vram)
-    Overworld_GbaAddTiles(true), Overworld_LakeClearing(true);
+    Overworld_GbaAddTiles(true), Overworld_LakeClearing(true), Overworld_DarkWorldShopsGba(true);
   Overworld_LakeGuard();
   if (!(flag_custom_spell_anim_active | flag_is_link_immobilized | flag_block_link_menu | trigger_special_entrance)) {
     if (filtered_joypad_H & 0x10) {
@@ -1846,6 +1900,11 @@ void Module09_2E_Whirlpool() {  // 82b40f
     COLDATA_copy2 = 0x9f;
     overworld_palette_aux_or_main = 0;
     hud_palette = 0;
+    // Persistent world: a whirlpool trip forgets the remembered world, as
+    // going indoors does (user's choice). The game reloads the areas fresh
+    // anyway: before, the grass cut before the trip was back on return, but
+    // the area drawn as a neighbour from memory showed it cut again
+    HdWorld_ResetStates();
     FindPartnerWhirlpoolExit();
     BYTE(dung_draw_width_indicator) = 0;
     Overworld_LoadOverlays2();
@@ -3030,6 +3089,7 @@ void Overworld_DecompressAndDrawAllQuadrants() {  // 82f54a
   Overworld_DecompressAndDrawOneQuadrant((uint16 *)&g_ram[0x3040], si + 9);
   Overworld_GbaAddTiles(false);
   Overworld_LakeClearing(false);
+  Overworld_DarkWorldShopsGba(false);
 }
 
 static const uint8 *GetOverworldHibytes(int i) {
@@ -3265,7 +3325,9 @@ uint8 Overworld_ReadTileAttribute(uint16 x, uint16 y) {  // 85faa2
   int t = ((x - overworld_offset_base_x) & overworld_offset_mask_x);
   t |= ((y - overworld_offset_base_y) & overworld_offset_mask_y) << 3;
   int w = HdWorld_WorldTile(x << 3, y);  // mondo unico: fuori dall'area corrente
-  uint8 rv = kSomeTileAttr[w >= 0 ? w : dung_bg2[t >> 1]];
+  int m16 = w >= 0 ? w : dung_bg2[t >> 1];
+  // GbaMinorFixes ledge of the graveyard: attribute of its bottom half
+  uint8 rv = m16 == kMap16_GbaLedge ? 0x29 : kSomeTileAttr[m16];
   // acqua congelata (hd_burn.c): ghiaccio, come in Overworld_GetTileAttributeAtLocation
   return TileDetect_FrozenWaterAttr(rv, x, y);
 }
@@ -4002,6 +4064,10 @@ after:
   }
 
   int lx = LookupInOwEntranceTab2(pos);
+  if (lx < 0)
+    lx = GbaShop_Entrance(pos);  // door of the GBA shop, else -1
+  else
+    g_gba_shop = 0;
   if (lx < 0)
     return;
 

@@ -42,3 +42,9 @@ void NameFile_DoTheNaming();
 void NameFile_CheckForScrollInputX();
 void NameFile_CheckForScrollInputY();
 void NameFile_DrawSelectedCharacter(int k, uint16 chr);
+// Typing Link's name on the keyboard: only with a pad connected, otherwise
+// the keyboard keeps working as the pad
+enum { kNameKey_Back = 1, kNameKey_Delete, kNameKey_Left, kNameKey_Right, kNameKey_Enter };
+bool NameFile_TypingActive(void);
+bool NameFile_TypeChar(int c);
+void NameFile_TypeKey(int key);

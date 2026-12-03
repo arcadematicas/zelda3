@@ -3950,6 +3950,14 @@ static bool DisguisedAsScenery(int k) {
   return false;
 }
 
+// Items for sale with their price digits below: no soft shadow, they lie on
+// the counter (sprite 0xBB from 7 on, every shop including the GBA one of
+// hd_gbashop.c; the bombs of the bomb shop, 0xB5 1-2). The clerks keep it
+static bool ShopItem(int k) {
+  uint8 t = sprite_subtype2[k];
+  return (sprite_type[k] == 0xbb && t >= 7) || (sprite_type[k] == 0xb5 && (t == 1 || t == 2));
+}
+
 static bool HiddenEnemy(int k) {
   int ai = sprite_ai_state[k];
   if (DisguisedAsScenery(k))
@@ -4014,7 +4022,7 @@ bool HdFx_ShadowMarks(Ppu *ppu, int height, const uint8 *owner, const uint8 *lin
                          (shadow_top[k] == (1 << 20) || shadow_top[k] <= body_bottom[k] + 2) :
                 (sprite_state[k] == 9 || sprite_state[k] == 11) && sprite_type[k] < 0xd8 &&
                 !IsNotWalkingType(sprite_type[k]) && sprite_z[k] == 0 && !Hopping(k) &&
-                !HiddenEnemy(k) &&
+                !HiddenEnemy(k) && !ShopItem(k) &&
                 (shadow_top[k] == (1 << 20) || shadow_top[k] <= body_bottom[k] + 2);
   for (int i = 0; i < 128; i++) {
     bool shadow = IsGameShadowTile(ppu->oam[i * 2 + 1]);

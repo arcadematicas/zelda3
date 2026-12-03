@@ -100,12 +100,15 @@ typedef struct Config {
   // aspetto dei disegni ufficiali (hd_art.c): Agahnim rosso, re in rosso,
   // medaglione con la stella della versione giapponese; Link biondo a parte
   bool official_artwork, blond_link;
-  // titolo "La Triforza degli Dei" / "Triforce of the Gods" (screens_it.c)
+  // titolo "La Triforza delle Dee" / "Triforce of the Gods" (screens_it.c)
   bool triforce_title;
   // Rocce incantate, come su GBA (sprite.c, GbaRock_*)
   bool enchanted_rocks;
   // radura sotto il lago a sud del castello (overworld.c, Overworld_LakeClearing)
   bool lake_clearing;
+  // Dark World shops as on GBA: the shop in the ruined house of the Village of
+  // Outcasts, the Fighter's Shield in the shop of the Red Shield (hd_gbashop.c)
+  bool dark_world_shops_gba;
   // divise da SwordAndItemsInteraction: danni dei nemici come su GBA (si
   // applicano a inizio partita); flipper_dive follows SwordAndItemsInteraction
   // again (ApplyConfigRules); divisa da

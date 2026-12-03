@@ -7,6 +7,8 @@
 #include "messaging.h"
 #include "sprite.h"
 #include "hd_rumble.h"
+#include "hd_menu.h"
+#include <string.h>
 
 #define selectfile_R16 g_ram[0xc8]
 #define selectfile_R17 g_ram[0xc9]
@@ -762,6 +764,111 @@ void NameFile_EraseSave() {  // 8cd89c
   name[0] = name[1] = name[2] = name[3] = name[4] = name[5] = 0xa9;
 }
 
+// Keys typed on the keyboard while naming Link: a character of the naming
+// screen (its code in the keyboard table) or 0x100 | kNameKey_*
+static uint16 g_name_typed[16];
+static uint8 g_name_typed_head, g_name_typed_count;
+
+bool NameFile_TypingActive(void) {
+  return main_module_index == 4 && submodule_index == 3 && Host_PadConnected();
+}
+
+static void NameFile_PushTyped(uint16 v) {
+  if (g_name_typed_count < countof(g_name_typed)) {
+    g_name_typed[(g_name_typed_head + g_name_typed_count) % countof(g_name_typed)] = v;
+    g_name_typed_count++;
+  }
+}
+
+static int NameFile_PopTyped(void) {
+  if (!NameFile_TypingActive())
+    g_name_typed_count = 0;
+  if (!g_name_typed_count)
+    return -1;
+  uint16 v = g_name_typed[g_name_typed_head];
+  g_name_typed_head = (g_name_typed_head + 1) % countof(g_name_typed);
+  g_name_typed_count--;
+  return v;
+}
+
+// Character codes of the naming keyboard (kNamePlayer_Tab3): its I and l
+// share the narrow glyph 0x5f, its i is 0x60 and its ! is 0x61
+static int NameFile_CharCode(int c) {
+  static const char kFrom[] = "\xe0\xe1\xe2\xe4\xe8\xe9\xea\xeb\xec\xed\xee\xef\xf2\xf3\xf4\xf6\xf9\xfa\xfb\xfc\xe7\xf1";
+  static const char kTo[]   = "aaaaeeeeiiiioooouuuucn";
+  if (c >= 0xc0 && c < 0x100) {
+    bool upper = c < 0xe0;
+    const char *p = strchr(kFrom, (char)(c | 0x20));
+    if (!p)
+      return -1;
+    c = kTo[p - kFrom] - (upper ? 0x20 : 0);
+  }
+  if (c == 'I' || c == 'l')
+    return 0x5f;
+  if (c == 'i')
+    return 0x60;
+  if (c >= 'A' && c <= 'Z')
+    return c - 'A';
+  if (c >= 'a' && c <= 'z')
+    return 0x1a + c - 'a';
+  if (c >= '0' && c <= '9')
+    return 0x76 + c - '0';
+  switch (c) {
+  case ' ': return 0x59;
+  case '!': return 0x61;
+  case '?': return 0x3f;
+  case '-': return 0x40;
+  case '.': return 0x41;
+  case ',': return 0x42;
+  case '(': return 0x45;
+  case ')': return 0x46;
+  }
+  return -1;
+}
+
+bool NameFile_TypeChar(int c) {
+  int t = NameFile_CharCode(c);
+  if (t < 0 || !NameFile_TypingActive())
+    return false;
+  NameFile_PushTyped(t);
+  return true;
+}
+
+void NameFile_TypeKey(int key) {
+  if (NameFile_TypingActive())
+    NameFile_PushTyped(0x100 | key);
+}
+
+static void NameFile_WriteChar(int k, uint8 t) {
+  uint16 chr = (t & 0xfff0) * 2 + (t & 0xf);
+  WORD(g_zenv.sram[k * 2 + attract_legend_ctr + kSrmOffs_Name]) = chr;
+  NameFile_DrawSelectedCharacter(k, chr);
+}
+
+static void NameFile_ApplyTyped(int v) {
+  sound_effect_1 = 0x2b;
+  switch (v) {
+  case 0x100 | kNameKey_Left:
+  case 0x100 | kNameKey_Back:
+    selectfile_var4 = selectfile_var4 ? selectfile_var4 - 1 : 5;
+    if (v == (0x100 | kNameKey_Back))
+      NameFile_WriteChar(selectfile_var4, 0x59);
+    break;
+  case 0x100 | kNameKey_Right:
+    if (++selectfile_var4 == 6)
+      selectfile_var4 = 0;
+    break;
+  case 0x100 | kNameKey_Delete:
+    NameFile_WriteChar(selectfile_var4, 0x59);
+    break;
+  default:
+    NameFile_WriteChar(selectfile_var4, (uint8)v);
+    if (++selectfile_var4 == 6)
+      selectfile_var4 = 0;
+    break;
+  }
+}
+
 void NameFile_DoTheNaming() {  // 8cda4d
   static const int16 kNamePlayer_Tab1[26] = {
     -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1,
@@ -824,6 +931,15 @@ void NameFile_DoTheNaming() {  // 8cda4d
   }
   SetOamPlain(oam, kNamePlayer_X[selectfile_var4], 0x58, 0x29, 0xc, 0);
 
+  // Keys typed on the keyboard, one per frame (one character upload each)
+  int typed = NameFile_PopTyped();
+  if (typed == (0x100 | kNameKey_Enter))
+    goto finish_naming;
+  if (typed >= 0) {
+    NameFile_ApplyTyped(typed);
+    return;
+  }
+
   if (selectfile_var9 | selectfile_var11)
     return;
 
@@ -853,6 +969,7 @@ void NameFile_DoTheNaming() {  // 8cda4d
       return;
     }
   }
+finish_naming:;
   int i = 0;
   for(;;) {
     uint16 a = WORD(g_zenv.sram[i * 2 + attract_legend_ctr + kSrmOffs_Name]);

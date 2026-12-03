@@ -731,12 +731,23 @@ uint8 *GetCurrentItemButtonPtr(int i) {
          (i == 2) ? &hud_cur_item_l : &hud_cur_item_r;
 }
 
+// The item menu closes with Start; with GbaMinorFixes also with A and B, as
+// the GBA item menu (opened there with Select, closed with Select, A or B).
+// A on a side arrow of the modern menu still changes page
+static bool Hud_MenuClosePressed(void) {
+  if (filtered_joypad_H & kJoypadH_Start)
+    return true;
+  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes))
+    return false;
+  return (filtered_joypad_H & kJoypadH_B) || ((filtered_joypad_L & kJoypadL_A) && !HdInv_OnSideArrow());
+}
+
 void Hud_NormalMenu() {  // 8ddf15
   timer_for_flashing_circle++;
   if (!BYTE(joypad1H_last))
     BYTE(hud_tmp1) = 0;
 
-  if (filtered_joypad_H & kJoypadH_Start) {
+  if (Hud_MenuClosePressed()) {
     overworld_map_state = 5;
     sound_effect_2 = 18;
     return;
@@ -932,7 +943,7 @@ void Hud_ExpandBottleMenu() {  // 8de08c
 
 void Hud_BottleMenu() {  // 8de0df
   timer_for_flashing_circle++;
-  if (filtered_joypad_H & kJoypadH_Start) {
+  if (Hud_MenuClosePressed()) {
     sound_effect_2 = 18;
     overworld_map_state = 5;
   } else if (filtered_joypad_H & (kJoypadH_Left | kJoypadH_Right)) {

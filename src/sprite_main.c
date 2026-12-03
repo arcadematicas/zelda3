@@ -15,6 +15,7 @@
 #include "config.h"
 #include "messaging.h"
 #include <time.h>
+#include "hd_gbashop.h"
 
 #define byte_7FFE01 (*(uint8*)(g_ram+0x1FE01))
 static const int8 kSpriteKeese_Tab2[16] = {0, 8, 11, 14, 16, 14, 11, 8, 0, -8, -11, -14, -16, -14, -11, -8};
@@ -7855,6 +7856,8 @@ void SpritePrep_Shopkeeper(int k) {  // 868bf1
   sprite_flags2[k] |= 2;
   sprite_oam_flags[k] |= 12;
   sprite_flags3[k] |= 16;
+  if (GbaShop_PrepShopkeeper(k))  // GBA shop of the Village of Outcasts
+    return;
   static const uint8 kShopKeeperWhere[13] = {0xf, 0x10, 0, 6, 0x18, 0x12, 0x1e, 0xff, 0x1f, 0x23, 0x24, 0x25, 0x27};
   uint8 room = BYTE(dungeon_room_index);
   int j = FindInByteArray(kShopKeeperWhere, room, 13);
@@ -19348,6 +19351,10 @@ void TalkingTree_Mouth(int k) {  // 9df956
   if (Sprite_ReturnIfInactive(k))
     return;
   sprite_flags4[k] = 0;
+  if (enhanced_features0 & kFeatures0_GbaMinorFixes) {
+    TalkingTree_MouthGba(k);
+    return;
+  }
   switch(sprite_ai_state[k]) {
   case 0:
     sprite_graphics[k] = 0;
@@ -19398,6 +19405,80 @@ void TalkingTree_Mouth(int k) {  // 9df956
       sprite_graphics[k] = kTalkingTree_Gfx[j];
       sprite_delay_main[k] = kTalkingTree_Delay[j];
     }
+    break;
+  }
+}
+
+// GBA talking tree (GbaMinorFixes), from ita.gba 80f689c (state 0),
+// 80f69e8 (state 1), 80f6e5c (state 2) and 80f6a44 (talk). The tree talks
+// first and spits the bomb after: touching it does nothing, Link talks to it
+// with A, and only its first message (0x82) pushes Link back and is followed
+// by the bomb, then it waits to be talked to again. On the SNES touching it
+// spat the bomb at once and it only talked after.
+// Talk: true when the message that comes before the bomb was shown
+static bool TalkingTree_TalkGba(int k) {
+  sprite_flags4[k] = 7;
+  if (sprite_A[k]) {
+    static const uint8 kTalkingTree_Msgs[4] = {0x7e, 0x7f, 0x80, 0x81};
+    static const uint8 kTalkingTree_Screens[4] = {0x58, 0x5d, 0x72, 0x6b};
+    int j = FindInByteArray(kTalkingTree_Screens, BYTE(overworld_screen_index), 4);
+    Sprite_ShowMessageUnconditional(kTalkingTree_Msgs[j < 0 ? 0 : j]);
+    sprite_A[k] = 0;
+    return false;
+  }
+  static const uint8 kTalkingTree_Msgs2[2] = { 0x82, 0x7d };
+  int j = sprite_x_lo[k] >> 4 & 1 ^ 1;
+  sprite_A[k] = j;
+  if (Sprite_ShowSolicitedMessage(k, kTalkingTree_Msgs2[j]) & 0x100)
+    return j == 0;
+  sprite_A[k] = 0;
+  return false;
+}
+
+void TalkingTree_MouthGba(int k) {
+  static const int8 kTalkingTree_Gfx2[4] = {0, 2, 3, 1};
+  static const uint8 kTalkingTree_Gfx[8] = { 1, 2, 3, 1, 3, 1, 2, 3 };
+  static const uint8 kTalkingTree_Delay[8] = { 13, 13, 13, 11, 11, 6, 16, 8 };
+  switch (sprite_ai_state[k]) {
+  default:  // state 3 of the SNES tree (an older quick save): the GBA has none
+    sprite_ai_state[k] = 0;
+    // fall through
+  case 0:
+    if (TalkingTree_TalkGba(k)) {
+      Link_CancelDash();
+      link_incapacitated_timer = 16;
+      ProjectSpeedRet pt = Sprite_ProjectSpeedTowardsLink(k, 48);
+      link_actual_vel_y = pt.y;
+      link_actual_vel_x = pt.x;
+      sprite_ai_state[k]++;
+      sprite_delay_main[k] = 48;
+    } else if (!((frame_counter ^ k) & 15) && !sprite_delay_main[k]) {
+      // the mouth moves only with Link close, one step every 16 frames
+      if ((uint16)(Sprite_GetX(k) - link_x_coord + 0x28) < 0x48 &&
+          (uint16)(Sprite_GetY(k) - link_y_coord + 0x18) < 0x20) {
+        int j = sprite_B[k] = sprite_B[k] + 1 & 7;
+        sprite_graphics[k] = kTalkingTree_Gfx[j];
+        sprite_delay_main[k] = kTalkingTree_Delay[j];
+      } else {
+        sprite_graphics[k] = 0;
+      }
+    }
+    break;
+  case 1:
+    if (sprite_delay_main[k] == 46)
+      SpriteSfx_QueueSfx3WithPan(k, 0x32);
+    if (!sprite_delay_main[k]) {
+      sprite_ai_state[k]++;
+      sprite_delay_main[k] = 8;
+    }
+    sprite_graphics[k] = sprite_delay_main[k] >> 1 & 3;
+    break;
+  case 2:
+    sprite_graphics[k] = kTalkingTree_Gfx2[sprite_delay_main[k] >> 1];
+    if (sprite_delay_main[k] == 7)
+      TalkingTree_SpawnBomb(k);
+    if (!sprite_delay_main[k])
+      sprite_ai_state[k] = 0;
     break;
   }
 }
@@ -19562,6 +19643,23 @@ void Sprite_D5_DigGameGuy(int k) {  // 9dfc38
     super_bomb_indicator_unk2 = 254;
     break;
   case 5:  // come back later
+    // GbaMinorFixes: on GBA the man is removed as soon as Link drops from the
+    // ledge below the dig site (ita.gba: Link y 0xb80 -> 0xbb8, the man at
+    // 0xb10 leaves the smaller screen) and comes back new when Link climbs
+    // back: the game can be played again without leaving the area. Here the
+    // camera already sits at the bottom of the area and would never reload
+    // him: he is set up again where he was loaded, as if just appeared
+    if ((enhanced_features0 & kFeatures0_GbaMinorFixes) && (int16)(link_y_coord - Sprite_GetY(k)) >= 0xa0) {
+      uint16 blk = sprite_N_word[k];
+      sprite_x_lo[k] = blk << 4 & 0xf0;
+      sprite_y_lo[k] = blk & 0xf0;
+      sprite_x_hi[k] = (blk >> 8 & 3) + HIBYTE(sprcoll_x_base);
+      sprite_y_hi[k] = (blk >> 10) + HIBYTE(sprcoll_y_base);
+      sprite_ignore_projectile[k] = 0;
+      sprite_state[k] = 8;
+      SpriteModule_Initialize(k);  // Link below him: intro state
+      return;
+    }
     Sprite_ShowSolicitedMessage(k, 0x18b);
     break;
   }
@@ -25354,6 +25452,9 @@ void Sprite_BB_Shopkeeper(int k) {  // 9eeeef
   case 11: ShopItem_Arrows(k); break;
   case 12: ShopItem_Bombs(k); break;
   case 13: ShopItem_Bee(k); break;
+  case kGbaShop_GoldBeeShow: case kGbaShop_GoldBee: case kGbaShop_Fairy: case kGbaShop_Bee:
+    GbaShop_Item(k);
+    break;
   }
 }
 
@@ -25373,10 +25474,12 @@ void Shopkeeper_StandardClerk(int k) {  // 9eef12
   }
   Sprite_BehaveAsBarrier(k);
   int msg = is_in_dark_world == 0 ? 0x165 : 0x15f;
+  msg = GbaShop_ClerkMessage(k, msg);  // GBA shop: the Golden Bee
   Sprite_ShowSolicitedMessage(k, msg);
   if (sprite_ai_state[k] == 0 && (uint16)(cur_sprite_y + 0x60) >= link_y_coord) {
     Sprite_ShowMessageUnconditional(msg);
     sprite_ai_state[k] = 1;
+    GbaShop_ClerkGreeted(k, msg);
   }
 }
 

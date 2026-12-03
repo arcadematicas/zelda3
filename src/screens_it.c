@@ -475,14 +475,17 @@ static void LogoToPresenta(Ppu *ppu) {
 }
 
 // ---------------------------------------------------------------------------
-// Sottotitolo del titolo (opzione TriforceTitle): "LA TRIFORZA DEGLI DEI" in
+// Sottotitolo del titolo (opzione TriforceTitle): "LA TRIFORZA DELLE DEE" in
 // italiano e "TRIFORCE OF THE GODS" nelle altre lingue al posto di "A LINK TO
 // THE PAST". La scritta
 // e' sullo strato BG1: caselle 0x160-0x17f (righe 17 e 18 della mappa a
 // 0x1000, colonne 12-27), 128 x 16 pixel. Le lettere che ci sono gia' si
 // prendono dalla scritta originale (ogni regione collegata di riempimento
-// col suo contorno); R, F, C, G, D e Z sono disegnate qui nello stesso stile
+// col suo contorno); R, C e Z sono disegnate qui nello stesso stile
 // ('d' contorno, 'x' riempimento, colorato riga per riga come le altre).
+// G, D and F come from "THE LEGEND OF" (rows 8 and 9 of the same map,
+// columns 11-23, 104 x 16 pixels), drawn in the same font; the C is the top
+// half of that G with its serif mirrored at the bottom.
 // Le lettere vicine hanno il contorno in comune, fra le parole resta una
 // colonna vuota. La scritta nuova e' piu' larga: usa fino a 4 colonne in piu'
 // a destra (vuote nella mappa), tutta in caselle libere. Come le altre scritte si
@@ -492,6 +495,7 @@ enum {
   kSubW = 128, kSubH = 16, kSubHash = 0xc5663a6f, kSubOut = 13,
   kSubMap = 0x1000, kSubRow = 17, kSubCol = 12, kSubTiles = 0x160,
   kSubCols = 20, kSubMaxW = kSubCols * 8, kSubTileCount = kSubCols * 2,
+  kLegW = 104, kLegHash = 0x1e260eb1, kLegRow = 8, kLegCol = 11,
 };
 
 typedef struct SubGlyph {
@@ -500,21 +504,12 @@ typedef struct SubGlyph {
 } SubGlyph;
 
 static const SubGlyph kSubNewGlyphs[] = {
-  { 'F', { ".........", ".......d.", ".ddddddxd", "dxxxxxxxd", ".dxxdddxd", ".dxxd..d.",
-           ".dxxd.d..", ".dxxddxd.", ".dxxxxxd.", ".dxxddxd.", ".dxxd.d..", ".dxxd....",
-           ".dxxd....", "dxxxxd...", ".dddd....", "........." } },
   { 'R', { "..........", "..........", ".dddddd...", "dxxxxxxd..", ".dxxddxxd.", ".dxxd.dxxd",
            ".dxxd.dxxd", ".dxxd.dxxd", ".dxxddxxd.", ".dxxxxxd..", ".dxxddxxd.", ".dxxd.dxxd",
            ".dxxd.dxxd", "dxxxxddxxd", ".dddd..dd.", ".........." } },
-  { 'C', { "..........", ".......d..", "...ddddxd.", ".ddxxxxxd.", ".dxxddxxd.", "ddxd..dxd.",
-           "dxxd...d..", "dxxd......", "dxxd......", "dxxd......", "dxxd...d..", ".dxd..dxd.",
-           ".dxxddxxd.", "..dxxxxd..", "...dddd...", ".........." } },
-  { 'G', { "..........", ".......d..", "...ddddxd.", ".ddxxxxxd.", ".dxxddxxd.", "ddxd..dxd.",
-           "dxxd...d..", "dxxd......", "dxxd.dddd.", "dxxd.dxxxd", "dxxd..dxxd", ".dxd..dxxd",
-           ".dxxddxxxd", "..dxxxxdxd", "...dddd.d.", ".........." } },
-  { 'D', { "..........", "..........", ".ddddd....", "dxxxxxdd..", ".dxxddxxd.", ".dxxd.dxd.",
-           ".dxxd.dxxd", ".dxxd.dxxd", ".dxxd.dxxd", ".dxxd.dxxd", ".dxxd.dxxd", ".dxxd.dxd.",
-           ".dxxddxxd.", "dxxxxxdd..", ".ddddd....", ".........." } },
+  { 'C', { "..........", ".......d..", "...ddddxd.", "..dxxxxxd.", ".dxxddxxd.", ".dxd..dxd.",
+           "dxxd..dxd.", "dxxd...d..", "dxxd......", "dxxd...d..", "dxxd..dxd.", ".dxd..dxd.",
+           ".dxxddxxd.", "..dxxxxxd.", "...ddddxd.", ".......d.." } },
   { 'Z', { ".........", ".d.......", "dxdddddd.", "dxxxxxxxd", "dxdddxxd.", ".d.dxxd..",
            "..dxxd...", "..dxxd...", ".dxxd....", ".dxxd....", "dxxd...d.", "dxxd..dxd",
            "dxxdddxxd", "dxxxxxxxd", ".ddddddd.", "........." } },
@@ -523,9 +518,17 @@ static const SubGlyph kSubNewGlyphs[] = {
 // Lettere della scritta originale: indice della regione (in ordine da
 // sinistra) in "A LINK TO THE PAST"
 static const char kSubOldLetters[] = "ALINKTOTHEPAST";
+// The same for "THE LEGEND OF": the fills of E and N touch, one region ('-')
+static const char kLegLetters[] = "THELEG-DOF";
 
-static uint8 g_sub_src[kSubH][kSubW];
-static int8 g_sub_lab[kSubH][kSubW];
+typedef struct SubSource {
+  int w;
+  const char *letters;
+  uint8 src[kSubH][kSubW];
+  int8 lab[kSubH][kSubW];
+} SubSource;
+
+static SubSource g_sub_old = { kSubW, kSubOldLetters }, g_sub_leg = { kLegW, kLegLetters };
 static uint8 g_sub_out[kSubH][kSubMaxW];
 static uint8 g_sub_rowc[kSubH];
 static uint16 g_sub_saved_tiles[kSubTileCount][16];
@@ -542,32 +545,32 @@ static uint16 *SubMapEntry(Ppu *ppu, int row, int col) {
 }
 
 // Regioni di riempimento collegate (anche in diagonale), numerate da sinistra
-static int SubLabel(void) {
+static int SubLabel(SubSource *s) {
   static int16 stack[kSubW * kSubH][2];
-  memset(g_sub_lab, -1, sizeof(g_sub_lab));
+  memset(s->lab, -1, sizeof(s->lab));
   int n = 0;
-  for (int x = 0; x < kSubW; x++)
+  for (int x = 0; x < s->w; x++)
     for (int y = 0; y < kSubH; y++) {
-      int p = g_sub_src[y][x];
-      if (!p || p == kSubOut || g_sub_lab[y][x] >= 0)
+      int p = s->src[y][x];
+      if (!p || p == kSubOut || s->lab[y][x] >= 0)
         continue;
       if (n >= 127)
         return n;
       int sp = 0;
       stack[sp][0] = x, stack[sp][1] = y, sp++;
-      g_sub_lab[y][x] = n;
+      s->lab[y][x] = n;
       while (sp) {
         sp--;
         int a = stack[sp][0], b = stack[sp][1];
         for (int dy = -1; dy <= 1; dy++)
           for (int dx = -1; dx <= 1; dx++) {
             int c = a + dx, d = b + dy;
-            if (c < 0 || d < 0 || c >= kSubW || d >= kSubH)
+            if (c < 0 || d < 0 || c >= s->w || d >= kSubH)
               continue;
-            int q = g_sub_src[d][c];
-            if (!q || q == kSubOut || g_sub_lab[d][c] >= 0)
+            int q = s->src[d][c];
+            if (!q || q == kSubOut || s->lab[d][c] >= 0)
               continue;
-            g_sub_lab[d][c] = n;
+            s->lab[d][c] = n;
             stack[sp][0] = c, stack[sp][1] = d, sp++;
           }
       }
@@ -594,22 +597,28 @@ static int SubPutGlyph(char c, int x) {
       }
     return w;
   }
-  const char *f = strchr(kSubOldLetters, c);
+  SubSource *s = &g_sub_old;
+  const char *f = strchr(s->letters, c);
+  if (!f) {
+    s = &g_sub_leg;
+    f = strchr(s->letters, c);
+  }
   if (!f)
     return 0;
-  int lab = (int)(f - kSubOldLetters), x0 = kSubW, x1 = -1;
+  int lab = (int)(f - s->letters), x0 = kSubW, x1 = -1;
   // pixel della lettera: il suo riempimento e il contorno che lo tocca
   static uint8 mask[kSubH][kSubW];
+  memset(mask, 0, sizeof(mask));
   for (int y = 0; y < kSubH; y++)
-    for (int k = 0; k < kSubW; k++) {
+    for (int k = 0; k < s->w; k++) {
       uint8 m = 0;
-      if (g_sub_lab[y][k] == lab) {
+      if (s->lab[y][k] == lab) {
         m = 2;
-      } else if (g_sub_src[y][k] == kSubOut) {
+      } else if (s->src[y][k] == kSubOut) {
         for (int dy = -1; dy <= 1 && !m; dy++)
           for (int dx = -1; dx <= 1; dx++) {
             int a = k + dx, b = y + dy;
-            if (a >= 0 && b >= 0 && a < kSubW && b < kSubH && g_sub_lab[b][a] == lab) {
+            if (a >= 0 && b >= 0 && a < s->w && b < kSubH && s->lab[b][a] == lab) {
               m = 1;
               break;
             }
@@ -656,21 +665,34 @@ static void SubtitleBeforeRender(Ppu *ppu) {
       return;
   for (int y = 0; y < kSubH; y++)
     for (int x = 0; x < kSubW; x++)
-      g_sub_src[y][x] = (uint8)ObjTilePixel(SubTile(ppu, kSubTiles + (y >> 3) * 16 + (x >> 3)), x & 7, y & 7);
-  if (Fnv1a(&g_sub_src[0][0], kSubH * kSubW) != kSubHash || SubLabel() != (int)strlen(kSubOldLetters))
+      g_sub_old.src[y][x] = (uint8)ObjTilePixel(SubTile(ppu, kSubTiles + (y >> 3) * 16 + (x >> 3)), x & 7, y & 7);
+  if (Fnv1a(&g_sub_old.src[0][0], kSubH * kSubW) != kSubHash || SubLabel(&g_sub_old) != (int)strlen(kSubOldLetters))
+    return;
+  // "THE LEGEND OF", read through its map entries (no flips)
+  uint8 leg[kSubH][kLegW];
+  for (int y = 0; y < kSubH; y++)
+    for (int x = 0; x < kLegW; x++) {
+      uint16 e = *SubMapEntry(ppu, kLegRow + (y >> 3), kLegCol + (x >> 3));
+      leg[y][x] = (e & 0xc000) ? 0 : (uint8)ObjTilePixel(SubTile(ppu, e & 0x3ff), x & 7, y & 7);
+    }
+  if (Fnv1a(&leg[0][0], kSubH * kLegW) != kLegHash)
+    return;
+  for (int y = 0; y < kSubH; y++)
+    memcpy(g_sub_leg.src[y], leg[y], kLegW);
+  if (SubLabel(&g_sub_leg) != (int)strlen(kLegLetters))
     return;
   // colore del riempimento di ogni riga (il piu' usato)
   for (int y = 0; y < kSubH; y++) {
     int cnt[16] = { 0 }, best = 9;
     for (int x = 0; x < kSubW; x++)
-      if (g_sub_src[y][x] && g_sub_src[y][x] != kSubOut)
-        cnt[g_sub_src[y][x]]++;
+      if (g_sub_old.src[y][x] && g_sub_old.src[y][x] != kSubOut)
+        cnt[g_sub_old.src[y][x]]++;
     for (int c = 1; c < 16; c++)
       if (cnt[c] > cnt[best])
         best = c;
     g_sub_rowc[y] = (uint8)best;
   }
-  const char *text = HudIt_Active() ? "LA TRIFORZA DEGLI DEI" : "TRIFORCE OF THE GODS";
+  const char *text = HudIt_Active() ? "LA TRIFORZA DELLE DEE" : "TRIFORCE OF THE GODS";
   memset(g_sub_out, 0, sizeof(g_sub_out));
   int x = 0, width = 0;
   for (const char *s = text; *s; s++) {

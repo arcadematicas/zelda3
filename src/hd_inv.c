@@ -80,6 +80,10 @@ bool HdInv_Enabled(void) {
          IsPlayModule(saved_module_for_menu);
 }
 
+bool HdInv_OnSideArrow(void) {
+  return HdInv_Enabled() && g_arrow != 0;
+}
+
 // A dungeon map can be opened here (as Module07_00_PlayerControl)
 static bool MapAvailable(void) {
   return (uint8)cur_palace_index_x2 != 0xff && (uint8)dungeon_room_index != 0;

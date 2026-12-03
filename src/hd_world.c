@@ -1326,8 +1326,12 @@ static void LoadFields(int k, const uint8 *d) {
 // was if Link loses it) and the smithy (0x1a). Remembered as they were, the
 // locksmith seen once without the chest stayed in his idle state and ignored
 // the chest brought to him
+// And the digging game man (0xd5): in the original, once the time is up he
+// only says "come back later" until Link leaves his area; remembered, he said
+// it forever and the game could not be played again
 static bool IsReplayedScene(uint8 type) {
-  return type == 0x2e || (type >= 0x9e && type <= 0xa0) || type == 0x39 || type == 0xb4 || type == 0x1a;
+  return type == 0x2e || (type >= 0x9e && type <= 0xa0) || type == 0x39 || type == 0xb4 || type == 0x1a ||
+         type == 0xd5;
 }
 
 // Copia i nemici dell'area caricata in questo momento (quella corrente, o
@@ -1562,8 +1566,24 @@ void HdWorld_RestoreKilled(void) {
   for (int i = 0; i < st->n_killed; i++)
     overworld_sprite_was_loaded[st->killed[i] >> 3] |= 0x80 >> (st->killed[i] & 7);
   // i nemici vivi tornano com'erano, ognuno in un posto libero
+  // Nearest to Link first: when the slots run out (kHdSpareSlots kept free,
+  // a prize left on the ground), the ones left out come back new at their
+  // starting point. In slot order that was any of them: walking from 0x6d
+  // into the Ice Palace lake (12 enemies) the moboblin already seen walking
+  // just below the border jumped back to its start
+  int order[kMaxAlive];
   for (int i = 0; i < st->n_alive; i++) {
-    EnemyRec *r = &st->alive[i];
+    int d = abs(st->alive[i].x - link_x_coord) + abs(st->alive[i].y - link_y_coord), j = i;
+    for (; j > 0; j--) {
+      EnemyRec *p = &st->alive[order[j - 1]];
+      if (abs(p->x - link_x_coord) + abs(p->y - link_y_coord) <= d)
+        break;
+      order[j] = order[j - 1];
+    }
+    order[j] = i;
+  }
+  for (int i = 0; i < st->n_alive; i++) {
+    EnemyRec *r = &st->alive[order[i]];
     int k = FreeSlotFromTop();
     if (k < 0)
       break;  // niente posto: ricomparira' come nuovo
@@ -1742,6 +1762,7 @@ static int EaseLimit(int c, int v, int p, int m) {
 // view that follows it: before, the view kept Link at hi and when the game's
 // camera started moving Link jumped by 1 px
 static int g_scroll_dir_x = 1, g_scroll_dir_y = 1;  // last way of Link (+1, -1)
+static bool g_from_whirlpool;  // the last frame without the view was a whirlpool trip
 // Free camera: the game's one without the area edges ([0] x, [1] y). It is
 // the game's camera while that one is free; held at an edge, it goes on with
 // the game's own rule (Overworld_OperateCameraScroll: one pixel per pixel of
@@ -1831,6 +1852,7 @@ void HdWorld_UpdateCamera(int *cam_x, int *cam_y) {
   bool area_changed = area >= 0 && g_prev_area >= 0 && area != g_prev_area;
   g_prev_area = area;
   if (mode == 0) {
+    g_from_whirlpool = main_module_index == 9 && submodule_index == 0x2e;
     g_vis_valid = false;
     g_free_valid = 0;
     g_world_dx = g_world_dy = 0;
@@ -1913,9 +1935,16 @@ void HdWorld_UpdateCamera(int *cam_x, int *cam_y) {
     if (sync) {
       g_free_cam[0] = had_view ? pvx : lx - (int16)(ScrollHeldAt(camera_x_coord_scroll_hi, g_scroll_dir_x) - gx);
       g_free_cam[1] = had_view ? pvy : ly - (int16)(ScrollHeldAt(camera_y_coord_scroll_hi, g_scroll_dir_y) - gy);
+      // After a whirlpool trip the screen showed the game's camera, held at
+      // the area edge with Link off its scroll point: the view starts from
+      // there and stays still as on the SNES. From the fixed rule it jumped
+      // 22 px as soon as the trip ended
+      if (!had_view && g_from_whirlpool)
+        g_free_cam[0] = gx, g_free_cam[1] = gy;
       g_free_hi[0] = camera_x_coord_scroll_hi + g_free_cam[0] - gx;
       g_free_hi[1] = camera_y_coord_scroll_hi + g_free_cam[1] - gy;
     }
+    g_from_whirlpool = false;
     FreeCameraStep(0, gx, camera_x_coord_scroll_hi, gx == ow_scroll_vars0.xstart || gx == ow_scroll_vars0.xend, lx, mx);
     FreeCameraStep(1, gy, camera_y_coord_scroll_hi, gy == ow_scroll_vars0.ystart || gy == ow_scroll_vars0.yend, ly, my);
     int tx = g_free_cam[0], ty = g_free_cam[1];
@@ -4539,7 +4568,12 @@ void HdWorld_Composite(uint8 *pixels, int pitch, int width, int height) {
   LoadedColumns(ext, &in_x0, &in_x1);
   g_bgq.cam_x = cam_x, g_bgq.cam_y = cam_y, g_bgq.in_x0 = in_x0, g_bgq.in_x1 = in_x1;
   g_bgq.ax = ax, g_bgq.ay = ay, g_bgq.ay1 = ay + as - kHiddenRows;
-  if (!mosaic && g_world_dx == 0 && g_world_dy == 0 && ppu->extraLeftRight == 0) {
+  // Only when the whole view is inside the rows of the area the PPU has: with
+  // extend_y the screen has 240 lines against the game's 224, and with the
+  // game's camera less than 16 px from the bottom of the area the last lines
+  // are the area below, where the PPU's map wraps to tiles from the top
+  bool view_in = cam_y >= ay && cam_y + height <= ay + as - kHiddenRows;
+  if (!mosaic && g_world_dx == 0 && g_world_dy == 0 && ppu->extraLeftRight == 0 && view_in) {
     DrawPersistent(pixels, pitch, width, height, cam_x, cam_y, &ov);
     PrefetchNeighbors();
     return;

@@ -114,6 +114,9 @@ enum { kMsg_GoldPotion = 397, kMsg_GoldPotionShop = 398 };
 // works, used in place of the original ones (Dialogue_FsaItemMessage)
 enum { kMsg_FsaBoomerang = 399, kMsg_FsaMagicBoomerang, kMsg_FsaBow,
        kMsg_FsaIceRod, kMsg_FsaFireRod, kMsg_FsaHammer };
+// GBA shop in the Village of Outcasts (hd_gbashop.c)
+enum { kMsg_GbaShopGoldBeeShow = 405, kMsg_GbaShopGoldBeeSale, kMsg_GbaShopGoldBee,
+       kMsg_GbaShopFairy };
 int Dialogue_FsaItemMessage(int msg);
 bool Dialogue_HasMessage(int i);
 // Modern text: lines used by the loaded message and the first one with text
