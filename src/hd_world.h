@@ -62,6 +62,10 @@ void HdWorld_RestoreKilled(void);
 // Ogni casella cambiata dell'area corrente (anche quelle che il gioco non
 // memorizza o per cui la sua lista non ha posto)
 void HdWorld_RememberExtraTile(uint16 pos, uint16 value);
+// Continuous world: the digging game man set up again takes the dug holes of
+// his area away; once per frame of the man, the tiles near the view drawn again
+void HdWorld_ResetDugHoles(void);
+void HdWorld_DugHolesFrame(void);
 // La freccia k, ferma in un muro, resta li' finche' il mondo non torna com'era.
 // Vero se da ora la disegna hd_world.c (l'oggetto in volo si puo' togliere)
 bool HdWorld_KeepArrow(int k);

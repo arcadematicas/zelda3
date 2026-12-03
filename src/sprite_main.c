@@ -7837,6 +7837,7 @@ void SpritePrep_DiggingGameGuy_bounce(int k) {  // 868bbf
     sprite_graphics[k] = 1;
   }
   sprite_ignore_projectile[k]++;
+  HdWorld_ResetDugHoles();  // continuous world: the field starts again too
 }
 
 void SpritePrep_ThievesTownGrate(int k) {  // 868bc4
@@ -19582,6 +19583,7 @@ void RupeePull_SpawnPrize(int k) {  // 9dfbd7
 }
 
 void Sprite_D5_DigGameGuy(int k) {  // 9dfc38
+  HdWorld_DugHolesFrame();
   DiggingGameGuy_Draw(k);
   if (Sprite_ReturnIfInactive(k))
     return;

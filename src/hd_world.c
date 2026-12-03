@@ -2297,6 +2297,76 @@ static AreaMap *GetMap(int head) {
   return &g_maps[head & 0x7f];
 }
 
+// Continuous world: the digging game field starts again with its man. In the
+// normal game the dug holes go away when Link leaves the area, and the man
+// comes back new; here the area keeps its holes (0xdc9, extra tiles), so they
+// are taken away each time the man is set up again: entering the area, or
+// the ledge below the dig site with GbaMinorFixes. The original tiles come
+// from the area read again without the holes (GetMap); those near the view
+// are drawn again a few per frame (HdWorld_DugHolesFrame), the others come
+// with the game's scrolling
+enum { kDugHole = 0xdc9, kMaxRefill = 256 };
+static uint16 g_refill_pos[kMaxRefill];
+static int g_n_refill;
+extern bool g_hd_neighbor_tick;
+
+void HdWorld_ResetDugHoles(void) {
+  if (!PersistOutdoors())
+    return;
+  if (!g_hd_neighbor_tick)
+    g_n_refill = 0;
+  int a = BYTE(overworld_screen_index);
+  AreaState *st = &g_states[a & 0x7f];
+  uint16 holes[kMaxRefill];
+  int n = 0, j = 0;
+  for (int i = 0; i < st->n_extra; i++) {
+    if (st->extra_val[i] == kDugHole && n < kMaxRefill) {
+      holes[n++] = st->extra_pos[i];
+      continue;
+    }
+    st->extra_pos[j] = st->extra_pos[i], st->extra_val[j] = st->extra_val[i];
+    j++;
+  }
+  if (!n)
+    return;
+  st->n_extra = j;
+  st->version++;
+  AreaMap *m = GetMap(a);
+  if (!m)
+    return;
+  for (int i = 0; i < n; i++) {
+    uint16 pos = holes[i];
+    if (dung_bg2[pos >> 1] != kDugHole)
+      continue;
+    dung_bg2[pos >> 1] = m->tiles[pos >> 1];
+    if (!g_hd_neighbor_tick)
+      g_refill_pos[g_n_refill++] = pos;
+  }
+}
+
+void HdWorld_DugHolesFrame(void) {
+  if (!g_n_refill || g_hd_neighbor_tick)
+    return;
+  int ax, ay, as;
+  AreaRect(overworld_screen_index, &ax, &ay, &as);
+  int cx = BG2HOFS_copy2, cy = BG2VOFS_copy2, j = 0;
+  for (int i = 0; i < g_n_refill; i++) {
+    uint16 pos = g_refill_pos[i];
+    int x = ax + (pos >> 1 & 63) * 16, y = ay + (pos >> 7) * 16;
+    // window smaller than the 512 x 512 of the tile map: no other tile shares
+    // its place. Wider than the view (wide screen, extend_y)
+    if (x <= cx - 112 || x >= cx + 352 || y <= cy - 112 || y >= cy + 320)
+      continue;
+    if (vram_upload_offset + 18 > 0xfe) {
+      g_refill_pos[j++] = pos;  // upload list full: next frame
+      continue;
+    }
+    Overworld_DrawMap16(pos, dung_bg2[pos >> 1]);
+    nmi_load_bg_from_vram = 1;
+  }
+  g_n_refill = j;
+}
+
 // Le caselle delle aree vicine valgono anche con il mondo fermo in vista
 // (dialoghi, cartelli, menu, pozioni...), come in HdWorld_Active: prima con un
 // cartello aperto l'acqua oltre il bordo dell'area perdeva l'effetto HD

@@ -21,6 +21,7 @@
 #include "player.h"
 #include "sprite.h"
 #include "sprite_main.h"
+#include "misc.h"
 
 enum {
   kShopRoom = 0x10f,
