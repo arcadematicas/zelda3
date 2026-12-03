@@ -34,3 +34,4 @@ __pycache__
 /build_obj/
 /spanish.sfc
 /shaders/retroarch/
+third_party/rcheevos/**/*.o

@@ -33,6 +33,7 @@
 #include "hd_art.h"
 #include "select_file.h"
 #include "hd_cheats.h"
+#include "hd_achievements.h"
 
 static bool g_run_without_emu = 0;
 
@@ -695,6 +696,7 @@ int main(int argc, char** argv) {
 #endif
 
   ZeldaReadSram();
+  HdAchievements_Init();
 
   for (int i = 0; i < SDL_NumJoysticks(); i++)
     OpenOneGamepad(i);

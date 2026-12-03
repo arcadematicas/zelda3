@@ -11,6 +11,7 @@ fi
 docker build --platform linux/arm64 -t zelda3-arm64-build -f Dockerfile.arm64 .
 docker run --rm --platform linux/arm64 --user "$(id -u):$(id -g)" \
   -v "$PWD:/work" -w /work zelda3-arm64-build bash -lc '
+    make clean_obj
     python3 assets/restool.py --extract-from-rom
     make -j4 CFLAGS="-O2 -I . $(sdl2-config --cflags) -Wno-error"
     file zelda3

@@ -28,6 +28,7 @@
 #include "hd_world.h"
 #include "assets.h"
 #include "audio.h"
+#include "hd_achievements.h"
 
 void ZeldaApuLock();
 void ZeldaApuUnlock();
@@ -40,12 +41,13 @@ enum {
   kPage_Controls,
   kPage_Saves,
   kPage_Items,  // seconda meta' delle opzioni del gioco (pagina Items del launcher)
+  kPage_Achievements,
   kNumPages,
 };
 
 enum {
   kNumQuickSlots = 20,
-  kMaxItems = 64,
+  kMaxItems = 256,
   // voci di intestazione (sezioni come nel launcher): non si selezionano
   kHeaderId = -1,
   // voci della pagina Grafica mostrate nella pagina Gioco, e di Gioco in Audio
@@ -392,8 +394,15 @@ void HdMenu_ShowMessage(const char *msg) {
 
 void HdMenu_AfterFrame(void) {
   UpdateDungeonName();
+  HdAchievements_OnFrame();
   if (g_message_timer)
     g_message_timer--;
+}
+
+void HdMenu_ShowAchievement(const char *title) {
+  char buf[96];
+  snprintf(buf, sizeof(buf), "%s: %s", Tr("Obiettivo sbloccato"), title);
+  HdMenu_ShowMessage(buf);
 }
 
 static void QuickSlotAction(int slot) {
@@ -474,6 +483,8 @@ static const char *Tr(const char *it) {
     { "Strumenti", "Items" },
     { "Controlli", "Controls" },
     { "Salvataggi", "Saves" },
+    { "Obiettivi", "Achievements" },
+    { "Obiettivo sbloccato", "Achievement unlocked" },
     { "Opzioni", "Options" },
     { "Riprendi", "Resume" },
     { "Esci dal gioco", "Quit game" },
@@ -622,6 +633,8 @@ static const char *Tr(const char *it) {
     { "Items", "Objetos" },
     { "Controls", "Controles" },
     { "Saves", "Partidas" },
+    { "Achievements", "Logros" },
+    { "Achievement unlocked", "Logro desbloqueado" },
     { "Options", "Opciones" },
     { "Resume", "Continuar" },
     { "Quit game", "Salir del juego" },
@@ -906,6 +919,7 @@ static const char *PageTitle() {
   case kPage_Audio: return "Audio";
   case kPage_Controls: return "Controlli";
   case kPage_Saves: return "Salvataggi";
+  case kPage_Achievements: return "Obiettivi";
   case kPage_Items: return "Strumenti";
   }
   return "Opzioni";
@@ -1063,6 +1077,11 @@ static void BuildItemsRaw(void) {
     AddItem(kPage_Audio, "Audio", ">");
     AddItem(kPage_Controls, "Controlli", ">");
     AddItem(kPage_Saves, "Salvataggi", ">");
+    {
+      char ach[32];
+      snprintf(ach, sizeof(ach), "%d/%d", HdAchievements_UnlockedCount(), HdAchievements_Count());
+      AddItem(kPage_Achievements, "Obiettivi", ach);
+    }
     AddItem(99, "Esci dal gioco", NULL);
     break;
   case kPage_Graphics:
@@ -1196,6 +1215,14 @@ static void BuildItemsRaw(void) {
       FormatFileTime(name, buf2, sizeof(buf2));
       snprintf(buf, sizeof(buf), Tr("Slot %d"), i + 1);
       AddItem(i, buf, buf2);
+    }
+    break;
+  case kPage_Achievements:
+    for (int i = 0; i < HdAchievements_Count(); i++) {
+      snprintf(buf, sizeof(buf), "%s%s", HdAchievements_IsUnlocked(i) ? "OK " : "",
+               HdAchievements_Title(i));
+      snprintf(buf2, sizeof(buf2), "%d", HdAchievements_Points(i));
+      AddItem(1000 + i, buf, buf2);
     }
     break;
   }
