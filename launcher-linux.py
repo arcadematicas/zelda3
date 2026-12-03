@@ -24,6 +24,10 @@ SHADER_VALUES = {
     "CRT MIT": "shaders/crt-mit/crt-mit.glslp",
 }
 LANGUAGES = ["es", "it", "en"]
+SPRITE_DIR = ROOT / "sprites-gfx/snes/zelda3/link/sheets"
+SPRITES = ["Original"] + sorted(
+    str(p.relative_to(ROOT)) for p in SPRITE_DIR.glob("*.zspr")
+) if SPRITE_DIR.is_dir() else ["Original"]
 
 
 def read_ini():
@@ -71,6 +75,22 @@ def set_value(lines, section, key, value):
     return out
 
 
+def remove_value(lines, section, key):
+    out, in_section = [], False
+    for line in lines:
+        s = line.strip()
+        if s.startswith("[") and s.endswith("]"):
+            in_section = s[1:-1].lower() == section.lower()
+            out.append(line)
+            continue
+        if in_section and "=" in line and not s.startswith("#"):
+            k = line.split("=", 1)[0].strip()
+            if k.lower() == key.lower():
+                continue
+        out.append(line)
+    return out
+
+
 class Launcher(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -115,6 +135,7 @@ class Launcher(tk.Tk):
         self._check(pad, "MSU activado", "EnableMSU", "Sound", "true")
         self._combo(pad, "Shader", SHADERS, "Shader", "Graphics", "Four Swords")
         self._combo(pad, "Idioma", LANGUAGES, "Language", "General", "es")
+        self._combo(pad, "Sprite de Link", SPRITES, "LinkGraphics", "Graphics", "Original")
 
         ttk.Separator(pad).pack(fill="x", pady=8)
         info = ttk.Label(pad, text="", justify="left")
@@ -145,6 +166,10 @@ class Launcher(tk.Tk):
                 val = SHADER_VALUES.get(val, get_value(self.lines, "Graphics", "ShaderCustom", ""))
                 if val == "" and self.vars["Shader"][1].get() == "None":
                     val = "none"
+            elif key == "LinkGraphics":
+                if val == "Original":
+                    lines = remove_value(lines, section, key)
+                    continue
             elif key in ("LinearFiltering", "NewRenderer", "DisableFrameDelay", "EnableMSU"):
                 val = "1" if bool(var.get()) else ("false" if key == "EnableMSU" else "0")
             lines = set_value(lines, section, key, val)

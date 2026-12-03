@@ -1,6 +1,7 @@
 // Menu opzioni in gioco (tasto Esc o clic della levetta destra), rimappatura
 // dei tasti e salvataggi rapidi.
 #include <SDL.h>
+#include <dirent.h>
 #include "hd_menu.h"
 #include <stdio.h>
 #include <string.h>
@@ -83,6 +84,38 @@ static int g_message_timer;
 // the message was given by the options menu: the game ones stay under it
 static bool g_message_menu;
 static uint32_t g_achievement_badge_id;
+
+#define kMaxLinkSprites 400
+static char g_sprite_paths[kMaxLinkSprites][160];
+static int g_sprite_count;
+static int g_sprite_index;
+static bool g_sprites_scanned;
+
+static void ScanLinkSprites(void) {
+  if (g_sprites_scanned)
+    return;
+  g_sprites_scanned = true;
+  const char *dir = "sprites-gfx/snes/zelda3/link/sheets";
+  DIR *d = opendir(dir);
+  if (!d)
+    return;
+  struct dirent *e;
+  while ((e = readdir(d)) != NULL && g_sprite_count < kMaxLinkSprites) {
+    if (!strstr(e->d_name, ".zspr"))
+      continue;
+    snprintf(g_sprite_paths[g_sprite_count], sizeof(g_sprite_paths[0]),
+             "%s/%s", dir, e->d_name);
+    g_sprite_count++;
+  }
+  closedir(d);
+  if (g_config.link_graphics) {
+    for (int i = 0; i < g_sprite_count; i++)
+      if (!strcmp(g_sprite_paths[i], g_config.link_graphics)) {
+        g_sprite_index = i;
+        break;
+      }
+  }
+}
 static bool g_menu_modern; // menu col font del testo moderno
 static int g_open_anim;    // fotogrammi dall'apertura (discesa del riquadro)
 static bool g_last_input_pad;  // ultimo tasto premuto sul pad (non sulla tastiera)
@@ -985,6 +1018,8 @@ static void SaveSettings() {
   AddIniStr(v, &n, "[Graphics]", "Shader", g_config.shader ? g_config.shader : "");
   if (g_config.shader_custom && *g_config.shader_custom)
     AddIniStr(v, &n, "[Graphics]", "ShaderCustom", g_config.shader_custom);
+  if (g_config.link_graphics && *g_config.link_graphics)
+    AddIniStr(v, &n, "[Graphics]", "LinkGraphics", g_config.link_graphics);
   AddIni(v, &n, "[Graphics]", "OfficialArtwork", "%d", g_config.official_artwork);
   AddIni(v, &n, "[Graphics]", "TriforceTitle", "%d", g_config.triforce_title);
   AddIni(v, &n, "[Graphics]", "Fullscreen", "%d", Host_GetDisplayMode());
@@ -1331,6 +1366,16 @@ static void BuildItemsRaw(void) {
     AddItem(124, "PPU optimizada", YesNo(g_config.new_renderer));
     AddItem(125, "Disable frame delay", YesNo(g_config.disable_frame_delay));
     AddItem(126, "Aplicar y reiniciar", NULL);
+    ScanLinkSprites();
+    {
+      const char *name = "Original";
+      if (g_sprite_count > 0) {
+        const char *slash = strrchr(g_sprite_paths[g_sprite_index], '/');
+        name = slash ? slash + 1 : g_sprite_paths[g_sprite_index];
+      }
+      snprintf(buf, sizeof(buf), "%s", name);
+      AddItem(128, "Sprite de Link", buf);
+    }
     AddHeader("Lingua");
     AddItem(101, "Lingua", LanguageName(CurrentLanguage()));
     break;
@@ -1634,6 +1679,14 @@ static void Activate(int id, int dir) {
     } else if (id == 126) {
       SaveSettings();
       Host_Quit();
+    } else if (id == 128) {
+      if (g_sprite_count > 0) {
+        g_sprite_index = (g_sprite_index + (dir < 0 ? g_sprite_count - 1 : 1)) % g_sprite_count;
+        g_config.link_graphics = g_sprite_paths[g_sprite_index];
+        HdMenu_ShowMessage("Reinicia el juego para aplicar el sprite");
+      } else {
+        HdMenu_ShowMessage("No hay sprites .zspr en sprites-gfx");
+      }
     } else if (id == 100) {
       g_config.text_speed = (g_config.text_speed + (dir < 0 ? 2 : 1)) % 3;
       g_text_speed = g_config.text_speed;
