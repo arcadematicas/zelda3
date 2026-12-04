@@ -36,7 +36,10 @@ enum {
   kRumble_EnemyDefeat,   // Link kills an enemy (normal sprite death, not a boss)
   kRumble_Item,          // Link receives an item
   kRumble_Teleport,      // the Magic Mirror teleports Link
-  kRumble_Heartbeat,     // low health: a faint pulse, at most once a second
+  kRumble_Heartbeat,     // low health: a faint pulse, once for each low-health beep
+  kRumble_SwordCharge,   // the sword charge: a soft pulse while it grows
+  kRumble_SwordCharged,  // the sword charge is full
+  kRumble_SpinAttack,    // the spin attack is released
   kRumble_Count,
 };
 

@@ -40,6 +40,10 @@ static const struct { float strength; int ms; } kRumble[kRumble_Count] = {
   [kRumble_Item] = { MEDIUM(25), 200 },
   [kRumble_Teleport] = { MEDIUM(45), 400 },
   [kRumble_Heartbeat] = { MEDIUM(12), 120 },
+  // the sword charge, its completion and the release of the spin attack
+  [kRumble_SwordCharge] = { MEDIUM(8), 100 },
+  [kRumble_SwordCharged] = { MEDIUM(25), 200 },
+  [kRumble_SpinAttack] = { MEDIUM(60), 350 },
 };
 #undef MEDIUM
 
@@ -122,18 +126,8 @@ static void BossDefeatTick(void) {
 void HdRumble_Tick(void) {
   BossDefeatTick();
   static uint8 last_state, last_module, last_hook;
-  static uint32 last_beat;
   uint8 st = link_player_handler_state;
   if (g_config.rumble) {
-    // low health: a faint heartbeat, at most once a second
-    if (link_health_current > 0 && link_health_current <= 0x18 &&
-        link_health_capacity > 0x18) {
-      uint32 now = SDL_GetTicks();
-      if (last_beat == 0 || (uint32)(now - last_beat) >= 1000) {
-        last_beat = now;
-        HdRumble(kRumble_Heartbeat);
-      }
-    }
     // end of a ledge jump (states 11-16) on the ground; FSA does not
     // vibrate when the landing is in water
     if (st != last_state && last_state >= 11 && last_state <= 16 && st == kPlayerState_Ground)
