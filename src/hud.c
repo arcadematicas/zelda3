@@ -852,6 +852,29 @@ static uint8 Hud_ConvertItem(uint8 item, bool extended, bool is_y) {
   return item;
 }
 
+// The item menu open while the inventory style changes (option menu): the
+// two styles have their boxes in different places, so the whole menu is
+// cleared and drawn again, as when it opens (Hud_ClearTileMap, Hud_Init).
+// The bottle menu, if open, closes: its box is not in the extended style
+static void Hud_RedrawOpenMenu(void) {
+  if (main_module_index != 14 || submodule_index != 1 || overworld_map_state < 2 || overworld_map_state > 12)
+    return;
+  uint16 *target = (uint16 *)&g_ram[0x1000];
+  for (int i = 0; i < 1024; i++)
+    target[i] = 0x207f;
+  Hud_SearchForEquippedItem();
+  Hud_DrawYButtonItems();
+  Hud_DrawAbilityBox();
+  Hud_DrawProgressIcons();
+  Hud_DrawEquipmentBox();
+  Hud_DrawSelectedYButtonItem();
+  if (overworld_map_state >= 7)
+    overworld_map_state = 4;
+  timer_for_flashing_circle = 16;
+  nmi_subroutine_index = 1;
+  BYTE(nmi_load_target_addr) = 0x22;
+}
+
 void Hud_ChangeInventoryStyle(bool extended) {
   hud_cur_item_x = Hud_ConvertItem(hud_cur_item_x, extended, false);
   hud_cur_item_l = Hud_ConvertItem(hud_cur_item_l, extended, false);
@@ -871,6 +894,7 @@ void Hud_ChangeInventoryStyle(bool extended) {
   } else {
     hud_cur_item = item;
   }
+  Hud_RedrawOpenMenu();
 }
 
 void Hud_UpdateEquippedItem() {  // 8ddfaf
@@ -1278,7 +1302,7 @@ void Hud_DrawYButtonItems() {  // 8de3d9
   int lx = kNewStyleInventory ? 0 : 2;
   dst[HUDXY(lx, 6)] = kEquipmentLetterTiles[btn_index][0];
   dst[HUDXY(lx, 7)] = kEquipmentLetterTiles[btn_index][1];
-  if (HudIt_Active()) {
+  if (HudIt_MenuActive()) {
     HudIt_DrawLabel(dst + HUDXY(x + 2, 5), kHudItLabel_Item);
   } else {
     dst[HUDXY(x + 2, 5)] = 0x246E;
@@ -1314,11 +1338,12 @@ void Hud_DrawAbilityBox() {  // 8de6b6
   // In italiano l'ordine e' PARLA LEGGI CORRI / TIRA ALZA NUOTA (scelta
   // dell'utente): posto di ogni abilita' del gioco (ALZA, LEGGI, PARLA, TIRA,
   // CORRI, NUOTA)
+  // The GBA order, Spanish too (HABLAR LEER CORRER / TIRAR LEVANTAR NADAR)
   static const uint8 kItSlot[6] = { 4, 1, 0, 3, 2, 5 };
-  bool it = HudIt_Active();
+  bool tr = HudIt_MenuActive(), it = tr;
   // nel riquadro a 6 colonne le tre colonne si staccano di una casella e
   // l'italiano usa le lettere larghe (PARLA LEGGI CORRI sono di 5 lettere)
-  bool wide = it && kNewStyleInventory;
+  bool wide = tr && kNewStyleInventory;
   uint8 flags = link_ability_flags;
   for (int i = 0; i < 2; i++, flags <<= 1) {
     for (int j = 0; j < 3; j++, flags <<= 1) {
@@ -1326,7 +1351,7 @@ void Hud_DrawAbilityBox() {  // 8de6b6
         int a = i * 3 + j, slot = it ? kItSlot[a] : a;
         int sx = wide ? 2 + slot % 3 * 6 : 4 + slot % 3 * 5, sy = 22 + slot / 3 * 2;
         Hud_DrawNxN(dst + HUDXY(sx, sy), kHudAbilityText + i * 40 + j * 10, 5, 2);
-        if (it)
+        if (tr)
           HudIt_DrawAbility(dst + HUDXY(sx, sy + 1), a, 1, wide);
       }
     }
@@ -1335,7 +1360,7 @@ void Hud_DrawAbilityBox() {  // 8de6b6
   dst[HUDXY(kNewStyleInventory ? 0 : 2, 22)] = 0xA4F0;
   dst[HUDXY(kNewStyleInventory ? 0 : 2, 23)] = 0x24F2;
   // DO text
-  if (HudIt_Active()) {
+  if (tr) {
     HudIt_DrawLabel(dst + HUDXY(x + 2, 21), kHudItLabel_Do);
   } else {
     dst[HUDXY(x + 2, 21)] = 0x2482;
@@ -1350,7 +1375,7 @@ void Hud_DrawAbilityBox() {  // 8de6b6
     int col = it ? kItSlot[0] % 3 : 0;
     int sx = wide ? 2 + col * 6 : 4 + col * 5, sy = 22 + kItSlot[0] / 3 * 2 * it;
     Hud_DrawNxN(dst + HUDXY(sx, sy), kHudGlovesText + (link_item_gloves != 1) * 10, 5, 2);
-    if (it)
+    if (tr)
       HudIt_DrawAbility(dst + HUDXY(sx, sy + 1), 0, link_item_gloves != 1 ? 3 : 2, wide);
   }
 }
@@ -1388,7 +1413,7 @@ void Hud_DrawProgressIcons_Pendants() {  // 8de9d3
   };
   uint16 *dst = uvram_screen.row[0].col + (kNewStyleInventory ? HUDXY(22, 11) : HUDXY(21, 11));
   Hud_DrawNxN(dst, kProgressIconPendantsBg, 10, 9);
-  if (HudIt_Active())
+  if (HudIt_MenuActive())
     HudIt_DrawLabel(dst + HUDXY(1, 1), kHudItLabel_Pendants);
   Hud_DrawItem(dst + HUDXY(4, 3), &kHudPendants0[(link_which_pendants >> 0) & 1]);
   Hud_DrawItem(dst + HUDXY(2, 6), &kHudPendants1[(link_which_pendants >> 1) & 1]);
@@ -1410,7 +1435,7 @@ void Hud_DrawProgressIcons_Crystals() {  // 8dea62
 
   uint16 *dst = uvram_screen.row[0].col + (kNewStyleInventory ? HUDXY(22, 11) : HUDXY(21, 11));
   Hud_DrawNxN(dst, kProgressIconCrystalsBg, 10, 9);
-  if (HudIt_Active())
+  if (HudIt_MenuActive())
     HudIt_DrawLabel(dst + HUDXY(1, 1), kHudItLabel_Crystals);
 
   uint8 f = link_has_crystals;
@@ -1540,7 +1565,7 @@ void Hud_DrawSelectedYButtonItem() {  // 8deb3a
   } else {
     src_p = &kHudItemText[(item - 1) * 16];
   }
-  if (HudIt_Active())
+  if (HudIt_MenuActive())
     HudIt_DrawItemName(dst_box + HUDXY(22, 8), item, btn_index);
   else
     Hud_DrawNxN(dst_box + HUDXY(22, 8), src_p, 8, 2);
@@ -1561,7 +1586,7 @@ void Hud_DrawEquipmentBox() {  // 8ded29
   };
   memcpy(dst + HUDXY(22, 22), &kHudEquipmentDungeonItemText[0], 8 * sizeof(uint16));
   memcpy(dst + HUDXY(22, 26), &kHudEquipmentDungeonItemText[8], 8 * sizeof(uint16));
-  if (HudIt_Active()) {
+  if (HudIt_MenuActive()) {
     for (int i = 0; i < 8; i++)
       dst[HUDXY(22 + i, 22)] = dst[HUDXY(22 + i, 26)] = 0x24F5;
     HudIt_DrawLabel(dst + HUDXY(22, 22), kHudItLabel_Equipment);

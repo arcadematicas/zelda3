@@ -23,6 +23,8 @@ void HdWorld_ClampView(int *cam_x, int *cam_y);
 void HdWorld_Composite(uint8 *pixels, int pitch, int width, int height);
 // Vero se il punto del mondo e' dentro l'area corrente
 bool HdWorld_InsideCurrentArea(int wx, int wy);
+// The world point is inside the area (head index)
+bool HdWorld_InsideArea(int head, int wx, int wy);
 // Area (head, with the world bit 0x40) shown at world point wx, wy; -1 when
 // the continuous world is off or outside the map
 int HdWorld_AreaHeadAt(int wx, int wy);
@@ -36,6 +38,8 @@ void HdWorld_RestoreRamVram(void);
 // Vero se in questo frame tutto il fondale viene dalle immagini delle aree
 // (passaggio fra aree): gli strati del gioco li' sono solo da coprire
 bool HdWorld_BackgroundFromImages(void);
+// Exit from a special area (module 11): the view is already the world's one
+bool HdWorld_SpecialExitView(void);
 
 // Mondo persistente (cespugli, sassi, buche, nemici sconfitti per area)
 void HdWorld_ResetStates(void);
@@ -65,6 +69,7 @@ void HdWorld_RememberExtraTile(uint16 pos, uint16 value);
 // Continuous world: the digging game man set up again takes the dug holes of
 // his area away; once per frame of the man, the tiles near the view drawn again
 void HdWorld_ResetDugHoles(void);
+bool HdWorld_TileWrapsIntoSight(uint16 pos);
 void HdWorld_DugHolesFrame(void);
 // La freccia k, ferma in un muro, resta li' finche' il mondo non torna com'era.
 // Vero se da ora la disegna hd_world.c (l'oggetto in volo si puo' togliere)

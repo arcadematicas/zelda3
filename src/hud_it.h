@@ -10,6 +10,9 @@ bool HudIt_Active(void);
 // Spanish dialogue language ("es"): the options menu, the modern item menu
 // and the button hints in Spanish
 bool HudEs_Active(void);
+// The game's own graphics translated (life, maps, Start menu): Italian or
+// Spanish
+bool HudIt_MenuActive(void);
 
 // Intestazioni dei riquadri
 enum {
@@ -25,6 +28,9 @@ void HudIt_DrawLabel(uint16 *dst, int label);
 // Lettera del carattere piccolo delle intestazioni (5 righe, '#' acceso;
 // solo maiuscole, punto, apostrofo e spazio), NULL se manca
 const char *const *HudIt_SmallGlyph(char c);
+// Letter of the narrow font of the item names (6 rows, '#' lit; capitals,
+// apostrophe, full stop, exclamation mark, space, 1-3), NULL if missing
+const char *const *HudIt_NarrowGlyph(char c);
 
 // Abilita' del riquadro AZIONE (0 ALZA, 1 LEGGI, 2 PARLA, 3 TIRA, 4 CORRI,
 // 5 NUOTA) nella riga di 5 caselle dst; level e' il livello di ALZA (1-3);

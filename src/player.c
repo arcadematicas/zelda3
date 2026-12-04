@@ -2581,6 +2581,10 @@ bool Link_RodWalks(void) {
          Link_ItemButtonHeld(g_item_btn);
 }
 
+bool Link_FireStreamOn(void) {
+  return eq_selected_rod == 1 && Link_RodWalks();
+}
+
 // FsaItems: the bow kept drawn while charging and once charged, Link walks
 // with it as with the charged sword (player_oam.c: the charged sword's body
 // walking, the bow moved with its steps, as the rod)

@@ -1397,6 +1397,7 @@ typedef struct ClassJob {
   const uint8 *pixels;
   int pitch, w, cam_x, cam_y, ext;
   bool outdoors, falls, outside_area;
+  int left_area;  // area being scrolled away from (still on the screen), or -1
   bool stream;  // getto che scende nella vasca vuota (leva del Palazzo della Palude)
   bool hud_holes;  // ending: the place names are holes like the sprites
   int n_water[kHdParMaxParts], n_fall[kHdParMaxParts];
@@ -1477,7 +1478,8 @@ static void ClassifyRows(void *ctx, int part, int y0, int y1) {
         k[x] = 1, n_water++;  // acqua delle vasche
       } else if (cell == kCellBridge || (!outdoors && l <= 1 && FloodBridgeAt(x - ext + cam_x, y + cam_y))) {
         k[x] = 0;  // ponte: l'acqua passa sotto, non e' una riva
-      } else if (j->outside_area && !HdWorld_InsideCurrentArea(x - ext + cam_x, y + cam_y)) {
+      } else if (j->outside_area && !HdWorld_InsideCurrentArea(x - ext + cam_x, y + cam_y) &&
+                 !(j->left_area >= 0 && HdWorld_InsideArea(j->left_area, x - ext + cam_x, y + cam_y))) {
         k[x] = 0;  // fuori dall'area senza mondo continuo: nero, non e' una riva
       } else {
         // anche i pixel d'acqua delle caselle di riva (le onde animate dello
@@ -2624,6 +2626,15 @@ void HdWater_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
   // col mondo non continuo oltre il bordo dell'area lo schermo e' nero: non
   // deve fare schiuma come una riva
   bool outside_area = mod == 9 && !HdWorld_Active() && overworld_screen_index < 0x80;
+  // While the screen scrolls from one area to the next the area index is
+  // already the new one, yet most of the screen still shows the area left:
+  // its pixels are not black, and its shore lost the foam (the SNES ripples
+  // came back) until the scroll was over
+  static int s_rest_area = -1;
+  if (main_module_index == 9 && submodule_index == 0)
+    s_rest_area = overworld_screen_index;
+  int left_area = main_module_index == 9 && submodule_index != 0 && s_rest_area >= 0 &&
+      s_rest_area != overworld_screen_index ? s_rest_area : -1;
   // leva che accende l'acqua (Module07_0C, fase 10): la finestra dell'acqua
   // e' una colonna stretta che scende dalla bocca fino al fondo della vasca
   bool stream = !outdoors && main_module_index == 7 && submodule_index == 12 && subsubmodule_index == 10;
@@ -2631,7 +2642,7 @@ void HdWater_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
   // the place names of the ending (BG3, over the scene): the water goes on
   // under them as under the sprites, they made a shore and a hole in it
   bool hud_holes = HdFx_EndingScene() != 0;
-  ClassJob cj = { pixels, pitch, w, cam_x, cam_y, ext, outdoors, falls, outside_area, stream, hud_holes };
+  ClassJob cj = { pixels, pitch, w, cam_x, cam_y, ext, outdoors, falls, outside_area, left_area, stream, hud_holes };
   HdPar_For(ClassifyRows, &cj, h);
   g_spr_src_ready = false;  // g_spr is new: the first fill looks for the sources
   FillSpriteHoles(w, h);

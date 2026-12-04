@@ -235,8 +235,18 @@ static inline uint32 Dim(uint32 c) {
 // Perduto): il numero dell'area cambia subito, mentre la memoria video resta
 // quella vecchia fino al buio
 static bool InMosaicTransition(void) {
-  // 31: fine dell'uscita da un'area speciale (vedi InSpecialExit)
-  return main_module_index == 9 && (submodule_index >= 13 && submodule_index <= 22 || submodule_index == 31);
+  return main_module_index == 9 && submodule_index >= 13 && submodule_index <= 22;
+}
+
+// 31: Link's walk at the end of an exit from a special area (see
+// InSpecialExit). Not a mosaic: the video memory already holds the new area,
+// so the background and the sprite priorities are the PPU's (as a mosaic Link
+// was drawn over the hollow log of the Lost Woods instead of inside it), and
+// the view follows Link as in play (UpdateCamera mode 1), since the game's
+// camera scrolls with him there. Held still, the second exit from the Master
+// Sword grove (the game's camera 12 px higher) caught up 12 px at once after
+static bool InSpecialExitWalk(void) {
+  return main_module_index == 9 && submodule_index == 31;
 }
 
 // Mirror and warp tiles (0x23, 0x2c, see InMirrorWarp): Link keeps his place
@@ -256,6 +266,12 @@ static bool InSpecialExit(void) {
 
 bool HdWorld_BackgroundFromImages(void) {
   return HdWorld_Active() && InMosaicTransition();
+}
+
+// The view of the exit from a special area is HdWorld_UpdateCamera's
+// (InSpecialExit): the edge lock must not shift it again (UpdateEdgeLock)
+bool HdWorld_SpecialExitView(void) {
+  return InSpecialExit();
 }
 
 // ---------------------------------------------------------------------------
@@ -456,6 +472,12 @@ static inline bool InSquare(int x, int y, int ax, int ay, int s) {
 bool HdWorld_InsideCurrentArea(int wx, int wy) {
   int x, y, s;
   AreaRect(overworld_screen_index, &x, &y, &s);
+  return InSquare(wx, wy, x, y, s);
+}
+
+bool HdWorld_InsideArea(int head, int wx, int wy) {
+  int x, y, s;
+  AreaRect(head, &x, &y, &s);
   return InSquare(wx, wy, x, y, s);
 }
 
@@ -939,9 +961,67 @@ static bool CarriedFrom(const uint8 *main_ram, int area, uint16 blk) {
 // Con Link a piu' di 3 schermate i nemici disturbati tornano come all'inizio
 // e quelli sconfitti ricompaiono (Sprite_OverworldLoadAllEnemies li ricarica
 // dalla tabella dell'area)
+// The running man of Kakariko (0x74): in the original he runs off the
+// screen and is gone, and he is back at his place at every change of
+// screen. Here, once he ran, he is gone as soon as he is out of sight
+// (kept as loaded, so the area does not reload him) and he is back at his
+// place when Link is out of the village area
+enum { kMaxRunnersGone = 4 };
+static struct { uint8 area; uint16 blk; } g_runner_gone[kMaxRunnersGone];
+static int g_n_runners_gone;
+
+static bool RunnerGone(int a, uint16 blk) {
+  for (int i = 0; i < g_n_runners_gone; i++)
+    if (g_runner_gone[i].area == a && g_runner_gone[i].blk == blk)
+      return true;
+  return false;
+}
+
+static void UpdateRunningMen(int lx, int ly) {
+  int area = BYTE(overworld_screen_index) & 0x7f;
+  bool inside = HdWorld_InsideCurrentArea(lx + 8, ly + 12);
+  for (int k = 0; k < 16; k++) {
+    if (!IsAreaEnemy(k) || sprite_type[k] != 0x74)
+      continue;
+    int x = SpriteWorldX(k), y = SpriteWorldY(k), hx, hy;
+    HomeOf(k, &hx, &hy);
+    bool moved = sprite_ai_state[k] != 0 || sprite_B[k] != 0 ||
+                 abs(x + 8 - hx) > 8 || abs(y + 8 - hy) > 8;
+    if (!moved)
+      continue;
+    if (!inside) {
+      ResetEnemy(k);  // Link left the village: back home
+    } else if (!InView(x, y, 32) && g_n_runners_gone < kMaxRunnersGone) {
+      g_runner_gone[g_n_runners_gone].area = area;
+      g_runner_gone[g_n_runners_gone++].blk = sprite_N_word[k];
+      sprite_state[k] = 0;  // gone, as off the screen in the original
+      spr_disturbed[k] = 0;
+    }
+  }
+  if (inside)
+    return;
+  for (int i = 0; i < g_n_runners_gone;) {
+    if (g_runner_gone[i].area != area) {
+      i++;
+      continue;
+    }
+    uint16 blk = g_runner_gone[i].blk;
+    uint8 bit = 0x80 >> (blk & 7);
+    bool active = false;  // already reloaded by the game (area loaded again)
+    for (int k = 0; k < 16 && !active; k++)
+      active = sprite_state[k] && sprite_N_word[k] == blk;
+    if (!active) {
+      overworld_sprite_was_loaded[blk >> 3] &= ~bit;  // reloaded at his place
+      g_hold[area][blk >> 3] |= bit;                  // when it is out of view
+    }
+    g_runner_gone[i] = g_runner_gone[--g_n_runners_gone];
+  }
+}
+
 static void ResetFarEnemies(int lx, int ly, const uint8 *main_ram) {
+  UpdateRunningMen(lx, ly);
   for (int k = 0; k < 16; k++)
-    if (spr_disturbed[k] && IsAreaEnemy(k) && FarFromLink(SpriteWorldX(k) + 8, SpriteWorldY(k) + 8, lx, ly))
+    if (IsAreaEnemy(k) && spr_disturbed[k] && FarFromLink(SpriteWorldX(k) + 8, SpriteWorldY(k) + 8, lx, ly))
       ResetEnemy(k);
   int area = BYTE(overworld_screen_index) & 0x7f;
   uint8 *revived = g_revived[area];
@@ -960,7 +1040,8 @@ static void ResetFarEnemies(int lx, int ly, const uint8 *main_ram) {
     bool active = false;
     for (int k = 0; k < 16 && !active; k++)
       active = sprite_state[k] && sprite_N_word[k] == blk;
-    if (!active && !CarriedFrom(main_ram, area, blk) && !IsHoming(area, blk)) {
+    if (!active && !CarriedFrom(main_ram, area, blk) && !IsHoming(area, blk) &&
+        !RunnerGone(area, blk)) {
       overworld_sprite_was_loaded[blk >> 3] &= ~bit;
       revived[blk >> 3] |= bit;
     }
@@ -1107,6 +1188,7 @@ void HdWorld_ResetStates(void) {
     HdBurn_Reset();
   LiveDropAll();
   g_n_homing = 0;  // il mondo riparte: tutti i nemici tornano a casa
+  g_n_runners_gone = 0;
   TrailClear();
   if (!g_any_state)
     return;
@@ -1833,7 +1915,8 @@ void HdWorld_UpdateCamera(int *cam_x, int *cam_y) {
   // frame it showed the game's camera (136 px away) and then snapped on Link
   bool mosaic = InMosaicTransition() || (g_prev_mosaic && main_module_index == 9 && submodule_index == 8);
   int mode = !HdWorld_Active() ? 0 : InFluteArrival() || InSoftIris() ? 1 : main_module_index != 9 ? 0 :
-             submodule_index == 0 || submodule_index == 9 || submodule_index == 10 || InMapReturn() ? 1 :
+             submodule_index == 0 || submodule_index == 9 || submodule_index == 10 || InMapReturn() ||
+             InSpecialExitWalk() ? 1 :
              mosaic || InWarpView() ? 3 : 0;
   bool mosaic_ended = g_prev_mosaic && mode == 1;
   bool mosaic_started = !g_prev_mosaic && mode == 3 && mosaic;
@@ -2365,6 +2448,30 @@ void HdWorld_DugHolesFrame(void) {
     nmi_load_bg_from_vram = 1;
   }
   g_n_refill = j;
+}
+
+// Overworld_DrawMap16: the SNES tile map is 512 x 512 px and wraps. The game
+// keeps in it the 32 x 32 tiles around its camera, from 128 px before it to
+// 384 px after it (kOverworld_DrawStrip_Tab), and loads a strip of them as
+// the camera moves on. A tile of the area changed outside of them (grass
+// burning far away, ...) lands on the place of one of them, which may be in
+// sight on the wide screen or about to come in, and shows there as a wrong
+// tile. Such a tile is not drawn now: the game draws it from its map
+// (overworld_tileattr) when the camera gets near and loads its strip
+bool HdWorld_TileWrapsIntoSight(uint16 pos) {
+  if (g_hd_neighbor_tick || player_is_indoors || BYTE(overworld_screen_index) >= 0x80 ||
+      main_module_index != 9 || submodule_index != 0 || !g_zenv.ppu->extraLeftRight)
+    return false;
+  int ax, ay, as, sx, sy, sw, sh;
+  AreaRect(overworld_screen_index, &ax, &ay, &as);
+  int x = ax + (pos >> 1 & 63) * 16, y = ay + (pos >> 7 & 63) * 16;
+  // in sight, or near enough to come in at once (also the drawing between
+  // two game frames above 60 Hz, up to 24 px back): always drawn
+  HdWorld_ScreenRect(&sx, &sy, &sw, &sh);
+  if (x + 48 > sx && x - 32 < sx + sw && y + 48 > sy && y - 32 < sy + sh)
+    return false;
+  int lx = (BG2HOFS_copy2 & ~15) - 128, ly = (BG2VOFS_copy2 & ~15) - 128;
+  return x < lx || x >= lx + 512 || y < ly || y >= ly + 512;
 }
 
 // Le caselle delle aree vicine valgono anche con il mondo fermo in vista

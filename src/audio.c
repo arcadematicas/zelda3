@@ -8,6 +8,7 @@
 #include "third_party/opus-1.3.1-stripped/opus.h"
 #include "config.h"
 #include "assets.h"
+#include "hd_chime.h"
 
 // This needs to hold a lot more things than with just PCM
 typedef struct MsuPlayerResumeInfo {
@@ -682,6 +683,8 @@ void ZeldaRenderAudio(int16 *audio_buffer, int samples, int channels) {
       done += n;
     }
   }
+  // the achievement chime, over the game and the MSU track
+  HdChime_Mix(audio_buffer, samples, channels, g_config.audio_freq);
   ZeldaApuUnlock();
 }
 

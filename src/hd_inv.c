@@ -249,8 +249,8 @@ static int QuestFirst(void) {
 // Capitals without accents: the fonts have no accented capitals
 static const char *BottleNameEs(int b) {
   static const char *const k[9] = {
-    "SETA", "BOTELLA", "POCION ROJA", "POCION VERDE", "POCION AZUL",
-    "HADA", "ABEJA", "ABEJA DORADA", "POCION DORADA",
+    "SETA", "BOTELLA", "POCI\xd3N ROJA", "POCI\xd3N VERDE", "POCI\xd3N AZUL",
+    "HADA", "ABEJA", "ABEJA DORADA", "POCI\xd3N DORADA",
   };
   return b >= 1 && b <= 9 ? k[b - 1] : "";
 }
@@ -265,25 +265,25 @@ static const char *ItemNameEs(int item) {
   }
   switch (item) {
   case 1: return link_item_bow == 2 ? "ARCO Y FLECHAS" : link_item_bow == 4 ? "ARCO Y FLECHAS DE PLATA" : "ARCO";
-  case 2: return link_item_boomerang == 2 ? "BUMERAN MAGICO" : "BUMERAN";
+  case 2: return "BUMER\xc1N";  // the GBA calls both boomerangs so
   case 3: return "GANCHO";
-  case 4: return "BOMBAS";
-  case 5: return link_item_mushroom != 1 ? "POLVOS MAGICOS" : "SETA";
+  case 4: return "BOMBA";
+  case 5: return link_item_mushroom != 1 ? "POLVOS M\xc1GICOS" : "SETA";
   case 6: return "CETRO DE FUEGO";
   case 7: return "CETRO DE HIELO";
-  case 8: return "MEDALLON DE LA LLAMARADA";
-  case 9: return "MEDALLON DE LA HELADA";
-  case 10: return "MEDALLON DEL TEMBLOR";
+  case 8: return "LLAMARADA";  // the GBA medallions
+  case 9: return "HELADA";
+  case 10: return "TEMBLOR";
   case 11: return "LINTERNA";
-  case 12: return "MARTILLO MAGICO";
+  case 12: return "MARTILLO M\xc1GICO";
   case 13: return link_item_flute != 1 ? "OCARINA" : "PALA";
   case 14: return "RED";
   case 15: return "LIBRO DE MUDORA";
   case 16: return "PALA";
   case 17: return "VARA DE SOMARIA";
   case 18: return "VARA DE BYRNA";
-  case 19: return "CAPA MAGICA";
-  case 20: return link_item_mirror != 1 ? "ESPEJO MAGICO" : "";
+  case 19: return "CAPA M\xc1GICA";
+  case 20: return link_item_mirror != 1 ? "ESPEJO M\xc1GICO" : "";
   }
   return "";
 }
@@ -301,21 +301,21 @@ static const char *QuestNameEs(int what) {
     return t >= 1 && t <= 3 ? k[t - 1] : "";
   }
   case kHudQuest_Armor: {
-    static const char *const k[3] = { "TUNICA VERDE", "COTA DE MALLA AZUL", "COTA DE MALLA ROJA" };
+    static const char *const k[3] = { "T\xdaNICA VERDE", "COTA DE MALLA AZUL", "COTA DE MALLA ROJA" };
     return k[link_armor <= 2 ? link_armor : 0];
   }
   case kHudQuest_Boots: return !link_item_boots ? "" : "ZAPATOS DE PEGASO";
   case kHudQuest_Gloves:
     if (!link_item_gloves) return "";
-    return link_item_gloves >= 2 ? "GUANTE DEL TITAN" : "GUANTE DE FUERZA";
+    return link_item_gloves >= 2 ? "GUANTE DEL TIT\xc1N" : "GUANTE DE FUERZA";
   case kHudQuest_Flippers: return !link_item_flippers ? "" : "ALETAS DE ZORA";
   case kHudQuest_MoonPearl: return !link_item_moon_pearl ? "" : "PERLA DE LA LUNA";
-  case kHudQuest_HeartPieces: return "PIEZAS DE CORAZON";
+  case kHudQuest_HeartPieces: return "PIEZAS DE CORAZ\xd3N";
   case kHudQuest_Mushroom: return !QuestMushroom() ? "" : "SETA";
   case kHudQuest_Map: return !Hud_GetQuestIconTiles(what) ? "" : "MAPA";
-  case kHudQuest_Compass: return !Hud_GetQuestIconTiles(what) ? "" : "BRUJULA";
+  case kHudQuest_Compass: return !Hud_GetQuestIconTiles(what) ? "" : "BR\xdaJULA";
   case kHudQuest_BigKey: return !Hud_GetQuestIconTiles(what) ? "" : "LLAVE MAESTRA";
-  case kHudQuest_Pendant0: return !Hud_GetQuestIconTiles(what) ? "" : "COLGANTE DE LA SABIDURIA";
+  case kHudQuest_Pendant0: return !Hud_GetQuestIconTiles(what) ? "" : "COLGANTE DE LA SABIDUR\xcd" "A";
   case kHudQuest_Pendant1: return !Hud_GetQuestIconTiles(what) ? "" : "COLGANTE DE LA FUERZA";
   case kHudQuest_Pendant2: return !Hud_GetQuestIconTiles(what) ? "" : "COLGANTE DEL VALOR";
   }
@@ -469,7 +469,7 @@ static const char *const kLongestEn[] = {
   "BUG-CATCHING NET", "MAGICAL BOOMERANG", "FIGHTER'S SHIELD",
 };
 static const char *const kLongestEs[] = {
-  "ARCO Y FLECHAS DE PLATA", "MEDALLON DE LA LLAMARADA", "COLGANTE DE LA SABIDURIA",
+  "ARCO Y FLECHAS DE PLATA", "PIEZAS DE CORAZ\xd3N", "COLGANTE DE LA SABIDUR\xcd" "A",
   "COTA DE MALLA AZUL", "ESPADA DEL GUERRERO", "ESCUDO DEL GUERRERO",
 };
 
@@ -661,8 +661,20 @@ static void DrawIcon(const uint16 *t, float cx, float cy) {
 // ---------------------------------------------------------------------------
 // Text
 
+// Spanish accented capitals (Latin-1): the capital without the accent, and
+// true if it has one. The fonts have none: the accent is drawn above
+static char AccentBase(char ch, bool *acc) {
+  static const char kFrom[] = "\xc1\xc9\xcd\xd3\xda", kTo[] = "AEIOU";
+  const char *p = ch ? strchr(kFrom, ch) : NULL;
+  *acc = p != NULL;
+  return p ? kTo[p - kFrom] : ch;
+}
+
 // Code of a character in the dialogue alphabet (modern font and game font)
 static int FontCode(char ch) {
+  bool acc;
+  ch = AccentBase(ch, &acc);
+  if ((uint8)ch == 0xd1) return 110;  // N with a tilde (modern font)
   if (ch >= 'A' && ch <= 'Z') return ch - 'A';
   if (ch >= 'a' && ch <= 'z') return 26 + ch - 'a';
   if (ch >= '0' && ch <= '9') return 52 + ch - '0';
@@ -741,6 +753,13 @@ static int TextW(const char *s) {
   return w ? w - 1 : 0;
 }
 
+// The acute accent of a capital gw font pixels wide at x: two pixels
+// leaning right, one row above the capital left free
+static void Accent(int x, int y, int gw, int fp, uint32 col) {
+  Block(x + (gw / 2 + 1) * fp, y - 3 * fp, fp, col, 1);
+  Block(x + (gw / 2) * fp, y - 2 * fp, fp, col, 1);
+}
+
 // Text with font pixels of fp output pixels, top left of the capitals at
 // (x, y) output pixels. Game font: only the body of the letters (its color
 // 1, the dark outline of the dialogues, is left out)
@@ -748,6 +767,10 @@ static void Text(const char *s, int x, int y, int fp, uint32 col) {
   if (UseGameFont()) {
     for (; *s; s++) {
       int code = GameCode(*s);
+      bool acc;
+      AccentBase(*s, &acc);
+      if (acc && code >= 0)
+        Accent(x, y, GameAdvance(code) - 1, fp, col);
       if (code >= 0 && code < g_gf_count)
         for (int r = 0; r < g_gf_h; r++)
           for (int i = 0; i < 8; i++) {
@@ -766,6 +789,10 @@ static void Text(const char *s, int x, int y, int fp, uint32 col) {
       x += (kSpaceW + 1) * fp;
       continue;
     }
+    bool acc;
+    AccentBase(*s, &acc);
+    if (acc)
+      Accent(x, y, gw, fp, col);
     for (int r = 0; r < 9; r++)
       for (int c = 0; c < gw; c++)
         if (bits[r] >> (gw - 1 - c) & 1)

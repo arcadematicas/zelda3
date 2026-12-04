@@ -23,6 +23,7 @@
 #include "config.h"
 #include "hd_cheats.h"
 #include "hd_fx.h"
+#include "hd_achieve.h"
 static const uint16 kOamGetBufferPos_Tab0[6] = {0x171, 0x201, 0x31, 0xc1, 0x141, 0x1d1};
 static const uint16 kOamGetBufferPos_Tab1[48] = {
    0x30,  0x50,  0x80,  0xb0,  0xe0, 0x110, 0x140, 0x170, 0x1d0, 0x1d4, 0x1dc, 0x1e0, 0x1e4, 0x1ec, 0x1f0, 0x1f8,
@@ -2506,6 +2507,7 @@ void Ancilla_CheckDamageToSprite_preset(int k, int a) {  // 86ece0
 
 void Sprite_Func15(int k, int a) {  // 86ed25
   damage_type_determiner = a;
+  HdAch_Weapon(a);
   Sprite_ApplyCalculatedDamage(k, a == 8 ? 0x35 : 0x20);
 }
 
@@ -2519,6 +2521,7 @@ void Sprite_CalculateSwordDamage(int k) {  // 86ed3f
   damage_type_determiner = kSprite_Func14_Damage[a];
   if (link_item_in_hand & 10)
     damage_type_determiner = 3;
+  HdAch_Weapon(link_item_in_hand & 10 ? kAchW_Hammer : kAchW_Sword);
   link_sword_delay_timer = 4;
   set_when_damaging_enemies = 16;
   // charged hammer (FsaItems): twice the damage on what the hammer touches,
@@ -2540,6 +2543,7 @@ void Sprite_ApplyCalculatedDamage(int k, int a) {  // 86ed89
 }
 
 void Sprite_GiveDamage(int k, uint8 dmg, uint8 r0_hit_timer) {  // 86edc5
+  HdAch_Damage(k, dmg);
   if (dmg == 249) {
     Sprite_Func18(k, 0xe3);
     return;

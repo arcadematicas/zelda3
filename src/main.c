@@ -33,6 +33,8 @@
 #include "hd_art.h"
 #include "select_file.h"
 #include "hd_cheats.h"
+#include "hd_achieve.h"
+#include "hd_chime.h"
 
 static bool g_run_without_emu = 0;
 
@@ -426,8 +428,33 @@ static void RewindRecord(void) {
     g_hist = (int16 *)calloc(kHistFrames * 2, sizeof(int16));
 }
 
+// Esc menu open (or the game paused under it): the game's sound holds, only
+// our own sounds play (hd_chime.c: the menu opening, an achievement...)
+static void MenuAudio_Fill(Uint8 *stream, int len) {
+  int frames = len / (g_audio_channels * (int)sizeof(int16));
+  SDL_memset(stream, 0, len);
+  if (OutVolume() == SDL_MIX_MAXVOLUME) {
+    HdChime_Mix((int16 *)stream, frames, g_audio_channels, g_config.audio_freq);
+    return;
+  }
+  int16 tmp[512 * 2];
+  int step = 512 * 2 / g_audio_channels;
+  for (int done = 0; done < frames; done += step) {
+    int n = IntMin(frames - done, step);
+    memset(tmp, 0, n * g_audio_channels * sizeof(int16));
+    HdChime_Mix(tmp, n, g_audio_channels, g_config.audio_freq);
+    SDL_MixAudioFormat(stream + done * g_audio_channels * sizeof(int16), (Uint8 *)tmp, AUDIO_S16,
+                       n * g_audio_channels * sizeof(int16), OutVolume());
+  }
+}
+
 static void SDLCALL AudioCallback(void *userdata, Uint8 *stream, int len) {
   if (SDL_LockMutex(g_audio_mutex)) Die("Mutex lock failed!");
+  if (HdMenu_IsOpen() || g_paused) {
+    MenuAudio_Fill(stream, len);
+    SDL_UnlockMutex(g_audio_mutex);
+    return;
+  }
   if (g_audio_reverse) {
     ReverseAudio_Fill((int16 *)stream, len / (g_audio_channels * (int)sizeof(int16)));
     SDL_UnlockMutex(g_audio_mutex);
@@ -708,6 +735,7 @@ int main(int argc, char** argv) {
 #endif
 
   ZeldaReadSram();
+  HdAch_Init();
 
   for (int i = 0; i < SDL_NumJoysticks(); i++)
     OpenOneGamepad(i);
@@ -783,8 +811,10 @@ int main(int argc, char** argv) {
     HdMenu_SetRewinding(rewinding);
     // col menu opzioni aperto l'audio e' in pausa: e' un menu "sopra" il
     // gioco (niente musica e niente suoni, anche durante la navigazione)
-    if ((g_paused || menu_open) != audiopaused) {
-      audiopaused = g_paused || menu_open;
+    // The device stays on with the menu open (also over the pause): the game
+    // is silent there (AudioCallback), only the menu's own sounds play
+    if ((g_paused && !menu_open) != audiopaused) {
+      audiopaused = g_paused && !menu_open;
       if (g_audio_device)
         SDL_PauseAudioDevice(g_audio_device, audiopaused);
     }

@@ -57,6 +57,9 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale);
 
 // Mostra un breve messaggio in basso sullo schermo
 void HdMenu_ShowMessage(const char *msg);
+// An achievement just unlocked (hd_achieve.c): a card on the left under the
+// magic bar with its name, one after the other, with the chime of a secret found
+void HdMenu_ShowAchievement(const char *name);
 // Rewind key held (main.c): a card says so while the game goes back
 void HdMenu_SetRewinding(bool on);
 // Suggerimenti dei tasti accesi e disegnabili (solo con le fasce del 16:9 o 16:10)

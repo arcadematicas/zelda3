@@ -2721,7 +2721,7 @@ void Credits_AddNextAttribution() {  // 8ebe24
       *dst++ = swap16(n);
       n = (n + 1) >> 1;
       do {
-        *dst++ = kEnding_MapData[*src++];
+        *dst++ = ScreensIt_EndingMapEntry(*src++);
       } while (--n);
     }
 
@@ -2769,7 +2769,7 @@ void Credits_AddEndingSequenceText() {  // 8ec303
     int m = (dst[1] >> 9) & 0x7f;
     dst += 2, curo += 4;
     do {
-      *dst++ = kEnding_MapData[*curo++];
+      *dst++ = ScreensIt_EndingMapEntry(*curo++);
     } while (--m >= 0);
   } while (curo != endo);
 

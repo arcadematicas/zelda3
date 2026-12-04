@@ -58,6 +58,10 @@ void AncillaAdd_ItemChargeSparkle(void);
 void AncillaAdd_NockedArrow(void);
 void Arrow_StartOnBow(int k);
 void Arrow_MakeCharged(int k);
+// For the achievements (hd_achieve.c): the arrow in slot k is charged; the
+// boomerang waits in mid-air (FsaItems)
+bool Arrow_IsCharged(int k);
+bool Boomerang_Hovering(void);
 void SomariaBlock_SpawnBullets(int k);
 void Ancilla_Main();
 ProjectSpeedRet Ancilla_ProjectReflexiveSpeedOntoSprite(int k, uint16 x, uint16 y, uint8 vel);

@@ -27,6 +27,7 @@
 #include "hud.h"
 #include "messaging.h"
 #include "hd_cheats.h"
+#include "hd_achieve.h"
 #include "load_gfx.h"
 ZeldaEnv g_zenv;
 uint8 g_ram[131072];
@@ -507,7 +508,7 @@ static void UpdateEdgeLock(int gx, int gy, bool trans) {
   int mod = HdFx_SceneModule();
   if (mod == 14)
     mod = saved_module_for_menu;
-  bool off = HdWorld_Active() || HdFx_EndingScene() || g_zenv.ppu->mode == 7;
+  bool off = HdWorld_Active() || HdWorld_SpecialExitView() || HdFx_EndingScene() || g_zenv.ppu->mode == 7;
   // 1 = outdoors, 2 = room
   int kind = off ? 0 :
       (mod == 9 || mod == 11) && overworld_screen_index < 0x80 && (EdgeExtra(0) | EdgeExtra(1)) ? 1 :
@@ -586,8 +587,51 @@ static void UpdateEdgeLock(int gx, int gy, bool trans) {
       g_edge_d[0] = t[0], g_edge_d[1] = t[1], g_edge_snap = false, g_edge_settle = false;
     return;
   }
+  // Scroll of the game's own passage between two areas (slow transitions, and
+  // always the ones of areas with overlays, as from 0x42 into the woods 0x40,
+  // which the fast ones do not cover): the shift moved only after the scroll,
+  // a slide of up to twice the band. It goes along with the game camera
+  // instead, from the shift at the start of the scroll to the one of the
+  // camera's target in the new area (bounds from the area index, as above)
+  // The start of the scroll gives the camera's start and the shift to leave;
+  // its first step the camera's target (kept: the ease off at the end changes
+  // the game's one), followed up to the end of the ease off
+  static int s_scroll;  // 0 none, 1 start seen, 2 scrolling (target known)
+  static int s_scroll_axis, s_scroll_cam0, s_scroll_end, s_scroll_to[2], s_scroll_from[2];
+  int sm = submodule_index;
+  bool start = sm == 5 || sm == 0x13, run = sm == 6 || sm == 0x14, ease = sm == 7 || sm == 0x15;
+  if (start && !g_edge_snap) {
+    int y = overworld_screen_transition & 3;
+    s_scroll = 1, s_scroll_axis = y < 2 ? 1 : 0, s_scroll_cam0 = g[s_scroll_axis];
+    s_scroll_from[0] = g_edge_d[0], s_scroll_from[1] = g_edge_d[1];
+  } else if ((run && s_scroll >= 1) || (ease && s_scroll == 2)) {
+    int axis = s_scroll_axis;
+    if (s_scroll == 1) {
+      int y = overworld_screen_transition & 3;
+      s_scroll_end = (&up_down_scroll_target)[y] - (y == 0 ? 2 : 0);
+      int org[2], size;
+      OwAreaRect(overworld_screen_index, &org[0], &org[1], &size);
+      int hi[2] = { org[0] + size - 256, org[1] + size - 512 + 0x11e };
+      for (int i = 0; i < 2; i++)
+        s_scroll_to[i] = EdgeLockTarget(i, axis == i ? s_scroll_end : g[i], org[i], hi[i]);
+      s_scroll = 2;
+    }
+    int span = s_scroll_end - s_scroll_cam0;
+    if (span == 0 || abs(span) > 1024) {
+      s_scroll = 0;
+    } else {
+      float prog = (float)(g[axis] - s_scroll_cam0) / (float)span;
+      prog = prog < 0 ? 0 : prog > 1 ? 1 : prog;
+      for (int i = 0; i < 2; i++)
+        g_edge_d[i] = (int)floorf(s_scroll_from[i] + (s_scroll_to[i] - s_scroll_from[i]) * prog + 0.5f);
+      g_edge_settle = true;  // any rest slides away after
+      return;
+    }
+  } else if (!start && !run && !ease) {
+    s_scroll = 0;
+  }
   if (submodule_index != 0) {
-    // other passages (slow transitions, warps): held, then it slides back
+    // other passages (warps): held, then it slides back
     if (g_edge_snap)
       g_edge_d[0] = t[0], g_edge_d[1] = t[1], g_edge_snap = false;
     g_edge_settle = true;
@@ -673,6 +717,13 @@ static void OwSeamPatch(Ppu *ppu, int width, int height) {
   }
 }
 
+// The classic dungeon map is on the screen (steps 1-5, from its drawing to
+// its fade to black): a screen of its own, without the room's view
+static bool ClassicDungeonMapShown(void) {
+  return main_module_index == 14 && submodule_index == 3 && player_is_indoors && !HdInv_MapScreen() &&
+         overworld_map_state >= 1 && overworld_map_state <= 5;
+}
+
 // Va chiamata una volta per frame di gioco (non per ogni disegno). La vista
 // e' quella del gioco, oppure con il mondo continuo la telecamera "libera"
 // che non si ferma ai bordi dell'area; le transizioni veloci la spostano
@@ -724,7 +775,9 @@ static void ApplyRenderBias() {
   // Mode 7 (mappa del mondo, dell'Ocarina): la telecamera libera del mondo
   // continuo non c'entra; con Link vicino al bordo dell'area spostava di
   // decine di pixel l'icona di Link e i segnalini rispetto alla mappa
-  if (ppu->mode == 7)
+  // The classic dungeon map likewise: the room's view (the edge lock of the
+  // extend_y rows) moved its floors and sprites 16 pixels down
+  if (ppu->mode == 7 || ClassicDungeonMapShown())
     g_render_bias_x = g_render_bias_y = obj_x = obj_y = 0;
   ppu->bgBiasX = g_render_bias_x, ppu->bgBiasY = g_render_bias_y;
   ppu->objBiasX = obj_x, ppu->objBiasY = obj_y;
@@ -818,6 +871,12 @@ static void SpiralArchClip(Ppu *ppu) {
 static void ResolveSpritePositions(Ppu *ppu) {
   ppu->objYValid = ppu->objXValid = false;
   if (ResolveEndingSpriteX(ppu))
+    return;
+  // Classic dungeon map: its sprites (Link's head, floor labels, boss skull)
+  // are placed on the screen, not in the world. Taken near Link or the
+  // enemies of the room they went 256 pixels down, off the screen, with the
+  // continuous world on
+  if (ClassicDungeonMapShown())
     return;
   // col mondo continuo anche senza spostamento: i nemici fuori dallo schermo
   // del gioco hanno la posizione vera (SetOamHelper0 non li nasconde)
@@ -2245,6 +2304,9 @@ void SaveLoadSlot(int cmd, int which) {
     // setting: the state of the world in it depends on that option
     if (cmd == kSaveLoad_Load && !(which & 256) && animated_tile_data_src != 0)
       HdMenu_SetContinuousWorld((enhanced_features0 & kFeatures0_ContinuousWorld) != 0);
+    // its achievements are unlocked without notices (also when it is replayed)
+    if (cmd != kSaveLoad_Save)
+      HdAch_LoadedState();
     // the palette in the save is the one of the Link sprite in use when it
     // was made: Link takes the colors of the sprite chosen now (LinkGraphics)
     if (cmd == kSaveLoad_Load && HdFx_GameLoaded()) {

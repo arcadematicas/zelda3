@@ -109,6 +109,8 @@ typedef struct Config {
   // Dark World shops as on GBA: the shop in the ruined house of the Village of
   // Outcasts, the Fighter's Shield in the shop of the Red Shield (hd_gbashop.c)
   bool dark_world_shops_gba;
+  // Achievements (hd_achieve.c), off by default
+  bool achievements;
   // divise da SwordAndItemsInteraction: danni dei nemici come su GBA (si
   // applicano a inizio partita); flipper_dive follows SwordAndItemsInteraction
   // again (ApplyConfigRules); divisa da

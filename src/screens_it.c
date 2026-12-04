@@ -10,6 +10,7 @@
 #include "snes/ppu.h"
 #include "config.h"
 #include "util.h"
+#include "assets.h"
 
 // ---------------------------------------------------------------------------
 // Selezione dei giochi. Le scritte sono strisce di lettere alte due caselle
@@ -44,25 +45,26 @@ static int FsBottom(char c) {
   return FsTop(c) + 0x10;
 }
 
+// Spanish (es): the game's letters have no accents nor inverted marks
 static const struct {
-  const char *en, *it;
+  const char *en, *it, *es;
   uint8 module;  // 0: in tutte le schermate della selezione
   uint8 row;     // 0: in ogni riga (3: cartiglio in alto)
 } kFileSelectWords[] = {
-  { "PLAYER  SELECT", "SCEGLI PARTITA", 0, 3 },
-  { "COPY  PLAYER", "COPIA PARTITA", 0, 3 },
-  { "COPY  PLAYER", "COPIA PARTITA", 0 },
-  { "ERASE PLAYER", "CANCELLAZIONE", 0, 3 },  // nel cartiglio ci stanno 13 lettere
-  { "ERASE PLAYER", "CANCELLA PARTITA", 0 },
-  { "WHICH PLAYER DO YOU WANT", "QUALE PARTITA VUOI", 0 },
-  { "TO ERASE ?", "CANCELLARE?", 0 },
-  { "<TO WHICH?>", "  <DOVE?>", 0 },
-  { "<WHICH?>", "<QUALE?>", 0 },
-  { "COPY OK", "CONFERMA", 0 },
-  { "QUIT", "ANNULLA", 0 },
-  { "ERASE THIS PLAYER", "CANCELLA QUESTA PARTITA", 0 },
-  { "REGISTER  YOUR  NAME", " SCRIVI IL TUO NOME", 4 },
-  { " END", "FINE", 4 },
+  { "PLAYER  SELECT", "SCEGLI PARTITA", "ELIGE PARTIDA", 0, 3 },
+  { "COPY  PLAYER", "COPIA PARTITA", "COPIA PARTIDA", 0, 3 },
+  { "COPY  PLAYER", "COPIA PARTITA", "COPIA PARTIDA", 0 },
+  { "ERASE PLAYER", "CANCELLAZIONE", "BORRA PARTIDA", 0, 3 },  // nel cartiglio ci stanno 13 lettere
+  { "ERASE PLAYER", "CANCELLA PARTITA", "BORRA PARTIDA", 0 },
+  { "WHICH PLAYER DO YOU WANT", "QUALE PARTITA VUOI", "QUE PARTIDA QUIERES", 0 },
+  { "TO ERASE ?", "CANCELLARE?", "BORRAR?", 0 },
+  { "<TO WHICH?>", "  <DOVE?>", " <A CUAL?>", 0 },
+  { "<WHICH?>", "<QUALE?>", "<CUAL?>", 0 },
+  { "COPY OK", "CONFERMA", "ACEPTAR", 0 },
+  { "QUIT", "ANNULLA", "SALIR", 0 },
+  { "ERASE THIS PLAYER", "CANCELLA QUESTA PARTITA", "BORRAR ESTA PARTIDA", 0 },
+  { "REGISTER  YOUR  NAME", " SCRIVI IL TUO NOME", " ESCRIBE TU NOMBRE", 4 },
+  { " END", "FINE", " FIN", 4 },
 };
 
 // Vero se alla casella a (riga di sopra) c'e' la scritta s, sopra e sotto.
@@ -77,14 +79,15 @@ static bool FsMatch(const uint16 *map, int a, const char *s) {
 }
 
 void ScreensIt_FileSelectAfterStripes(void) {
-  if (!HudIt_Active() || main_module_index < 1 || main_module_index > 4)
+  if (!HudIt_MenuActive() || main_module_index < 1 || main_module_index > 4)
     return;
+  bool es = HudEs_Active();
   uint16 *map = &g_zenv.vram[0x6000];
   // due schermate da 32 x 32 (la scelta del nome usa anche la seconda)
   for (int a = 0; a < 0x800 - 32; a++) {
     int col = a & 31;
     for (int k = 0; k < countof(kFileSelectWords); k++) {
-      const char *en = kFileSelectWords[k].en, *it = kFileSelectWords[k].it;
+      const char *en = kFileSelectWords[k].en, *it = es ? kFileSelectWords[k].es : kFileSelectWords[k].it;
       int module = kFileSelectWords[k].module;
       int len_en = (int)strlen(en), len_it = (int)strlen(it);
       int n = len_en > len_it ? len_en : len_it;
@@ -125,7 +128,8 @@ static uint8 EndingChar(char c, int font) {
   bool letter = c >= 'A' && c <= 'Z';
   switch (font) {
   case kFontYellow:
-    return letter ? 26 + c - 'A' : c == '\'' ? 53 : c == ',' ? 55 : c == '-' ? 54 : 159;
+    // the font has no comma (55 is a full stop): kEndingComma (172)
+    return letter ? 26 + c - 'A' : c == '\'' ? 53 : c == ',' ? 172 : c == '-' ? 54 : 159;
   case kFontGreen:
     return letter ? 56 + c - 'A' : c == '.' ? 82 : 159;
   case kFontRed:
@@ -152,11 +156,74 @@ static const char *const kEndingScenes[16][3] = {
   { "L'OCARINA SUONA ANCORA", NULL, "BOSCHETTO SPIRITATO" },
   { "VENUS REGINA DELLE FATE", NULL, "CASCATA DEI DESIDERI" },
   { "I FABBRI NANI", NULL, "FUCINA" },
-  { "IL RAGAZZO DEL RETINO", NULL, "VILLAGGIO CALBARICO" },
+  { "IL RAGAZZO DELLA RETINA", NULL, "VILLAGGIO CALBARICO" },
   { "IL VECCHIO PERDUTO", NULL, "MONTE MORTE" },
   { "UN LADRO FRA LE FRONDE", NULL, "BOSCO PERDUTO" },
   { "LA SPADA SUPREMA", "RIPOSA DI NUOVO...", "E PER SEMPRE!" },
 };
+
+// Spanish: the captions of the GBA (Latin-1 for the accented letters and
+// the inverted exclamation mark)
+static const char *const kEndingScenesEs[16][3] = {
+  { "EL RETORNO DEL REY", NULL, "CASTILLO DE HYRULE" },
+  { "EL SACERDOTE LEAL", NULL, "SANTUARIO" },
+  { "EL REGRESO DE SAHASRAHLA", NULL, "PUEBLO KAKARIKO" },
+  { "LOS DOMINIOS DE LOS BUITRES", NULL, "PALACIO DEL DESIERTO" },
+  { "EL BRAVUC\xd3N HACE UN AMIGO", NULL, "TORRE DE LA MONTA\xd1" "A" },
+  { "TU T\xcdO SE RECUPERA", NULL, "TU CASA" },
+  { "SE VENDEN ALETAS", NULL, "CASCADA DE LOS ZORA" },
+  { "LA BRUJA Y LA APRENDIZ", NULL, "TIENDA DE POCIONES" },
+  { "LOS GEMELOS LE\xd1" "ADORES", NULL, "CABA\xd1" "A DEL BOSQUE" },
+  { "LA OCARINA VUELVE A SONAR", NULL, "BOSQUECILLO ENCANTADO" },
+  { "VENUS, LA REINA DE LAS HADAS", NULL, "CASCADA DE LOS DESEOS" },  // our translation (GBA: POZO)
+  { "LOS ENANOS HERREROS", NULL, "FRAGUA" },
+  { "EL NI\xd1O QUE CAZA INSECTOS", NULL, "PUEBLO KAKARIKO" },
+  { "EL ANCIANO PERDIDO", NULL, "MONTA\xd1" "A DE LA MUERTE" },
+  { "EL BANDIDO DEL BOSQUE", NULL, "BOSQUE PERDIDO" },
+  { "Y LA ESPADA MAESTRA", "VUELVE A SU SUE\xd1O...", "\xa1" "ETERNO!" },
+};
+
+// The inverted exclamation mark of the big letters: the halves of '!'
+// turned upside down and swapped (codes past those of the marks)
+// The comma of the yellow letters: their apostrophe upside down and mirrored
+enum { kEndingInvBangTop = 170, kEndingInvBangBottom = 171, kEndingComma = 172,
+       kEndingBigNTilde = 173 };
+
+// Spanish letters with a mark (Latin-1): the letter without it, and the mark
+// (0 none, 1 acute, 2 tilde)
+static char MarkedLetter(char c, int *mark) {
+  *mark = 1;
+  switch ((uint8)c) {
+  case 0xc1: return 'A';
+  case 0xc9: return 'E';
+  case 0xcd: return 'I';
+  case 0xd3: return 'O';
+  case 0xda: return 'U';
+  case 0xd1: *mark = 2; return 'N';
+  }
+  *mark = 0;
+  return c;
+}
+
+// Codes past the 160 of kEnding_MapData: the mark of a letter, as the GBA
+// draws it, in the row above (kEndingMark + font * 2 + tilde). They become
+// the blank tile with flips (ScreensIt_EndingMapEntry), a mark that
+// EndingMarksBeforeRender draws while the PPU draws the frame
+enum { kEndingMark = 160 };
+
+uint16 ScreensIt_EndingMapEntry(uint8 c) {
+  if (c < kEndingMark)
+    return kEnding_MapData[c];
+  if (c == kEndingComma)
+    return kEnding_MapData[53] ^ 0xc000;
+  if (c == kEndingBigNTilde)  // the top half of the big N with a tilde
+    return (kEnding_MapData[EndingChar('N', kFontBigTop)] & 0x3c00) | (kEnding_MapData[159] & 0x3ff) | 0x8000;
+  if (c == kEndingInvBangTop || c == kEndingInvBangBottom)
+    return kEnding_MapData[c == kEndingInvBangTop ? 158 : 120] ^ 0x8000;
+  int font = (c - kEndingMark) >> 1;
+  uint16 e = kEnding_MapData[EndingChar('A', font)] & 0x3c00;  // priority, palette
+  return e | (kEnding_MapData[159] & 0x3ff) | ((c - kEndingMark) & 1 ? 0x4000 : 0xc000);
+}
 
 // Riga di testo centrata in 32 caselle nella riga di mappa row_adr, nel
 // formato di kEnding0_Data (indirizzo alto e basso, 0, 2 * lunghezza - 1)
@@ -167,31 +234,65 @@ static uint8 *PutEndingLine(uint8 *p, int row_adr, const char *s, int font) {
   *p++ = adr & 0xff;
   *p++ = 0;
   *p++ = len * 2 - 1;
-  for (int i = 0; i < len; i++)
-    *p++ = EndingChar(s[i], font);
+  int mark;
+  for (int i = 0; i < len; i++) {
+    char c = MarkedLetter(s[i], &mark);
+    *p++ = (uint8)s[i] == 0xa1 && font >= kFontBigTop ?
+        (font == kFontBigTop ? kEndingInvBangTop : kEndingInvBangBottom) :
+        font == kFontBigTop && mark == 2 ? kEndingBigNTilde : EndingChar(c, font);
+  }
+  // the marks, one entry each in the row above (the bottom half of the big
+  // letters has none: its top half has them)
+  for (int i = 0; i < len && font != kFontBigBottom; i++) {
+    MarkedLetter(s[i], &mark);
+    if (!mark)
+      continue;
+    int a = adr - 32 + i;
+    *p++ = a >> 8;
+    *p++ = a & 0xff;
+    *p++ = 0;
+    *p++ = 1;
+    *p++ = kEndingMark + font * 2 + (mark == 2);
+  }
   return p;
 }
 
 bool ScreensIt_EndingScene(int scene, const uint8 *orig, const uint8 *orig_end,
                            const uint8 **cur, const uint8 **end) {
   static uint8 buf[256];
-  if (!HudIt_Active() || scene < 0 || scene >= 16)
+  bool tr = HudIt_MenuActive(), gba = (enhanced_features0 & kFeatures0_GbaMinorFixes) != 0;
+  if (!(tr || gba) || scene < 0 || scene >= 16)
     return false;
+  const char *const (*scenes)[3] = HudEs_Active() ? kEndingScenesEs : kEndingScenes;
   uint8 *p = buf;
+  bool green = false;
+  for (const uint8 *q = orig; q < orig_end; q += 4 + (q[3] >> 1) + 1)
+    green |= q[4] >= 56 && q[4] < 83;
   // righe e caratteri dalle voci originali: si cambia solo il testo
   while (orig < orig_end) {
     int adr = orig[0] << 8 | orig[1], len = (orig[3] >> 1) + 1;
     int c = orig[4];
+    // GBA: the title is closer to the place (two rows lower); the last scene,
+    // with a green line, keeps the spacing of the SNES there
+    if (gba && c < 56 && !green)
+      adr += 2 * 32;
+    if (!tr) {  // English: the same text
+      *p++ = adr >> 8, *p++ = adr & 0xff, *p++ = orig[2], *p++ = orig[3];
+      memcpy(p, orig + 4, len);
+      p += len;
+      orig += 4 + len;
+      continue;
+    }
     const char *s = NULL;
     int font = 0;
     if (c >= 26 && c < 56)
-      s = kEndingScenes[scene][0], font = kFontYellow;
+      s = scenes[scene][0], font = kFontYellow;
     else if (c >= 56 && c < 83)
-      s = kEndingScenes[scene][1], font = kFontGreen;
+      s = scenes[scene][1], font = kFontGreen;
     else if (c >= 93 && c < 121)
-      s = kEndingScenes[scene][2], font = kFontBigTop;
+      s = scenes[scene][2], font = kFontBigTop;
     else if (c >= 131 && c < 159)
-      s = kEndingScenes[scene][2], font = kFontBigBottom;
+      s = scenes[scene][2], font = kFontBigBottom;
     // il segno sopra la S di SAHASRALAH'S (0x624f, un carattere solo) non serve
     if (s && len > 1)
       p = PutEndingLine(p, adr & ~31, s, font);
@@ -202,19 +303,144 @@ bool ScreensIt_EndingScene(int scene, const uint8 *orig, const uint8 *orig_end,
   return true;
 }
 
+// The marks of the Spanish letters (ScreensIt_EndingMapEntry: the blank tile
+// flipped, hflip alone for the tilde) become tiles that no entry of the
+// BG3 map shows, only while the PPU draws. Drawn in the style of the font
+// below them, with a free row above the letter as on the GBA: the small
+// letters (palettes 2, 3, 6) are 8 rows high, fill 2 and outline 3; the big
+// ones (palette 7) start on row 1, fill 2 and outline 1
+enum { kMarkMax = 5, kMarkBlank = 0xa9 };
+// '#' fill (2), 'o' outline (3 small, 1 big), as the GBA draws them: the
+// small marks sit right above the letter; the big tilde takes the top row of
+// the N, whose first row goes (kBigNTilde, the top half of the N)
+enum { kMarkAcute, kMarkTilde, kMarkBigAcute, kMarkBigTilde, kMarkBigNTop };
+static const char *const kMarkRows[5][8] = {
+  { "", "", "", "...oooo.", ".ooo##o.", ".o####o.", ".o##ooo.", ".ooo...." },
+  { "", "", "", "ooooooo.", "oo##o##o", "o######o", "o##o##oo", "ooooooo." },
+  { "", "", "", "", "...ooo..", "..oo#o..", ".o##oo..", ".ooo...." },
+  { "", "", "", "", "", "", "", ".ooooo.." },
+  { "oo#o#o..", "o#o#oo..", "oooooo..", "o#oo#o..", "o#oo#o..", "o##o#o..",
+    "o##o#o..", "o#o##o.." },
+};
+static uint16 g_mark_tile[kMarkMax], g_mark_saved_chr[kMarkMax][8];
+static uint16 g_mark_map_adr[64], g_mark_map_saved[64];
+static int g_mark_tiles, g_mark_maps;
+
+// Blank tile with a flip: hflip and vflip an acute, hflip a tilde, vflip
+// the top half of the big N with a tilde
+static bool MarkEntry(uint16 e) {
+  return (e & 0x3ff) == kMarkBlank && (e & 0xc000);
+}
+
+static void MakeMarkTile(uint16 out[8], int kind) {
+  const char *const *f = kMarkRows[kind];
+  int outline = kind >= kMarkBigAcute ? 1 : 3;
+  memset(out, 0, 8 * sizeof(uint16));
+  for (int y = 0; y < 8; y++)
+    for (int x = 0; f[y][x]; x++) {
+      int p = f[y][x] == '#' ? 2 : f[y][x] == 'o' ? outline : 0, b = 7 - x;
+      out[y] |= (p & 1) << b | (p >> 1 & 1) << (b + 8);
+    }
+}
+
+static void EndingMarksBeforeRender(Ppu *ppu) {
+  g_mark_tiles = g_mark_maps = 0;
+  if (!HudEs_Active() || main_module_index != 0x1a)
+    return;
+  const BgLayer *bg = &ppu->bgLayer[2];
+  int words = 1024 << (bg->tilemapWider + bg->tilemapHigher);
+  static uint8 used[0x400];
+  memset(used, 0, sizeof(used));
+  bool any = false;
+  for (int a = 0; a < words; a++) {
+    uint16 e = ppu->vram[(bg->tilemapAdr + a) & 0x7fff];
+    used[e & 0x3ff] = 1;
+    any |= MarkEntry(e);
+  }
+  if (!any)
+    return;
+  // one tile for each kind of mark
+  int kind_tile[kMarkMax] = { -1, -1, -1, -1, -1 };
+  for (int a = 0; a < words && g_mark_maps < (int)countof(g_mark_map_adr); a++) {
+    int adr = (bg->tilemapAdr + a) & 0x7fff;
+    uint16 e = ppu->vram[adr];
+    if (!MarkEntry(e))
+      continue;
+    bool big = (e >> 10 & 7) == 7;
+    int k = !(e & 0x4000) ? kMarkBigNTop : (big ? kMarkBigAcute : kMarkAcute) + !(e & 0x8000);
+    if (kind_tile[k] < 0) {
+      int t = 1;
+      // not in the sprite tables
+      while (t < 0x200 && (used[t] || bg->tileAdr + t * 8 + 8 > 0x8000 ||
+                           ((bg->tileAdr + t * 8 - ppu->objTileAdr1) & 0x7fff) < 0x1000 ||
+                           ((bg->tileAdr + t * 8 - ppu->objTileAdr2) & 0x7fff) < 0x1000))
+        t++;
+      if (t >= 0x200 || g_mark_tiles >= kMarkMax)
+        continue;
+      used[t] = 1;
+      uint16 *chr = &ppu->vram[bg->tileAdr + t * 8];
+      g_mark_tile[g_mark_tiles] = t;
+      memcpy(g_mark_saved_chr[g_mark_tiles++], chr, 8 * sizeof(uint16));
+      MakeMarkTile(chr, k);
+      kind_tile[k] = t;
+    }
+    g_mark_map_adr[g_mark_maps] = adr;
+    g_mark_map_saved[g_mark_maps++] = e;
+    ppu->vram[adr] = (e & 0x3c00) | kind_tile[k];
+  }
+}
+
+static void EndingMarksAfterRender(Ppu *ppu) {
+  while (g_mark_maps > 0) {
+    g_mark_maps--;
+    ppu->vram[g_mark_map_adr[g_mark_maps]] = g_mark_map_saved[g_mark_maps];
+  }
+  while (g_mark_tiles > 0) {
+    g_mark_tiles--;
+    memcpy(&ppu->vram[ppu->bgLayer[2].tileAdr + g_mark_tile[g_mark_tiles] * 8], g_mark_saved_chr[g_mark_tiles], 8 * sizeof(uint16));
+  }
+}
+
+static bool IsMarkTile(uint16 e) {
+  for (int i = 0; i < g_mark_tiles; i++)
+    if ((e & 0x3ff) == g_mark_tile[i])
+      return true;
+  return MarkEntry(e);
+}
+
 // The captions of the ending are put in the middle with whole tiles
 // (PutEndingLine): one with an odd number of letters is half a tile left of
 // the middle, and the lines of a scene were not centred on each other. Read
 // from the map (also after a saved state): a row whose letters start where
 // PutEndingLine puts an odd number of them is drawn 4 pixels further right
+static const uint16 *Bg3Row(const Ppu *ppu, int row) {
+  const BgLayer *bg = &ppu->bgLayer[2];
+  return &ppu->vram[(bg->tilemapAdr + (row & 31) * 32 + (row & 32 ? (bg->tilemapWider ? 0x800 : 0x400) : 0)) & 0x7fff];
+}
+
+// The heading of the quest history in the credits (rows 322-323): half a
+// tile right of the middle with an odd number of letters, as on the GBA
+static const char *CreditsHeading(void) {
+  return HudEs_Active() ? "LA AVENTURA" : "STORIA DELL'AVVENTURA";
+}
+
 int ScreensIt_Bg3LineShift(const Ppu *ppu, int line) {
-  if (!HudIt_Active() || !HdFx_EndingScene())
+  if (!HudIt_MenuActive() || !HdFx_EndingScene())
     return 0;
   const BgLayer *bg = &ppu->bgLayer[2];
   // screen line 0 is line 1 of the background (as HdWorld_Composite)
   int y = (line + bg->vScroll) & (bg->tilemapHigher ? 511 : 255);
   int row = y >> 3;
-  const uint16 *map = &ppu->vram[(bg->tilemapAdr + (row & 31) * 32 + (row & 32 ? (bg->tilemapWider ? 0x800 : 0x400) : 0)) & 0x7fff];
+  const uint16 *map = Bg3Row(ppu, row);
+  // a row of Spanish marks only goes as the letters below it
+  bool marks = false, others = false;
+  for (int c = 0; c < 32; c++) {
+    bool m = IsMarkTile(map[c]);
+    marks |= m;
+    others |= !m && map[c] != map[0];
+  }
+  if (marks && !others)
+    map = Bg3Row(ppu, row + 1);
   // the blank of the row: its first entry (the captions never reach it)
   int c0 = 1, c1 = 31;
   while (c0 < 32 && map[c0] == map[0])
@@ -231,10 +457,91 @@ int ScreensIt_Bg3LineShift(const Ppu *ppu, int line) {
 // kEnding_Credits_Offs). Le cifre delle vite vanno due caselle piu' a destra
 // che nell'originale, perche' "TANA DEI LADRONI" e "ROCCA TARTARUGA" non ci
 // starebbero.
-enum { kDigitsColumn = 0x1b };
+// Spanish: the names of the GBA are longer still ("CUEVA DE LOS BANDIDOS",
+// 21 letters): "NIVEL", the digit and the name take the whole row, the digits
+// go to the right edge
+enum { kDigitsColumn = 0x1b, kDigitsColumnEs = 0x1d };
 
 int ScreensIt_CreditsDigitsColumn(void) {
-  return HudIt_Active() ? kDigitsColumn : 0x19;
+  return HudIt_Active() ? kDigitsColumn : HudEs_Active() ? kDigitsColumnEs : 0x19;
+}
+
+// Spanish history as on the GBA ("N" for the level with the GBA fixes as
+// on the GBA, "NIVEL" otherwise)
+static const char *const kCastleLinesEs[5] = {
+  "CASTILLO DE HYRULE", "MAZMORRA DEL CASTILLO", "PALACIO DEL ESTE",
+  "PALACIO DEL DESIERTO", "TORRE DE LA MONTA\xd1" "A",
+};
+static const char *const kDungeonLinesEs[8] = {
+  "PALACIO OSCURO", "RUINAS DEL PANTANO", "BOSQUE DE OSAMENTAS", "CUEVA DE LOS BANDIDOS",
+  "PALACIO DEL HIELO", "GRUTA DE LAS MARISMAS", "ROCA DE LA TORTUGA", "TORRE DE GANON",
+};
+
+static uint8 *PutCreditsText(uint8 *p, const char *s, int font);
+
+static uint8 *PutCreditsTextEs(uint8 *p, const char *s, int font) {
+  int mark;
+  for (; *s; s++)
+    *p++ = EndingChar(MarkedLetter(*s, &mark), font);
+  return p;
+}
+
+static const uint8 *CreditsRowEs(int row) {
+  static uint8 buf[64];
+  uint8 *p = buf + 2;
+  int col;
+  if (row == 326) {
+    // LUGAR on the left, VIDAS ending above the digits
+    col = 3;
+    p = PutCreditsText(p, "LUGAR", kFontRed);
+    while (p - (buf + 2) < kDigitsColumnEs + 3 - 5 - col)
+      *p++ = 159;
+    p = PutCreditsText(p, "VIDAS", kFontRed);
+  } else if (row == 322 || row == 323 || row == 392 || row == 393) {
+    const char *t = row < 392 ? CreditsHeading() : "VIDAS USADAS";
+    col = row < 392 ? (33 - (int)strlen(t)) / 2 : 4;
+    p = PutCreditsText(p, t, row & 1 ? kFontBigBottom : kFontBigTop);
+  } else if (row >= 328 && row <= 345 && (row - 328) % 4 <= 1) {
+    int i = (row - 328) / 4, font = i & 1 ? kFontGreen : kFontYellow;
+    const char *s = kCastleLinesEs[i];
+    col = 4;
+    if ((row - 328) % 4 == 0) {
+      // the row above: the mark of the first letter with one (the rows of
+      // the credits hold one entry each)
+      int k = 0, mark = 0;
+      while (s[k] && (MarkedLetter(s[k], &mark), !mark))
+        k++;
+      if (!s[k])
+        return NULL;
+      col += k;
+      *p++ = kEndingMark + font * 2 + (mark == 2);
+    } else {
+      p = PutCreditsTextEs(p, s, font);
+    }
+  } else if (row >= 349 && row <= 378 && ((row - 349) % 4 == 0 || (row - 349) % 4 == 1)) {
+    int i = (row - 349) / 4;
+    bool top = (row - 349) % 4 == 0;
+    if (top) {
+      col = 5;
+      *p++ = 84 + i;
+    } else if (enhanced_features0 & kFeatures0_GbaMinorFixes) {
+      col = 4;
+      *p++ = EndingChar('N', kFontRed);
+      *p++ = 122 + i;
+    } else {
+      col = 0;
+      p = PutCreditsText(p, "NIVEL", kFontRed);
+      *p++ = 122 + i;
+    }
+    *p++ = 159;
+    p = PutCreditsTextEs(p, kDungeonLinesEs[i], top ? kFontBigTop : kFontBigBottom);
+  } else {
+    return NULL;
+  }
+  int len = (int)(p - (buf + 2));
+  buf[0] = col;
+  buf[1] = len * 2 - 1;
+  return buf;
 }
 
 static const char *const kCastleLines[5] = {
@@ -254,14 +561,16 @@ static uint8 *PutCreditsText(uint8 *p, const char *s, int font) {
 
 const uint8 *ScreensIt_CreditsRow(int row) {
   static uint8 buf[64];
+  if (HudEs_Active())
+    return CreditsRowEs(row);
   if (!HudIt_Active())
     return NULL;
   uint8 *p = buf + 2;
   int col;
-  static const char kHistory[] = "STORIA DELL'AVVENTURA";
+  const char *kHistory = CreditsHeading();
   static const char kTotal[] = "TOTALE VITE USATE";
   if (row == 322 || row == 323) {
-    col = (32 - (int)strlen(kHistory)) / 2;
+    col = (33 - (int)strlen(kHistory)) / 2;
     p = PutCreditsText(p, kHistory, row == 322 ? kFontBigTop : kFontBigBottom);
   } else if (row == 326) {
     // LUOGO a sinistra, VITE sopra le cifre
@@ -308,19 +617,21 @@ const uint8 *ScreensIt_CreditsRow(int row) {
 }
 
 // ---------------------------------------------------------------------------
-// "Fine" al posto di "The End": quattro sprite 16x16 (caselle 0x00-0x07 e
-// 0x10-0x17 della seconda tavola degli sprite, 64 x 16 pixel in corsivo).
-// Si compone dai pixel del gioco: la F e' la T con una barretta, la n quella
-// di "End", la e quella di "The"; la i e' disegnata qui nello stesso stile
-// (5 contorno, 4 pieno, 3 ombra). Come le altre scritte, la VRAM si cambia
-// solo mentre la PPU disegna.
+// "Fine" (Spanish "Fin") in place of "The End": four 16x16 sprites (tiles
+// 0x00-0x07 and 0x10-0x17 of the second sprite table, 64 x 16 pixels). As
+// the other captions, the VRAM changes only while the PPU draws.
 
 enum { kEndW = 64, kEndH = 16, kEndTheEndHash = 0x60223b15 };
 
 static uint16 g_end_saved[16][16];
 static uint8 g_end_moved;  // logo sprites moved right (bit i: OAM entry i)
 static uint16 g_end_oam_saved[4], g_end_oam_high;  // their x before the move
-enum { kEndShift = (kDigitsColumn - 0x19) * 8 };  // as far as the deaths digits
+// as far as the deaths digits
+static int EndShift(void) {
+  // Spanish: where the Italian "Fine" is, a margin from the edge (its
+  // digits go further right)
+  return (HudIt_MenuActive() ? kDigitsColumn - 0x19 : 0) * 8;
+}
 static uint16 g_end_adr;
 static bool g_end_changed;
 
@@ -369,35 +680,51 @@ static void PutRows(uint8 img[kEndH][kEndW], const char *const *rows, int n, int
         img[y0 + y][x0 + x] = rows[y][x] - '0';
 }
 
+// "Fine" and the Spanish "Fin" drawn as on the GBA (5 outline, 4 fill,
+// 3 shadow: the colours of "The End"). "Fin" is "Fine" without the e, 6
+// pixels further right, as there
+static const char *const kFineRows[kEndH] = {
+    ".....5555",
+    "...5544445....55",
+    "..544333345..5445..55",
+    ".5433555534555435.5445",
+    "54355....5344435..5345",
+    "535.......54455....55",
+    ".5........5435...........55..555........555",
+    ".......5555435....55....545.54445......54445",
+    "......544444335..5445..54445433445....5445445",
+    ".......5554355...5445.543344553445....5455545",
+    ".........5435...5445..5355445.5445...5345545",
+    "....5...5435....545....5.545..545...5534545",
+    "...545..5435...5345.5....545.5345..5333445..5",
+    "...534554335..53334545..5445.53345545533455545",
+    "....5344435....553345...5335..533445.55334445",
+    ".....55555.......555.....55....5555....55555",
+};
+static const char *const kFinRows[kEndH] = {
+    "...........5555",
+    ".........5544445....55",
+    "........544333345..5445..55",
+    ".......5433555534555435.5445",
+    "......54355....5344435..5345",
+    "......535.......54455....55",
+    ".......5........5435...........55..555",
+    ".............5555435....55....545.54445",
+    "............544444335..5445..54445433445",
+    ".............5554355...5445.543344553445",
+    "...............5435...5445..5355445.5445",
+    "..........5...5435....545....5.545..545",
+    ".........545..5435...5345.5....545.5345..5",
+    ".........534554335..53334545..5445.53345545",
+    "..........5344435....553345...5335..533445",
+    "...........55555.......555.....55....5555",
+};
+enum { kFineRight = 45 };  // last column of "Fine"
+
 static void MakeFine(uint8 src[kEndH][kEndW], uint8 out[kEndH][kEndW]) {
-  enum { kX = 0 };  // built from the left edge, then moved right (FineAlignRight)
+  (void)src;
   memset(out, 0, kEndH * kEndW);
-  // F: barra della T (righe 0-3) e asta con il ricciolo, tagliate prima della h
-  for (int y = 0; y < kEndH; y++) {
-    int last = y < 4 ? 12 : y == 4 ? 11 : y < 12 ? 10 : 9;
-    for (int x = 0; x <= last; x++)
-      if (src[y][x])
-        out[y][kX + x] = src[y][x];
-  }
-  static const char *const kBarEnd[] = { ".", "5", "5", "5" };
-  PutRows(out, kBarEnd, 4, kX + 12, 0);
-  out[3][kX + 11] = 5;
-  static const char *const kCrossBar[] = { "5555555..", "5444444555", ".55555555" };
-  PutRows(out, kCrossBar, 3, kX + 4, 6);
-  static const char *const kI[] = {
-    "....55", "...5445", "....55", "", "...55.", "..5445",
-    "..545.", ".5345.", ".5345.", "533445", "53345.", ".555..",
-  };
-  PutRows(out, kI, 12, kX + 11, 4);
-  // n di "End" (colonne 44-52) ed e di "The" (colonne 22-31), righe 6-15
-  for (int y = 6; y < kEndH; y++) {
-    for (int x = 44; x <= 52; x++)
-      if (src[y][x])
-        out[y][kX + 16 + x - 44] = src[y][x];
-    for (int x = 22; x <= 31; x++)
-      if (src[y][x])
-        out[y][kX + 24 + x - 22] = src[y][x];
-  }
+  PutRows(out, HudEs_Active() ? kFinRows : kFineRows, kEndH, 0, 0);
 }
 
 // Rightmost column with a pixel, -1 if none
@@ -413,7 +740,7 @@ static int EndRight(uint8 img[kEndH][kEndW]) {
 // letter lines up with the last digit of the deaths counter above. The digits
 // are moved right here (kDigitsColumn), the logo with them in ScreensIt_BeforeRender
 static void FineAlignRight(uint8 src[kEndH][kEndW], uint8 out[kEndH][kEndW]) {
-  int d = EndRight(src) - EndRight(out);
+  int d = EndRight(src) - kFineRight;
   if (d <= 0)
     return;
   for (int y = 0; y < kEndH; y++) {
@@ -494,7 +821,7 @@ static void LogoToPresenta(Ppu *ppu) {
 enum {
   kSubW = 128, kSubH = 16, kSubHash = 0xc5663a6f, kSubOut = 13,
   kSubMap = 0x1000, kSubRow = 17, kSubCol = 12, kSubTiles = 0x160,
-  kSubCols = 20, kSubMaxW = kSubCols * 8, kSubTileCount = kSubCols * 2,
+  kSubCols = 26, kSubMaxW = kSubCols * 8, kSubTileCount = kSubCols * 2,
   kLegW = 104, kLegHash = 0x1e260eb1, kLegRow = 8, kLegCol = 11,
 };
 
@@ -510,6 +837,11 @@ static const SubGlyph kSubNewGlyphs[] = {
   { 'C', { "..........", ".......d..", "...ddddxd.", "..dxxxxxd.", ".dxxddxxd.", ".dxd..dxd.",
            "dxxd..dxd.", "dxxd...d..", "dxxd......", "dxxd...d..", "dxxd..dxd.", ".dxd..dxd.",
            ".dxxddxxd.", "..dxxxxxd.", "...ddddxd.", ".......d.." } },
+  // U for the Spanish TRIFUERZA: the stems of the R, closed at the bottom
+  // as the C
+  { 'U', { "..........", "..........", ".dddd.ddd.", "dxxxd.dxxd", ".dxxd.dxxd", ".dxxd.dxxd",
+           ".dxxd.dxxd", ".dxxd.dxxd", ".dxxd.dxxd", ".dxxd.dxxd", ".dxxd.dxxd", ".dxxd.dxxd",
+           ".dxxddxxd.", "..dxxxxd..", "...dddd...", ".........." } },
   { 'Z', { ".........", ".d.......", "dxdddddd.", "dxxxxxxxd", "dxdddxxd.", ".d.dxxd..",
            "..dxxd...", "..dxxd...", ".dxxd....", ".dxxd....", "dxxd...d.", "dxxd..dxd",
            "dxxdddxxd", "dxxxxxxxd", ".ddddddd.", "........." } },
@@ -534,6 +866,11 @@ static uint8 g_sub_rowc[kSubH];
 static uint16 g_sub_saved_tiles[kSubTileCount][16];
 static uint16 g_sub_saved_map[2][kSubCols];
 static uint16 g_sub_tiles[kSubTileCount];
+// Columns used and the first one: 20 from column 12 (4 more on the right,
+// empty in the map); a longer text (the Spanish one) also starts further
+// left, into the empty columns there (not under the sword, columns 7-10;
+// so the Spanish one has no article, as the English one)
+static int g_sub_ncols, g_sub_col0;
 static bool g_sub_changed;
 
 static uint16 *SubTile(Ppu *ppu, int t) {
@@ -692,7 +1029,8 @@ static void SubtitleBeforeRender(Ppu *ppu) {
         best = c;
     g_sub_rowc[y] = (uint8)best;
   }
-  const char *text = HudIt_Active() ? "LA TRIFORZA DELLE DEE" : "TRIFORCE OF THE GODS";
+  const char *text = HudIt_Active() ? "LA TRIFORZA DELLE DEE" :
+                     HudEs_Active() ? "TRIFUERZA DE LOS DIOSES" : "TRIFORCE OF THE GODS";
   memset(g_sub_out, 0, sizeof(g_sub_out));
   int x = 0, width = 0;
   for (const char *s = text; *s; s++) {
@@ -708,6 +1046,8 @@ static void SubtitleBeforeRender(Ppu *ppu) {
   }
   if (width > kSubMaxW)
     return;
+  g_sub_ncols = IntMax(20, (width + 7) / 8);
+  g_sub_col0 = kSubCol - (g_sub_ncols - 20);
   // Le caselle originali non si toccano ("THE LEGEND OF" usa le stesse del
   // "THE" della scritta): la scritta nuova va tutta in caselle libere, non
   // usate dalle mappe di BG1 e BG2 e fuori dalle tavole degli sprite e dalle
@@ -720,7 +1060,7 @@ static void SubtitleBeforeRender(Ppu *ppu) {
     used[t >> 3] |= 1 << (t & 7);
   }
   int ne = 0;
-  for (int t = 0x3ff; t >= 0 && ne < kSubTileCount; t--) {
+  for (int t = 0x3ff; t >= 0 && ne < g_sub_ncols * 2; t--) {
     int adr = (ppu->bgLayer[0].tileAdr + t * 16) & 0x7fff;
     bool bad = (used[t >> 3] >> (t & 7) & 1) ||
         ((adr - ppu->objTileAdr1) & 0x7fff) < 0x1000 || ((adr - ppu->objTileAdr2) & 0x7fff) < 0x1000 ||
@@ -730,18 +1070,18 @@ static void SubtitleBeforeRender(Ppu *ppu) {
     if (!bad)
       g_sub_tiles[ne++] = (uint16)t;
   }
-  if (ne < kSubTileCount)
+  if (ne < g_sub_ncols * 2)
     return;
-  for (int i = 0; i < kSubTileCount; i++)
+  for (int i = 0; i < g_sub_ncols * 2; i++)
     memcpy(g_sub_saved_tiles[i], SubTile(ppu, g_sub_tiles[i]), 16 * sizeof(uint16));
   for (int r = 0; r < 2; r++)
-    for (int c = 0; c < kSubCols; c++)
-      g_sub_saved_map[r][c] = *SubMapEntry(ppu, kSubRow + r, kSubCol + c);
-  for (int col = 0; col < kSubCols; col++)
+    for (int c = 0; c < g_sub_ncols; c++)
+      g_sub_saved_map[r][c] = *SubMapEntry(ppu, kSubRow + r, g_sub_col0 + c);
+  for (int col = 0; col < g_sub_ncols; col++)
     for (int half = 0; half < 2; half++) {
       uint16 t = g_sub_tiles[col * 2 + half];
       SubWriteTile(SubTile(ppu, t), col, half);
-      *SubMapEntry(ppu, kSubRow + half, kSubCol + col) = 0x1c00 | t;
+      *SubMapEntry(ppu, kSubRow + half, g_sub_col0 + col) = 0x1c00 | t;
     }
   g_sub_changed = true;
 }
@@ -750,11 +1090,11 @@ static void SubtitleAfterRender(Ppu *ppu) {
   if (!g_sub_changed)
     return;
   g_sub_changed = false;
-  for (int i = 0; i < kSubTileCount; i++)
+  for (int i = 0; i < g_sub_ncols * 2; i++)
     memcpy(SubTile(ppu, g_sub_tiles[i]), g_sub_saved_tiles[i], 16 * sizeof(uint16));
   for (int r = 0; r < 2; r++)
-    for (int c = 0; c < kSubCols; c++)
-      *SubMapEntry(ppu, kSubRow + r, kSubCol + c) = g_sub_saved_map[r][c];
+    for (int c = 0; c < g_sub_ncols; c++)
+      *SubMapEntry(ppu, kSubRow + r, g_sub_col0 + c) = g_sub_saved_map[r][c];
 }
 
 // ---------------------------------------------------------------------------
@@ -783,7 +1123,8 @@ static uint16 g_tm_saved[16];
 static int g_tm_adr = -1;
 
 static bool TitleUsesTm(void) {
-  static const char *const kTmLanguages[] = { "it", "en", "fr", "de", "fr-c" };
+  // Spanish too: Spain had the European version
+  static const char *const kTmLanguages[] = { "it", "en", "fr", "de", "fr-c", "es" };
   const char *l = g_config.language;
   for (size_t i = 0; l && i < countof(kTmLanguages); i++)
     if (StringEqualsNoCase(l, kTmLanguages[i]))
@@ -871,11 +1212,12 @@ void ScreensIt_BeforeRender(Ppu *ppu) {
   g_end_changed = false;
   g_logo_changed = false;
   TitleWideBeforeRender(ppu);
+  EndingMarksBeforeRender(ppu);
   SubtitleBeforeRender(ppu);
   TrademarkBeforeRender(ppu);
-  if (HudIt_Active() && main_module_index == 0)
+  if (HudIt_MenuActive() && main_module_index == 0)  // "presenta" in Spanish too
     LogoToPresenta(ppu);
-  if (!HudIt_Active() || main_module_index != 0x1a)
+  if (!HudIt_MenuActive() || main_module_index != 0x1a)
     return;
   static uint8 src[kEndH][kEndW], out[kEndH][kEndW];
   ReadEnd(ppu, src);
@@ -892,7 +1234,7 @@ void ScreensIt_BeforeRender(Ppu *ppu) {
   // second table) move right as much as the deaths digits, for this frame.
   // On a wide screen also as much as the band on the right: the same distance
   // from the right edge as in 4:3 (the texts stay in the middle)
-  int shift = kEndShift + ppu->extraRightCur;
+  int shift = EndShift() + ppu->extraRightCur;
   g_end_moved = 0;
   g_end_oam_high = ppu->oam[0x100];
   for (int i = 0; i < 4; i++)
@@ -910,6 +1252,7 @@ void ScreensIt_BeforeRender(Ppu *ppu) {
 }
 
 void ScreensIt_AfterRender(Ppu *ppu) {
+  EndingMarksAfterRender(ppu);
   TrademarkAfterRender(ppu);
   SubtitleAfterRender(ppu);
   TitleWideAfterRender(ppu);

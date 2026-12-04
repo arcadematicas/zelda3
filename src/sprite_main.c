@@ -2,6 +2,7 @@
 #include "sprite.h"
 #include "hd_world.h"
 #include "hd_burn.h"
+#include "hd_achieve.h"
 #include "hd_rumble.h"
 #include "hd_fx.h"
 #include "tagalong.h"
@@ -13595,7 +13596,9 @@ void PlayerBee_HoneInOnTarget(int j, int k) {  // 8dd631
     sprite_E[j] = k + 1;
     return;
   }
+  HdAch_BeeHit(true);
   Ancilla_CheckDamageToSprite_preset(j, 1);
+  HdAch_BeeHit(false);
   sprite_F[j] = 15;
   sprite_x_recoil[j] = sprite_x_vel[k] << 1;
   sprite_y_recoil[j] = sprite_y_vel[k] << 1;

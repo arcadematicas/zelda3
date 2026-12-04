@@ -118,6 +118,8 @@ void LinkItem_Rod();
 // true while the item button btn (0 = Y, 1 = X, 2 = L, 3 = R) is held
 bool Link_ItemButtonHeld(int btn);
 bool Link_RodWalks(void);
+// The stream of the Fire Rod held down is going (FsaItems)
+bool Link_FireStreamOn(void);
 bool Link_BowWalks(void);
 bool Link_ItemWalks(void);
 // The side the shield covers (0 up, 2 down, 4 left, 6 right), as in FSA with FsaItems

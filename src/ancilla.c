@@ -1783,6 +1783,10 @@ void Boomerang_NoteThrow(int btn) {
   g_boom_hover = false;
 }
 
+bool Boomerang_Hovering(void) {
+  return g_boom_hover;
+}
+
 static bool Boomerang_ButtonDown(void) {
   return Link_ItemButtonHeld(g_boom_btn);
 }
@@ -2657,6 +2661,10 @@ static uint8 g_arrow_charged[kAncilla_Slots];
 
 void Arrow_MakeCharged(int k) {
   g_arrow_charged[k] = 1;
+}
+
+bool Arrow_IsCharged(int k) {
+  return k >= 0 && k < kAncilla_Slots && g_arrow_charged[k];
 }
 
 static void AncillaAdd_ChargedArrowSparkle(int kin) {
@@ -8271,15 +8279,19 @@ void AncillaSpawn_SwordChargeSparkle() {  // 8ff979
   ancilla_floor[k] = link_is_on_lower_level;
   int j = link_direction_facing >> 1;
   int8 x = 0, y = 0;
+  // The sparkle goes along the sword with the charge, up to its tip at the
+  // top of a normal charge (64). The long charge of the Hurricane Spin goes on
+  // to 96 and more: the sparkle stays on the tip instead of going past it
+  int along = IntMin(link_spin_attack_step_counter, 64) >> 2;
   uint8 m0 = kSwordChargeSparkle_A[j];
   if (!m0) {
-    y = link_spin_attack_step_counter >> 2;
+    y = along;
     if (j == 0)
       y = -y;
   }
   uint8 m1 = kSwordChargeSparkle_B[j];
   if (!m1) {
-    x = link_spin_attack_step_counter >> 2;
+    x = along;
     if (j == 2)
       x = -x;
   }

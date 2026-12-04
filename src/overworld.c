@@ -994,10 +994,37 @@ void Overworld_GbaBridgeChars(Ppu *ppu, int head) {
     memcpy(BridgeChar(ppu, kGbaBridgeDst[i]), BridgeChar(ppu, kSrc[i]), 32);
 }
 
+// While the screen scrolls from area 0x5d to the next one the area index is
+// already the new one, yet the bridge is still on the screen: it lost its
+// planks at the start of the scroll. The chars stay copied then, if the map
+// of the next area (already loaded in dung_bg2) does not use them
+static int g_gba_rest_area = -1;
+
+static bool MapUsesBridgeChars(void) {
+  static int s_area = -1;
+  static bool s_uses;
+  if (s_area != overworld_screen_index) {
+    const uint16 *m8 = GetMap16toMap8Table();
+    s_area = overworld_screen_index, s_uses = false;
+    for (int i = 0; i < 64 * 64 && !s_uses; i++)
+      for (int k = 0; k < 4; k++) {
+        int c = m8[dung_bg2[i] * 4 + k] & 0x3ff;
+        if (c == kGbaBridgeDst[0] || c == kGbaBridgeDst[1])
+          s_uses = true;
+      }
+  }
+  return s_uses;
+}
+
 void Overworld_GbaCharsBeforeRender(Ppu *ppu) {
   g_gba_bridge_chars = false;
-  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes) || player_is_indoors || ppu->mode != 1 ||
-      overworld_screen_index != 0x5d)
+  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes) || player_is_indoors || ppu->mode != 1)
+    return;
+  if (main_module_index == 9 && submodule_index == 0)
+    g_gba_rest_area = overworld_screen_index;
+  bool left_bridge = main_module_index == 9 && submodule_index != 0 && g_gba_rest_area == 0x5d &&
+      overworld_screen_index < 0x80 && !MapUsesBridgeChars();
+  if (overworld_screen_index != 0x5d && !left_bridge)
     return;
   uint8 m = main_module_index == 14 ? saved_module_for_menu : main_module_index;
   if (m != 9 && m != 11)
@@ -1167,9 +1194,27 @@ after:
   HdWorld_LeaveArea();  // mondo unico: le caselle dell'area che si lascia
   y >>= 1;
   ResetAncillaKeepThrown();
+  // Leaving a small area, the map strips keep their row (column) and add the
+  // half of the big area Link enters (0x1000 lower, 0x40 right). A camera
+  // left above the small area's top (coming from a big area near the seam:
+  // 10 pixels above area 0x65 from the pyramid) has its strips on row 31,
+  // one row above the top: entering the lower half of the next big area
+  // they came from its bottom rows, and the whole area showed wrong tiles.
+  // In a small area the strips never go past row (column) 18 otherwise: 24
+  // or more is a row above (left of) its edge, also once the continuous
+  // world has moved the camera in (Overworld_CameraIntoArea)
+  uint16 strips_at = map16_load_src_off;
+  bool small_area = kOverworldMapIsSmall[BYTE(overworld_screen_index) & 0x3f] != 0;
   map16_load_src_off &= kSwitchAreaTab0[y];
   int pushed = ((current_area_of_player + kSwitchAreaTab3[y]) >> 1) & 0x3f;
   map16_load_src_off += kSwitchAreaTab1[y * 64 + pushed];
+  if (small_area) {
+    int add = kSwitchAreaTab1[y * 64 + pushed];
+    if (y < 2 && (add & 0x1000) && (strips_at >> 7 & 31) >= 24)
+      map16_load_src_off -= 0x1000;
+    if (y >= 2 && (add & 0x40) && (strips_at >> 1 & 31) >= 24)
+      map16_load_src_off -= 0x40;
+  }
 
   uint8 old_screen = overworld_screen_index;
   if (old_screen == 0x2a)
@@ -4591,6 +4636,12 @@ void Overworld_DrawMap16_Persist(uint16 pos, uint16 value) {  // 9bc97c
 }
 
 void Overworld_DrawMap16(uint16 pos, uint16 value) {  // 9bc980
+  if (HdWorld_TileWrapsIntoSight(pos)) {
+    // wide screen: would show on a tile in sight (hd_world.c). The caller
+    // still has the list sent: end it here, or an old tile in it is sent again
+    vram_upload_data[vram_upload_offset >> 1] = 0xffff;
+    return;
+  }
   pos = Overworld_FindMap16VRAMAddress(pos);
   uint16 *dst = &vram_upload_data[vram_upload_offset >> 1];
   const uint16 *src = GetMap16toMap8Table() + value * 4;

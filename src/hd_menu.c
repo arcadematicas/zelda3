@@ -28,6 +28,8 @@
 #include "hd_world.h"
 #include "assets.h"
 #include "audio.h"
+#include "hd_achieve.h"
+#include "hd_chime.h"
 
 void ZeldaApuLock();
 void ZeldaApuUnlock();
@@ -43,12 +45,14 @@ enum {
   // the launcher's General and Interface pages (their ids as on kPage_Game)
   kPage_General,
   kPage_Interface,
+  kPage_Achievements,  // the achievements (Achievements = 1), only to read
   kNumPages,
 };
 
 enum {
   kNumQuickSlots = 20,
-  kMaxItems = 64,
+  kMaxItems = 160,
+  kAchIdBase = 1000,  // ids of the rows of kPage_Achievements: + index
   // voci di intestazione (sezioni come nel launcher): non si selezionano
   kHeaderId = -1,
   // voci della pagina Grafica mostrate nella pagina Gioco, e di Gioco in Audio
@@ -62,6 +66,7 @@ typedef struct MenuItem {
   char value[64];
   int id;
   bool disabled;  // shown dimmed, skipped by the cursor, not changed (as in the launcher)
+  bool locked;    // an achievement not unlocked yet: grey, but it can be chosen
 } MenuItem;
 
 // Testi del menu: scritti in italiano, in inglese con le altre lingue
@@ -78,6 +83,12 @@ static char g_message[96];
 static int g_message_timer;
 // the message was given by the options menu: the game ones stay under it
 static bool g_message_menu;
+// Achievement cards waiting (HdMenu_ShowAchievement): the first one is on
+// screen for kAchFrames frames, fading in in kAchFadeIn and out in kAchFadeOut
+// (timed on a PlayStation trophy card)
+enum { kAchQueue = 8, kAchFrames = 332, kAchFadeIn = 8, kAchFadeOut = 16 };
+static char g_ach_names[kAchQueue][64];
+static int g_ach_count, g_ach_timer;
 static bool g_menu_modern; // menu col font del testo moderno
 static int g_open_anim;    // fotogrammi dall'apertura (discesa del riquadro)
 static bool g_last_input_pad;  // ultimo tasto premuto sul pad (non sulla tastiera)
@@ -299,6 +310,8 @@ typedef struct Canvas {
 // to a game screen (hints, dungeon names, letter outlines) fade with it, the
 // options menu and the messages stay at 15 (see HdMenu_Draw)
 static int g_draw_bri = 15;
+// Opacity of what is drawn (1 = solid): the achievement card fades with it
+static float g_draw_alpha = 1.0f;
 
 static void Canvas_Pixel(Canvas *cv, int x, int y, uint32 color) {
   if (!cv)
@@ -308,10 +321,17 @@ static void Canvas_Pixel(Canvas *cv, int x, int y, uint32 color) {
   if (g_draw_bri < 15)
     color = HdFx_DimRgb(color, g_draw_bri) & 0xffffff;
   int s = cv->scale;
+  float a = g_draw_alpha;
   for (int yy = 0; yy < s; yy++) {
     uint32 *row = (uint32 *)(cv->pixels + (y * s + yy) * cv->pitch);
-    for (int xx = 0; xx < s; xx++)
-      row[x * s + xx] = color | 0x02000000;  // alpha 2 = layer HUD: lo shader non lo dipinge
+    for (int xx = 0; xx < s; xx++) {
+      uint32 c = color, o = row[x * s + xx];
+      if (a < 1.0f)
+        c = (uint32)((o >> 16 & 0xff) * (1 - a) + (c >> 16 & 0xff) * a) << 16 |
+            (uint32)((o >> 8 & 0xff) * (1 - a) + (c >> 8 & 0xff) * a) << 8 |
+            (uint32)((o & 0xff) * (1 - a) + (c & 0xff) * a);
+      row[x * s + xx] = c | 0x02000000;  // alpha 2 = layer HUD: lo shader non lo dipinge
+    }
   }
   HdTri_MenuCover(x * s, y * s, s);  // the sharp Triforce stays under it
 }
@@ -499,10 +519,29 @@ void HdMenu_ShowMessage(const char *msg) {
   g_message_menu = g_menu_open;
 }
 
+void HdMenu_ShowAchievement(const char *name) {
+  if (g_ach_count == kAchQueue)
+    return;
+  snprintf(g_ach_names[g_ach_count++], sizeof(g_ach_names[0]), "%s", name);
+  if (g_ach_count == 1) {
+    g_ach_timer = kAchFrames;
+    HdChime_Play(kChime_Achievement);  // our own chime (hd_chime.c)
+  }
+}
+
 void HdMenu_AfterFrame(void) {
   UpdateDungeonName();
   if (g_message_timer)
     g_message_timer--;
+  HdAch_Frame();
+  if (g_ach_count && --g_ach_timer <= 0) {
+    g_ach_count--;
+    memmove(g_ach_names, g_ach_names + 1, sizeof(g_ach_names[0]) * g_ach_count);
+    if (g_ach_count) {
+      g_ach_timer = kAchFrames;
+      HdChime_Play(kChime_Achievement);
+    }
+  }
 }
 
 static void QuickSlotAction(int slot) {
@@ -540,6 +579,11 @@ void HdMenu_ApplyConfig() {
 
 static const char *Tr(const char *it) {
   static const char *const kTr[][2] = {
+    { "Obiettivo ottenuto!", "Achievement unlocked!" },
+    { "Obiettivi", "Achievements" },
+    { "Storia", "Story" },
+    { "Strumenti ed equipaggiamento", "Items and equipment" },
+    { "Segreti e sfide", "Secrets and challenges" },
     { "Transizioni veloci", "Fast transitions" },
     { "Mondo continuo", "Continuous world" },
     { "HUD moderno", "Modern HUD" },
@@ -716,6 +760,11 @@ static const char *Tr(const char *it) {
   // Spanish: the names of the GBA version (its dialogues and its ending), the
   // others as in the Spanish translation of pull request #2
   static const char *const kTrEs[][2] = {
+    { "Obiettivo ottenuto!", "Logro obtenido" },
+    { "Obiettivi", "Logros" },
+    { "Storia", "Historia" },
+    { "Strumenti ed equipaggiamento", "Objetos y equipo" },
+    { "Segreti e sfide", "Secretos y desaf\xc3\xados" },
     { "Transizioni veloci", "Transiciones r\xc3\xa1pidas" },
     { "Mondo continuo", "Mundo continuo" },
     { "HUD moderno", "HUD moderno" },
@@ -1047,6 +1096,7 @@ static MenuItem *AddItem(int id, const char *label, const char *value) {
   MenuItem *it = &g_items[g_num_items++];
   it->id = id;
   it->disabled = false;
+  it->locked = false;
   snprintf(it->label, sizeof(it->label), "%s", Tr(label));
   snprintf(it->value, sizeof(it->value), "%s", value ? Tr(value) : "");
   return it;
@@ -1094,6 +1144,7 @@ static const char *PageTitle() {
   case kPage_Items: return "Strumenti";
   case kPage_General: return "Generale";
   case kPage_Interface: return "Interfaccia";
+  case kPage_Achievements: return "Obiettivi";
   }
   return "Opzioni";
 }
@@ -1211,6 +1262,28 @@ static void BuildItems() {
   PruneHeaders();
 }
 
+// The achievements by group, as in the launcher: the name (not translated by
+// Tr: it is already in the language of the game) and the date it was unlocked
+static void BuildAchievements(void) {
+  static const char *const kGroups[4] = { "Storia", "Labirinti", "Strumenti ed equipaggiamento", "Segreti e sfide" };
+  for (int g = 0; g < 4; g++) {
+    AddHeader(kGroups[g]);
+    for (int i = 0; i < HdAch_Count() && g_num_items < kMaxItems; i++) {
+      int group;
+      const char *name, *text, *date;
+      if (!HdAch_Get(i, &group, &name, &text, &date) || group != g)
+        continue;
+      MenuItem *it = AddItem(kAchIdBase + i, "", NULL);
+      snprintf(it->label, sizeof(it->label), "%s", name);
+      it->locked = !date[0];
+      // "YYYY-MM-DD HH:MM": day/month/year, year-month-day in English
+      if (date[0] && strlen(date) >= 10)
+        snprintf(it->value, sizeof(it->value), HudIt_Active() || HudEs_Active() ? "%.2s/%.2s/%.4s" : "%.4s-%.2s-%.2s",
+                 HudIt_Active() || HudEs_Active() ? date + 8 : date, date + 5, HudIt_Active() || HudEs_Active() ? date : date + 8);
+    }
+  }
+}
+
 static void BuildItemsRaw(void) {
   char buf[64], buf2[64];
   g_num_items = 0;
@@ -1226,6 +1299,8 @@ static void BuildItemsRaw(void) {
     AddItem(kPage_Audio, "Audio", ">");
     AddItem(kPage_Controls, "Controlli", ">");
     AddItem(kPage_Saves, "Salvataggi", ">");
+    if (g_config.achievements)
+      AddItem(kPage_Achievements, "Obiettivi", ">");
     AddItem(99, "Esci dal gioco", NULL);
     break;
   case kPage_General:
@@ -1395,6 +1470,9 @@ static void BuildItemsRaw(void) {
     AddItem(15, "Riavvolgi", buf);
     AddItem(14, "Vibrazione del controller", kLevelNames[g_config.rumble & 3]);
     AddItem(13, "Ripristina tasti predefiniti", NULL);
+    break;
+  case kPage_Achievements:
+    BuildAchievements();
     break;
   case kPage_Saves:
     AddItem(103, "Azione sugli slot", g_slot_action_save ? "Salva" : "Carica");
@@ -1685,6 +1763,7 @@ void HdMenu_Open() {
   g_scroll = 0;
   g_capture = -1;
   g_open_anim = 0;
+  HdChime_Play(kChime_MenuOpen);
   Font_Load();
   Host_ClearInputs();
 }
@@ -1693,6 +1772,7 @@ void HdMenu_Close() {
   if (!g_menu_open)
     return;
   g_menu_open = false;
+  HdChime_Play(kChime_MenuClose);
   g_capture = -1;
   SaveSettings();
   g_controls_dirty = false;
@@ -1866,6 +1946,127 @@ static void DrawMessage(Canvas *cv) {
   int x = (cv->width - w) / 2, y = g_hints_top >= 0 ? g_hints_top - 3 - 20 : cv->height - 24;
   DrawPanel(cv, x, y, w, 20, 0x101020, 0.70f);
   DrawText(cv, x + 8, y + 1, msg, 0xf8e070);
+}
+
+// Trophy of the achievement cards, drawn here: 1 outline, 2 gold, 3 light
+static const char *const kTrophy[16] = {
+  "..11111111111..",
+  "111322222222111",
+  "1.13222222221.1",
+  "1.13222222221.1",
+  "1..132222221..1",
+  ".1.132222221.1.",
+  "..11322222211..",
+  "....1322221....",
+  ".....13221.....",
+  "......121......",
+  "......121......",
+  ".....12221.....",
+  "....1322221....",
+  "...111111111...",
+  "...132222221...",
+  "...111111111...",
+};
+
+// The trophy at x, y: gold, or grey for an achievement still locked
+static void DrawTrophy(Canvas *cv, int x, int y, bool gold) {
+  static const uint32 kColors[2][4] = { { 0, 0x303038, 0x585868, 0x787888 }, { 0, 0x583010, 0xd8a020, 0xf8e8a0 } };
+  for (int r = 0; r < 16; r++)
+    for (int c = 0; c < 15; c++)
+      if (kTrophy[r][c] != '.')
+        Canvas_Pixel(cv, x + c, y + r, kColors[gold][kTrophy[r][c] - '0']);
+}
+
+// Capitals of the game's style without shadow: the narrow font of the item
+// names (6 rows) or the small one of the headers (5 rows, small); the
+// letters without accent. Returns the right end; cv NULL: only measuring
+static int DrawCapsText(Canvas *cv, int x, int y, const char *s, uint32 color, bool small) {
+  while (*s) {
+    uint32 u = Font_BaseLetter(Utf8Next(&s));
+    char c = u >= 'a' && u <= 'z' ? (char)(u - 32) : u < 0x80 ? (char)u : '?';
+    const char *const *g = small ? HudIt_SmallGlyph(c) : HudIt_NarrowGlyph(c);
+    if (!g) {
+      x += 3;
+      continue;
+    }
+    int w = (int)strlen(g[0]);
+    for (int r = 0; r < (small ? 5 : 6) && cv; r++)
+      for (int b = 0; b < w; b++)
+        if (g[r][b] == '#')
+          Canvas_Pixel(cv, x + b, y + r, color);
+    x += w + 1;
+  }
+  return x;
+}
+
+// First row under the HUD drawn on the columns x0 and right of them, 0 if
+// none: the rows of HUD pixels (alpha 2: the modern HUD and BG3, so the
+// classic and GBA HUD too) from the top down to a gap; a HUD reaching past
+// the top 40% of the screen (BG3 used for something else) does not count
+static int HudBottomFrom(Canvas *cv, int x0) {
+  int bottom = 0, gap = 0, s = cv->scale, limit = cv->height * 40 / 100;
+  for (int y = 0; y < limit; y++) {
+    const uint32 *row = (const uint32 *)(cv->pixels + y * s * cv->pitch);
+    bool hud = false;
+    for (int x = IntMax(x0, 0); x < cv->width && !hud; x++)
+      hud = (row[x * s] >> 24) == 2;
+    if (hud)
+      bottom = y + 1, gap = 0;
+    else if (bottom && ++gap >= 6)
+      return bottom;
+  }
+  return bottom < limit - 6 ? bottom : 0;
+}
+
+// The achievement on screen: as the trophy cards of the PlayStation, a card
+// on the right taking the same part of the screen (a third of the width, a
+// tenth of the height, wider only for a longer title), with the trophy, the
+// title and "Achievement unlocked!" smaller, in capitals of the game's style
+// about 7/10 as tall as the title's: the narrow ones of the item names (6
+// rows) under the game font (capitals of 10), the small ones of the headers
+// (5) under the modern one (7); it goes under
+// the HUD drawn on that side (never lower while it is shown, so a HUD that
+// blinks does not move it). It fades in sliding a little to the left and
+// fades out sliding back to the right
+enum { kAchMargin = 4, kGameTitleTop = 2, kGameTitleH = 12 };
+static void DrawAchievement(Canvas *cv) {
+  static int prev_in, card_y;
+  if (!g_ach_count || g_menu_open)
+    return;
+  const char *name = g_ach_names[0], *head = Tr("Obiettivo ottenuto!");
+  // the title in the modern font (g_menu_modern) or the game's (DrawChar):
+  // first row of its ink in the glyph and rows from the capitals to the
+  // bottom of the descenders (shadow included)
+  int title_top = g_menu_modern ? 4 : kGameTitleTop, title_h = g_menu_modern ? 10 : kGameTitleH;
+  bool head_small = g_menu_modern;
+  int head_h = head_small ? 5 : 6, text_h = title_h + 2 + head_h;
+  // the same margin above, below and left of the trophy and the text
+  int inner = IntMax(16, text_h), h = inner + 2 * kAchMargin, text_x = kAchMargin + 15 + 6;
+  int w = IntMax(cv->width * 34 / 100, IntMax(TextWidth(name), DrawCapsText(NULL, 0, 0, head, 0, head_small)) + text_x + 10);
+  int x = cv->width - cv->width * 17 / 1000 - w;
+  int in = kAchFrames - g_ach_timer;
+  if (in < prev_in)
+    card_y = 0;  // a new card
+  prev_in = in;
+  card_y = IntMax(card_y, IntMax(cv->height * 3 / 100, HudBottomFrom(cv, x) + 3));
+  int y = card_y, shift = cv->width / 100;
+  float a = 1.0f;
+  if (in < kAchFadeIn) {
+    float t = (float)in / kAchFadeIn;
+    a = t;
+    x += (int)((1 - t) * (1 - t) * shift + 0.5f);
+  } else if (g_ach_timer < kAchFadeOut) {
+    float t = 1.0f - (float)g_ach_timer / kAchFadeOut;
+    a = 1 - t;
+    x += (int)(t * t * shift + 0.5f);
+  }
+  DrawPanel(cv, x, y, w, h, 0x1c1c22, 0.85f * a);
+  g_draw_alpha = a;
+  DrawTrophy(cv, x + kAchMargin, y + kAchMargin + (inner - 16) / 2, true);
+  int top = kAchMargin + (inner - text_h) / 2;
+  DrawText(cv, x + text_x, y + top - title_top, name, 0xf0f0f0);
+  DrawCapsText(cv, x + text_x, y + top + title_h + 2, head, 0x8c8c96, head_small);
+  g_draw_alpha = 1.0f;
 }
 
 // Pixel mescolato con quello sotto (a = opacita')
@@ -2528,6 +2729,39 @@ static int DrawSmallText(Canvas *cv, int x, int y, const char *s, uint32 color) 
   return x;
 }
 
+// The space of the achievement description under the list
+enum { kAchDescH = 30 };
+
+// Text in lines of at most maxw pixels, broken between words
+static void DrawWrapped(Canvas *cv, int x, int y, int maxw, const char *s, uint32 color) {
+  char line[160];
+  while (*s) {
+    int n = 0, cut = 0;
+    for (;;) {
+      int e = n;
+      while (s[e] && s[e] != ' ')
+        e++;
+      if (e >= (int)sizeof(line))
+        break;
+      memcpy(line, s, e), line[e] = 0;
+      if (cut && TextWidth(line) > maxw)
+        break;
+      cut = e;
+      if (!s[e])
+        break;
+      n = e + 1;
+    }
+    if (!cut)
+      cut = (int)strlen(s) < (int)sizeof(line) ? (int)strlen(s) : (int)sizeof(line) - 1;
+    memcpy(line, s, cut), line[cut] = 0;
+    DrawText(cv, x, y - 2, line, color);
+    y += 13;
+    s += cut;
+    while (*s == ' ')
+      s++;
+  }
+}
+
 static int RowH(int i) {
   return g_items[i].id == kHeaderId ? kHeaderH : kRowHeight;
 }
@@ -2608,6 +2842,7 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
       DrawButtonHints(&cv);
     }
     g_draw_bri = 15;
+    DrawAchievement(&cv);
     DrawMessage(&cv);
     return;
   }
@@ -2626,6 +2861,8 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
   DrawHudFrame(&cv, panel_x, top, cols, rows);
   // spazio per le righe (alte kRowHeight, le intestazioni kHeaderH)
   int avail = panel_h - 16 - 6;
+  if (g_page == kPage_Achievements)
+    avail -= kAchDescH;
   // l'intestazione sopra la voce scelta resta visibile
   int first = *cur > 0 && g_items[*cur - 1].id == kHeaderId ? *cur - 1 : *cur;
   if (first < g_scroll) g_scroll = first;
@@ -2640,6 +2877,15 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
 
   // Titolo nel bordo in alto, su un pezzo di fondo del riquadro
   const char *title = Tr(PageTitle());
+  char title_buf[64];
+  if (g_page == kPage_Achievements) {
+    int got = 0, all = 0;
+    for (int i = 0; i < g_num_items; i++)
+      if (g_items[i].id >= kAchIdBase)
+        all++, got += !g_items[i].locked;
+    snprintf(title_buf, sizeof(title_buf), "%s  %d/%d", title, got, all);
+    title = title_buf;
+  }
   int tw = TextWidth(title);
   Canvas_Rect(&cv, panel_x + (panel_w - tw) / 2 - 6, top, tw + 12, 8, HudFrameFill());
   DrawText(&cv, panel_x + (panel_w - tw) / 2, top - 6, title, 0xf8d878);
@@ -2666,7 +2912,7 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
       continue;
     }
     bool sel = (i == *cur);
-    uint32 color = it->disabled ? 0x585868 : sel ? 0xf8f8f8 : 0xa8a8b8;
+    uint32 color = it->disabled ? 0x585868 : it->locked ? (sel ? 0xb8b8c8 : 0x686878) : sel ? 0xf8f8f8 : 0xa8a8b8;
     // cursore: la freccia delle scelte nei dialoghi, che ondeggia
     if (sel)
       DrawText(&cv, panel_x + 10 + ((g_open_anim >> 4) & 1), y - 2, ">", 0xf8f8f8);
@@ -2681,10 +2927,15 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
     int vw = value[0] && !page_link ? TextWidth(value) : 0;
     // Se la scritta non ci sta accanto al valore si usa la forma breve
     const char *label = it->label;
-    int room = value_r - (panel_x + 22) - (vw ? vw + 8 + TextWidth("< ") : 0);
+    int room = value_r - (panel_x + 22) - (it->id >= kAchIdBase ? 20 : 0) - (vw ? vw + 8 + TextWidth("< ") : 0);
     if (TextWidth(label) > room)
       label = ShortLabel(label);
-    DrawText(&cv, panel_x + 22, y - 2, label, color);
+    int label_x = panel_x + 22;
+    if (it->id >= kAchIdBase) {
+      DrawTrophy(&cv, label_x, y, !it->locked);
+      label_x += 20;
+    }
+    DrawText(&cv, label_x, y - 2, label, color);
     uint32 vcolor = it->disabled ? 0x585868 : sel ? 0xf8e070 : 0x98c0f0;
     if (page_link) {
       DrawText(&cv, arrow_x, y - 2, ">", vcolor);
@@ -2709,6 +2960,17 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
     DrawText(&cv, sx, top + panel_h - 14, "\xe2\x86\x93", 0xf8f8f8);
   }
 
+  // The description of the chosen achievement, on two lines at the bottom
+  if (g_page == kPage_Achievements && *cur >= 0 && *cur < g_num_items && g_items[*cur].id >= kAchIdBase) {
+    int group;
+    const char *name, *text, *date;
+    if (HdAch_Get(g_items[*cur].id - kAchIdBase, &group, &name, &text, &date)) {
+      int dy = top + panel_h - 8 - kAchDescH, maxw = panel_w - 32;
+      Canvas_Rect(&cv, panel_x + 12, dy - 2, panel_w - 24, 1, 0x605890);
+      DrawWrapped(&cv, panel_x + 16, dy + 1, maxw, text, 0xd0d0e0);
+    }
+  }
+
   // Riga di aiuto: i tasti assegnati, disegnati come i suggerimenti dei tasti
   if (g_capture >= 0) {
     // LT/RT rows without pad triggers (SNES-style pad or none) take only keyboard keys
@@ -2718,6 +2980,9 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
     int hw = TextWidth(help);
     Canvas_Rect(&cv, (cv.width - hw) / 2 - 8, cv.height - 22, hw + 16, 20, 0x803020);
     DrawText(&cv, (cv.width - hw) / 2, cv.height - 21, help, 0xf8f8f8);
+  } else if (g_page == kPage_Achievements) {
+    Hint h[2] = { { kBtn_Dpad, "Scegli" }, { kBtn_B, "Indietro" } };
+    DrawHints(&cv, h, 2, 21);
   } else if (g_page == kPage_Main) {
     Hint h[3] = { { kBtn_Dpad, "Scegli" }, { kBtn_A, "Conferma" }, { kBtn_B, "Indietro" } };
     DrawHints(&cv, h, 3, 21);

@@ -244,6 +244,8 @@
     <ClCompile Include="src\hd_par.c" />
     <ClCompile Include="src\hd_cheats.c" />
     <ClCompile Include="src\hd_rumble.c" />
+    <ClCompile Include="src\hd_achieve.c" />
+    <ClCompile Include="src\hd_chime.c" />
     <ClCompile Include="src\hd_art.c" />
     <ClCompile Include="src\hd_hud.c" />
     <ClCompile Include="src\hd_inv.c" />
