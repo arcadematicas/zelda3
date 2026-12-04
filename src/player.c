@@ -2024,6 +2024,7 @@ void PlayerHandler_15_HoldItem() {  // 8799ac
 }
 
 void Link_ReceiveItem(uint8 item, int chest_position) {  // 8799ad
+  HdRumble(kRumble_Item);
   if (link_auxiliary_state) {
     link_auxiliary_state = 0;
     link_incapacitated_timer = 0;
@@ -3666,6 +3667,7 @@ void LinkItem_Mirror() {  // 87a91a
     return;
   }
 
+  HdRumble(kRumble_Teleport);
   DoSwordInteractionWithTiles_Mirror();
 }
 

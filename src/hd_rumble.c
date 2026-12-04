@@ -34,6 +34,12 @@ static const struct { float strength; int ms; } kRumble[kRumble_Count] = {
   [kRumble_DungeonBoom] = { MEDIUM(100), kFsaLevel1 },
   [kRumble_BirdFreed] = { MEDIUM(30), 250 },
   [kRumble_StatueShake] = { MEDIUM(15), 100 },  // renewed while they shake
+  // subtle feedback for the common moments: enemies, items and the mirror
+  [kRumble_EnemyHit] = { MEDIUM(15), 120 },
+  [kRumble_EnemyDefeat] = { MEDIUM(30), 250 },
+  [kRumble_Item] = { MEDIUM(25), 200 },
+  [kRumble_Teleport] = { MEDIUM(45), 400 },
+  [kRumble_Heartbeat] = { MEDIUM(12), 120 },
 };
 #undef MEDIUM
 
@@ -52,9 +58,9 @@ static void Play(float strength, int ms) {
   if ((int32)(s_until - now) > 0 && strength < s_strength * 0.9f)
     return;
   s_until = now + ms, s_strength = strength;
-  // the GameCube pad has one motor: only the heavy (left) one, as Dolphin
-  // plays it on a modern pad (Motor L); the light one made it feel longer
-  Host_Rumble(strength, 0.0f, ms);
+  // the GameCube pad has one motor: it ignores the light (right) channel, so
+  // this stays the same there; pads with two motors get a softer, richer buzz
+  Host_Rumble(strength, strength * 0.35f, ms);
 }
 
 static bool CanRumble(int kind) {
@@ -116,8 +122,18 @@ static void BossDefeatTick(void) {
 void HdRumble_Tick(void) {
   BossDefeatTick();
   static uint8 last_state, last_module, last_hook;
+  static uint32 last_beat;
   uint8 st = link_player_handler_state;
   if (g_config.rumble) {
+    // low health: a faint heartbeat, at most once a second
+    if (link_health_current > 0 && link_health_current <= 0x18 &&
+        link_health_capacity > 0x18) {
+      uint32 now = SDL_GetTicks();
+      if (last_beat == 0 || (uint32)(now - last_beat) >= 1000) {
+        last_beat = now;
+        HdRumble(kRumble_Heartbeat);
+      }
+    }
     // end of a ledge jump (states 11-16) on the ground; FSA does not
     // vibrate when the landing is in water
     if (st != last_state && last_state >= 11 && last_state <= 16 && st == kPlayerState_Ground)
