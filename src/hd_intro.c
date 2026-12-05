@@ -87,6 +87,16 @@ static void DecodeFrame(const uint8 *frame, uint32 *dst) {
   }
 }
 
+// Converte i pixel ARGB in RGB24 per il fallback della texture.
+static void ToRgb24(const uint32 *src, uint8 *dst) {
+  for (int i = 0; i < kIntroWidth * kIntroHeight; i++) {
+    uint32 c = src[i];
+    dst[i * 3 + 0] = (uint8)(c >> 16);
+    dst[i * 3 + 1] = (uint8)(c >> 8);
+    dst[i * 3 + 2] = (uint8)c;
+  }
+}
+
 typedef struct {
   const uint8 *pcm;
   size_t size;      // byte
@@ -160,51 +170,94 @@ static uint8 *LoadPcm(const char *path, size_t *out_size) {
 
 static void PlayIntro(const char *video_path, const char *audio_path) {
   FILE *f = fopen(video_path, "rb");
+  fprintf(stderr, "[hd_intro] video %s: %s\n", video_path, f ? "aperto" : "non apribile");
   if (!f)
     return;
   uint8 hdr[5];
   if (fread(hdr, 1, sizeof(hdr), f) != sizeof(hdr)) {
+    fprintf(stderr, "[hd_intro] header %s incompleto\n", video_path);
     fclose(f);
     return;
   }
   int frame_count = ReadLe16(hdr);
+  fprintf(stderr, "[hd_intro] %s: frame_count=%d fps=%d (std_duration=%u)\n",
+      video_path, frame_count, kIntroFps, hdr[2]);
   if (frame_count <= 0) {
+    fprintf(stderr, "[hd_intro] frame_count non valido\n");
     fclose(f);
     return;
   }
 
   size_t pcm_size = 0;
   uint8 *pcm = LoadPcm(audio_path, &pcm_size);
+  if (pcm)
+    fprintf(stderr, "[hd_intro] PCM %s caricato: %zu byte\n", audio_path, pcm_size);
+  else
+    fprintf(stderr, "[hd_intro] PCM %s non caricato: video muto\n", audio_path);
 
   // Finestra propria sopra il gioco; se non si crea, si esce senza toccare
   // niente (l'audio del gioco non e' ancora stato messo in pausa).
+  SDL_DisplayMode mode;
+  int ww = 896, wh = 576;  // ripiego se il desktop non risponde
+  if (SDL_GetDesktopDisplayMode(0, &mode) == 0 && mode.w > 0 && mode.h > 0) {
+    ww = mode.w;
+    wh = mode.h;
+    fprintf(stderr, "[hd_intro] desktop %dx%d\n", ww, wh);
+  } else {
+    fprintf(stderr, "[hd_intro] desktop mode non disponibile (%s), uso %dx%d\n",
+        SDL_GetError(), ww, wh);
+  }
+
   SDL_Window *window = SDL_CreateWindow("The Legend of Zelda",
       SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-      kIntroWidth * 3, kIntroHeight * 3, SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_SHOWN);
+      ww, wh, SDL_WINDOW_BORDERLESS | SDL_WINDOW_SHOWN);
+  if (!window && (ww != 896 || wh != 576)) {
+    fprintf(stderr, "[hd_intro] SDL_CreateWindow %dx%d fallita (%s), riprovo 896x576\n",
+        ww, wh, SDL_GetError());
+    ww = 896;
+    wh = 576;
+    window = SDL_CreateWindow("The Legend of Zelda",
+        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+        ww, wh, SDL_WINDOW_BORDERLESS | SDL_WINDOW_SHOWN);
+  }
   if (!window) {
+    fprintf(stderr, "[hd_intro] SDL_CreateWindow fallita: %s\n", SDL_GetError());
     free(pcm);
     fclose(f);
     return;
   }
+  SDL_ShowWindow(window);
+  SDL_RaiseWindow(window);
+
+  // Prima software: e' quello che riesce piu' spesso con una seconda finestra.
   SDL_Renderer *renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
-  if (!renderer)
-    renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
   if (!renderer) {
+    fprintf(stderr, "[hd_intro] renderer software fallito (%s), provo accelerato\n", SDL_GetError());
+    renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
+  }
+  if (!renderer) {
+    fprintf(stderr, "[hd_intro] SDL_CreateRenderer fallita: %s\n", SDL_GetError());
     SDL_DestroyWindow(window);
     free(pcm);
     fclose(f);
     return;
   }
   SDL_RenderSetLogicalSize(renderer, kIntroWidth, kIntroHeight);
-  SDL_ShowWindow(window);
-  SDL_RaiseWindow(window);
   SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
   SDL_RenderClear(renderer);
   SDL_RenderPresent(renderer);
 
+  bool texture_rgb24 = false;
   SDL_Texture *texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888,
       SDL_TEXTUREACCESS_STREAMING, kIntroWidth, kIntroHeight);
   if (!texture) {
+    fprintf(stderr, "[hd_intro] texture ARGB8888 fallita (%s), provo RGB24\n", SDL_GetError());
+    texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGB24,
+        SDL_TEXTUREACCESS_STREAMING, kIntroWidth, kIntroHeight);
+    texture_rgb24 = texture != NULL;
+  }
+  if (!texture) {
+    fprintf(stderr, "[hd_intro] SDL_CreateTexture fallita: %s\n", SDL_GetError());
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
     free(pcm);
@@ -234,24 +287,89 @@ static void PlayIntro(const char *video_path, const char *audio_path) {
     audio_device = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
     if (audio_device)
       SDL_PauseAudioDevice(audio_device, 0);  // parte subito
+    else
+      fprintf(stderr, "[hd_intro] SDL_OpenAudioDevice fallita: %s\n", SDL_GetError());
+  } else {
+    fprintf(stderr, "[hd_intro] nessun PCM: video muto\n");
   }
 
   uint8 *frame = malloc(kFrameBytes);
   uint32 *pixels = malloc(kIntroWidth * kIntroHeight * sizeof(uint32));
+  uint8 *rgb = NULL;
   bool quit = false;
+
+  if (!frame || !pixels)
+    fprintf(stderr, "[hd_intro] memoria insufficiente per i frame\n");
 
   if (frame && pixels) {
     Uint32 start = SDL_GetTicks();
+    bool logged_update = false, logged_copy = false;
     for (int i = 0; i < frame_count && !quit; i++) {
       size_t got = fread(frame, 1, kFrameBytes, f);
       if (got < kFrameBytes)
         memset(frame + got, 0, kFrameBytes - got);
 
       DecodeFrame(frame, pixels);
-      SDL_UpdateTexture(texture, NULL, pixels, kIntroWidth * (int)sizeof(uint32));
+
+      const void *tex_pixels = pixels;
+      int tex_pitch = kIntroWidth * (int)sizeof(uint32);
+      if (texture_rgb24 && !rgb)
+        rgb = malloc((size_t)kIntroWidth * kIntroHeight * 3);
+      if (texture_rgb24) {
+        if (!rgb) {
+          if (!logged_update) {
+            fprintf(stderr, "[hd_intro] RGB24: memoria insufficiente\n");
+            logged_update = true;
+          }
+        } else {
+          ToRgb24(pixels, rgb);
+          tex_pixels = rgb;
+          tex_pitch = kIntroWidth * 3;
+        }
+      }
+      if (!texture_rgb24 || rgb) {
+        if (SDL_UpdateTexture(texture, NULL, tex_pixels, tex_pitch) != 0) {
+          if (!logged_update) {
+            fprintf(stderr, "[hd_intro] SDL_UpdateTexture fallita: %s\n", SDL_GetError());
+            logged_update = true;
+          }
+          if (!texture_rgb24) {
+            // L'ARGB8888 non va: si passa a RGB24 convertendo i pixel.
+            SDL_Texture *fallback = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGB24,
+                SDL_TEXTUREACCESS_STREAMING, kIntroWidth, kIntroHeight);
+            if (!fallback) {
+              fprintf(stderr, "[hd_intro] texture RGB24 fallita: %s\n", SDL_GetError());
+            } else {
+              if (!rgb)
+                rgb = malloc((size_t)kIntroWidth * kIntroHeight * 3);
+              if (!rgb) {
+                fprintf(stderr, "[hd_intro] RGB24: memoria insufficiente\n");
+                SDL_DestroyTexture(fallback);
+              } else {
+                ToRgb24(pixels, rgb);
+                if (SDL_UpdateTexture(fallback, NULL, rgb, kIntroWidth * 3) == 0) {
+                  SDL_DestroyTexture(texture);
+                  texture = fallback;
+                  texture_rgb24 = true;
+                  fprintf(stderr, "[hd_intro] passato a texture RGB24\n");
+                } else {
+                  fprintf(stderr, "[hd_intro] SDL_UpdateTexture RGB24 fallita: %s\n", SDL_GetError());
+                  SDL_DestroyTexture(fallback);
+                }
+              }
+            }
+          }
+        }
+      }
       SDL_RenderClear(renderer);
-      SDL_RenderCopy(renderer, texture, NULL, NULL);
+      if (SDL_RenderCopy(renderer, texture, NULL, NULL) != 0 && !logged_copy) {
+        fprintf(stderr, "[hd_intro] SDL_RenderCopy fallita: %s\n", SDL_GetError());
+        logged_copy = true;
+      }
       SDL_RenderPresent(renderer);
+
+      if ((i + 1) % 60 == 0)
+        fprintf(stderr, "[hd_intro] frame %d/%d\n", i + 1, frame_count);
 
       SDL_Event e;
       while (SDL_PollEvent(&e)) {
@@ -287,6 +405,7 @@ static void PlayIntro(const char *video_path, const char *audio_path) {
   }
   free(frame);
   free(pixels);
+  free(rgb);
   free(pcm);
   SDL_DestroyTexture(texture);
   SDL_DestroyRenderer(renderer);
@@ -307,7 +426,11 @@ void HdIntro_PlayIfPending(void) {
   char *video_path = NULL, *audio_path = NULL;
   if (!BuildPaths(prefix, &video_path, &audio_path))
     return;
-  if (FileExists(video_path) && FileExists(audio_path))
+  bool video_exists = FileExists(video_path);
+  bool audio_exists = FileExists(audio_path);
+  fprintf(stderr, "[hd_intro] video=%s esiste=%d, audio=%s esiste=%d\n",
+      video_path, video_exists, audio_path, audio_exists);
+  if (video_exists && audio_exists)
     PlayIntro(video_path, audio_path);
   free(video_path);
   free(audio_path);

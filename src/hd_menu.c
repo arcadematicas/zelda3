@@ -2121,6 +2121,12 @@ static void BlendPixel(Canvas *cv, int x, int y, uint32 c, float a) {
 enum { kBtn_Dpad = -1, kBtn_Select = 4, kBtn_Start = 5, kBtn_A = 6, kBtn_B = 7, kBtn_X = 8, kBtn_Y = 9, kBtn_L = 10 };
 
 static void ButtonName(int btn, char *buf, size_t size) {
+  // Nel menu' il pad conferma con A e torna con B (HdMenu_HandlePadButton
+  // usa direttamente kGamepadBtn_A/B), non il mappato del gioco.
+  if (g_menu_open && (btn == kBtn_A || btn == kBtn_B)) {
+    snprintf(buf, size, "%s", btn == kBtn_A ? "A" : "B");
+    return;
+  }
   if (btn == kBtn_Dpad) {
     if (g_last_input_pad) {
       snprintf(buf, size, "%s", Tr("Croce"));
