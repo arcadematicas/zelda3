@@ -1519,6 +1519,12 @@ bool Host_AudioOn(void) {
   return g_audio_device != 0;
 }
 
+// Pausa o riprende l'audio del gioco (per esempio durante il video intro)
+void Host_PauseAudio(bool paused) {
+  if (g_audio_device)
+    SDL_PauseAudioDevice(g_audio_device, paused ? 1 : 0);
+}
+
 // The sound output from the options menu, at once: turned on or off, or the
 // device opened again with another frequency (MSU needs 44100, OPUZ 48000),
 // buffer or number of channels. The game's sound is made for any of them;

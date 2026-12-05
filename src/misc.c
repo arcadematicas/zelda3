@@ -18,6 +18,7 @@
 #include "snes/snes_regs.h"
 #include "assets.h"
 #include "features.h"
+#include "hd_intro.h"
 
 static void KillAgahnim_LoadMusic();
 static void KillAghanim_Init();
@@ -547,6 +548,7 @@ int Dungeon_PrepOverlayDma_watergate(int dst, uint16 r8, uint16 r6, int loops) {
 }
 
 void Module05_LoadFile() {  // 828136
+  HdIntro_PlayIfPending();
   EnableForceBlank();
   overworld_map_state = 0;
   dung_unk6 = 0;

@@ -11,6 +11,8 @@ int Host_GetDisplayMode(void);
 void Host_SetDisplayMode(int mode);
 // Audio output on (EnableAudio) and its device reopened at another frequency
 bool Host_AudioOn(void);
+// Pausa o riprende l'audio del gioco
+void Host_PauseAudio(bool paused);
 void Host_SetAudioFreq(int freq);
 void Host_SetAudioOutput(bool on, int freq, int samples, int channels);
 // Window title with the frames per second (DisplayPerfInTitle)

@@ -7,6 +7,7 @@
 #include "messaging.h"
 #include "sprite.h"
 #include "hd_rumble.h"
+#include "hd_intro.h"
 
 #define selectfile_R16 g_ram[0xc8]
 #define selectfile_R17 g_ram[0xc9]
@@ -879,6 +880,7 @@ void NameFile_DoTheNaming() {  // 8cda4d
   memcpy(sram + 0x340, kSramInit_Normal, 60);
   Intro_FixCksum(sram);
   ZeldaWriteSram();
+  HdIntro_RequestNewGame();
   ReturnToFileSelect();
   irq_flag = 0xff;
   sound_effect_1 = 0x2c;
