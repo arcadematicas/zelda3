@@ -399,10 +399,10 @@ static void ComputeHoles(PitRoom *pr) {
     }
   }
   bool black = lit_px * 4 < seen_px;
-  // Correzioni minori GBA: nella Malapalude (0x0E) il GBA
+  // Misc bug fixes (as on GBA): nella Malapalude (0x0E) il GBA
   // disegna il pavimento anche nelle buche nere (stanze 0x97 ecc.): qui si
   // vede la stanza di sotto come nelle altre buche; senza la correzione restano nere
-  if (black && cur_palace_index_x2 == 0x0e && (enhanced_features0 & kFeatures0_GbaMinorFixes))
+  if (black && cur_palace_index_x2 == 0x0e && (enhanced_features0 & kFeatures0_MiscBugFixes))
     black = false;
   // Pits drawn as lava (Turtle Rock, room 0x14): the game shows lava, not a
   // void, so the room below stays hidden like with black pits. Transparent
@@ -739,7 +739,7 @@ static uint32 BelowPixel(const PitRoom *pr, int wx, int wy, int cxw, int cyw) {
   return pr->img[sy * kRoomPx + sx];
 }
 
-// Correzioni minori GBA: nella Malapalude la casella vuota
+// Misc bug fixes (as on GBA): nella Malapalude la casella vuota
 // 0x1EC di BG1 (sotto le buche e sotto la grata del pavimento) lascia vedere
 // il fondale nero: errore dello SNES. Il GBA ci mette uno strato con un
 // intreccio 8x8 col colore 4/10 della palette (0x2545 nella Malapalude, uguale al
@@ -784,7 +784,7 @@ static int g_mire_hx[kMireTrail], g_mire_hy[kMireTrail], g_mire_frame = -1;
 
 static void GbaMireFloor(uint8 *pixels, int pitch, int width, int height) {
   Ppu *ppu = g_zenv.ppu;
-  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes) || !player_is_indoors ||
+  if (!(enhanced_features0 & kFeatures0_MiscBugFixes) || !player_is_indoors ||
       cur_palace_index_x2 != 0x0e || ppu->mode != 1 || ppu->forcedBlank ||
       (main_module_index != 7 && main_module_index != 14 && HdFx_SceneModule() != 7))
     return;

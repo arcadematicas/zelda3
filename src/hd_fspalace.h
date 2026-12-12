@@ -158,9 +158,6 @@ bool FsPalace_MothulaCopyKilled(int k);
 bool FsPalace_BeeBack(int k);
 void FsPalace_FlyerOverWalls(int k);
 bool FsPalace_MothulaBeam(int k);
-// Mothula of room 0xAD is always the GBA one, whatever the GBA fixes:
-// Golden Sword damage, no damage from the spikes
-bool FsPalace_MothulaRoom(void);
 // Blind of room 0xEC (sprite_main.c, dungeon.c): the variant is on, setup
 // (true if handled), Link's uncle before the fight (states 8-10, drawn: true
 // if handled), colours, heads sent back by the sword (true if handled),

@@ -464,6 +464,20 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
       g_config.link_graphics = value;
       return true;
     } else if (StringEqualsNoCase(key, "Shader")) {
+      if (*value && IsDirectory(value)) {
+        // A shader folder (Shader = shaders/foursword): the preset inside it
+        // with the folder's name (shaders/foursword/foursword.glslp)
+        const char *e = value + strlen(value), *b;
+        while (e > value + 1 && (e[-1] == '/' || e[-1] == '\\'))
+          e--;
+        for (b = e; b > value && b[-1] != '/' && b[-1] != '\\'; b--) {}
+        size_t size = (e - value) + (e - b) + 8;
+        char *path = (char *)malloc(size);
+        if (path) {
+          snprintf(path, size, "%.*s/%.*s.glslp", (int)(e - value), value, (int)(e - b), b);
+          value = path;
+        }
+      }
       g_config.shader = *value ? value : NULL;
       return true;
     } else if (StringEqualsNoCase(key, "DimFlashes")) {
@@ -697,6 +711,13 @@ static void ApplyConfigRules(void) {
   // opzioni divise: un ini di prima le accende come l'opzione da cui vengono
   if (!g_blond_link_seen)
     g_config.blond_link = g_config.official_artwork;
+  // "Sword and items as on GBA" turned on by the Palace of the Four Swords
+  // (an ini of before, or the launcher): the palace now has it on only while
+  // Link is inside (WantedFeatures), so it goes back off
+  if (g_config.four_swords_palace_items) {
+    g_config.features0 &= ~kFeatures0_SwordAndItems;
+    g_config.four_swords_palace_items = false;
+  }
   if (!g_gba_damage_seen)
     g_config.gba_damage = (g_config.features0 & kFeatures0_SwordAndItems) != 0;
   if (!g_hurricane_spin_seen)

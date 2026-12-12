@@ -20,6 +20,7 @@
 #include "hd_gbashop.h"
 #include "assets.h"
 #include "hd_fspalace.h"
+#include "hd_lumber.h"
 
 #define byte_7FFE01 (*(uint8*)(g_ram+0x1FE01))
 static const int8 kSpriteKeese_Tab2[16] = {0, 8, 11, 14, 16, 14, 11, 8, 0, -8, -11, -14, -16, -14, -11, -8};
@@ -13092,6 +13093,8 @@ void SweepingLady_Draw(int k) {  // 8dc4eb
 
 void Sprite_Lumberjacks(int k) {  // 8dc51b
   static const uint16 kLumberJackMsg[4] = {0x12c, 0x12d, 0x12e, 0x12d};
+  if (HdLumber_Npc(k))  // the third brother, in the house (HurricaneSpin)
+    return;
   Lumberjacks_Draw(k);
   if (Sprite_ReturnIfInactive(k))
     return;
@@ -20629,10 +20632,10 @@ void Sprite_A7_Stalfos(int k) {  // 9e906c
     return;
   }
   if (sprite_delay_main[k]) {
-    // As on GBA (0x80ecec8): while it has not appeared yet, arrows, bombs
+    // Game changing bug fixes, as on GBA (0x80ecec8): while it has not appeared yet, arrows, bombs
     // and the other weapons go through it, so it cannot be defeated unseen
     PrepOamCoordsRet info;
-    if (!Sprite_PrepOamCoordOrDoubleRet(k, &info) && (enhanced_features0 & kFeatures0_GbaMinorFixes))
+    if (!Sprite_PrepOamCoordOrDoubleRet(k, &info) && (enhanced_features0 & kFeatures0_GameChangingBugFixes))
       sprite_ignore_projectile[k] = 1;
     return;
   }
@@ -20830,6 +20833,12 @@ int Sprite_SpawnFirePhlegm(int k) {  // 9e92e4
     sprite_flags4[j] = 0x14;
     sprite_ignore_projectile[j] = 20;
     sprite_bump_damage[j] = 37;
+    // Misc bug fixes: the GBA clears bit 0x20 of flags2 (flags2 = 1), so the
+    // fireball of the red Goriya, the Lynel and the Zazak checks the walls as
+    // the enemies do and bursts on reaching one, instead of testing one point
+    // at its middle and sinking halfway into the wall (measured in mGBA)
+    if (enhanced_features0 & kFeatures0_MiscBugFixes)
+      sprite_flags2[j] = 1;
     if (link_shield_type >= 3)
       sprite_flags5[j] = 0x20;
   }
@@ -23090,11 +23099,11 @@ bool SpikeBlock_CheckStatueCollision(int k) {  // 9ebe19
 }
 
 void Sprite_88_Mothula(int k) {  // 9ebe7e
-  // L4 sword and L3 spin slash can now damage Mothula (Correzioni minori GBA).
+  // L4 sword and L3 spin slash can now damage Mothula (game changing bug fixes, as on GBA).
   // Written every frame from the option: turned off, the SNES values come
   // back from the ROM table (they stayed 1 until the table was reloaded)
-  // (the Mothula of the Palace of the Four Swords: always as on GBA)
-  if ((enhanced_features0 & kFeatures0_GbaMinorFixes) || FsPalace_MothulaRoom()) {
+  // (in the Palace of the Four Swords the option is always on: WantedFeatures)
+  if (enhanced_features0 & kFeatures0_GameChangingBugFixes) {
     enemy_damage_data[0x884] = 1;
     enemy_damage_data[0x885] = 1;
   } else {
@@ -23611,11 +23620,12 @@ void Sprite_83_GreenEyegore(int k) {  // 9ec79b
     return;
   if (sprite_delay_aux1[k] == 8)
     Sprite_SpawnFirePhlegm(k);
-  // GBA minor fixes: Link pushing against a wall (bits 1, 2 and 8) does not
-  // stop them, they still copy the direction held
-  uint8 drag = bitmask_of_dragstate;
-  if (enhanced_features0 & kFeatures0_GbaMinorFixes)
-    drag &= ~0xb;
+  // GBA minor fixes: the GBA reads the recoil of Link's sword hitting an enemy
+  // ($47) where the SNES reads Link pushing against something ($48): pushing
+  // a wall does not stop them, they still copy the direction held, and they
+  // stop while the sword bounces off a hit (measured in mGBA)
+  uint8 drag = (enhanced_features0 & kFeatures0_GbaMinorFixes) ? set_when_damaging_enemies :
+                                                                 bitmask_of_dragstate;
   if (drag != 0 || !(joypad1H_last & 0xf)) {
     sprite_A[k] = 0;
     Sprite_CheckDamageToAndFromLink(k);

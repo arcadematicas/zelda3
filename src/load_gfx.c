@@ -1182,8 +1182,8 @@ void PaletteFilter_SP5F() {  // 80ec0d
 }
 
 void KholdstareShell_PaletteFiltering() {  // 80ec79
-  // Guscio che si dissolve fino in fondo (Correzioni minori GBA)
-  int t = (enhanced_features0 & kFeatures0_GbaMinorFixes) ? 0x50 : 0x40;
+  // Guscio che si dissolve fino in fondo (misc bug fixes, as on GBA)
+  int t = (enhanced_features0 & kFeatures0_MiscBugFixes) ? 0x50 : 0x40;
   if (subsubmodule_index == 0) {
     memcpy(main_palette_buffer + t, aux_palette_buffer + t, 8 * sizeof(uint16));
     palette_filter_countdown = 0;

@@ -2291,11 +2291,11 @@ bool Sprite_CheckTileProperty(int k, int j) {  // 86e73c
   if (sprite_tiletype == 0x44) {
     if (sprite_F[k] && !sign8(sprite_give_damage[k])) {
 
-      // Correzioni minori GBA (0x80c858c): i boss (sprite_flags & 2, come
+      // Game changing bug fixes, as on GBA (0x80c858c): i boss (sprite_flags & 2, come
       // Mothula) non prendono il danno delle punte, cosi' il colpo appena
       // ricevuto non va perso (Mothula spinto sulle punte restava illeso)
-      // (always in the room of Mothula of the Palace of the Four Swords)
-      if (!(((enhanced_features0 & kFeatures0_GbaMinorFixes) || FsPalace_MothulaRoom()) && (sprite_flags[k] & 2)))
+      // (in the Palace of the Four Swords the option is always on: WantedFeatures)
+      if (!((enhanced_features0 & kFeatures0_GameChangingBugFixes) && (sprite_flags[k] & 2)))
         Ancilla_CheckDamageToSprite_preset(k, 4);
       if (sprite_hit_timer[k]) {
         sprite_hit_timer[k] = 153;

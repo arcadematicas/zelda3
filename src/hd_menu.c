@@ -1827,6 +1827,9 @@ static bool FeatureAvailable(uint32 bit) {
   // the modern item menu always has the extended inventory
   if (bit == kFeatures0_ExtendedInventory && g_config.modern_items)
     return false;
+  // always on inside the Palace of the Four Swords (WantedFeatures)
+  if ((bit == kFeatures0_GameChangingBugFixes || bit == kFeatures0_SwordAndItems) && FsPalace_LinkInside())
+    return false;
   // not where Link sees what they rebuild
   if ((bit == kFeatures0_IcePalaceGba && LinkInIcePalace()) ||
       (bit == kFeatures0_BirdTravel9 && LinkOnFluteMap()) ||
@@ -1840,6 +1843,25 @@ static bool FeatureAvailable(uint32 bit) {
   if (bit == kFeatures0_SwitchLRLimit && (!(g_config.features0 & kFeatures0_SwitchLR) || lr_waits))
     return false;
   return true;
+}
+
+// What a feature shows in the menu: the choice, or for a locked one what the
+// game does with it now (WantedFeatures)
+static bool FeatureShownOn(uint32 bit) {
+  bool on = (g_config.features0 & bit) != 0;
+  // locked on inside the Palace of the Four Swords
+  if ((bit == kFeatures0_GameChangingBugFixes || bit == kFeatures0_SwordAndItems) && FsPalace_LinkInside())
+    return true;
+  // the modern item menu always has the extended inventory
+  if (bit == kFeatures0_ExtendedInventory && g_config.modern_items)
+    return true;
+  // switching with L and R waiting for a pad or keys for LT and RT: off for now
+  bool lr_waits = (g_config.features0 & kFeatures0_SwitchLR) && g_config.item_on_lr && !Host_TriggersAvailable();
+  if ((bit == kFeatures0_SwitchLR || bit == kFeatures0_SwitchLRLimit) && lr_waits)
+    return false;
+  if (bit == kFeatures0_SwitchLRLimit && !(g_config.features0 & kFeatures0_SwitchLR))
+    return false;
+  return on;
 }
 
 // Toglie le intestazioni rimaste senza voci
@@ -1861,7 +1883,7 @@ static void AddHeader(const char *label) {
 static void AddFeatureAt(uint32 bit, int off) {
   for (int i = 0; i < (int)countof(kFeatureOptions); i++)
     if (kFeatureOptions[i].bit == bit) {
-      MenuItem *it = AddItem(i + off, kFeatureOptions[i].label, YesNo((g_config.features0 & bit) != 0));
+      MenuItem *it = AddItem(i + off, kFeatureOptions[i].label, YesNo(FeatureShownOn(bit)));
       it->disabled = !FeatureAvailable(bit);
       // with items on L and R the switching is on the triggers, named as on
       // the pad used last
@@ -1885,12 +1907,15 @@ static void AddGfx(int id, int off) {
   case 1: label = "Modalit\xc3\xa0 schermo", value = kDisplayModeNames[Host_GetDisplayMode()]; break;
   case 28: label = "Allarga", value = YesNo(g_config.ignore_aspect_ratio); break;
   case 29: label = "Filtro lineare", value = kFilterNames[FilterMode()]; break;
-  case 30: label = "Shader Four Swords Adventures", value = YesNo(FsShaderOn()); break;
+  // a locked option shows what the game does: the shaders and the sharp
+  // Triforce only with OpenGL, blond Link not with a custom Link, the button
+  // hints only on the wide screen
+  case 30: label = "Shader Four Swords Adventures", value = YesNo(FsShaderOn() && Host_IsOpenGL()); break;
   case 2:
     snprintf(buf, sizeof(buf), "%s%s%s", Tr(YesNo(g_config.enhanced_mode7)), Host_IsOpenGL() ? "" : " ", Host_IsOpenGL() ? "" : Tr("(al riavvio)"));
     label = "Mode7 migliorato", value = buf;
     break;
-  case 24: label = "Triforza e cristalli in 3D", value = YesNo(g_config.sharp_triforce); break;
+  case 24: label = "Triforza e cristalli in 3D", value = YesNo(g_config.sharp_triforce && Host_IsOpenGL()); break;
   case 3: label = "Prestazioni nel titolo", value = YesNo(g_config.display_perf_title); break;
   case 25: label = "VSync", value = YesNo(g_config.vsync); break;
   case 4: label = "Testo nitido nei dialoghi", value = YesNo(g_config.hd_text); break;
@@ -1905,11 +1930,11 @@ static void AddGfx(int id, int off) {
   case 12: label = "Sfocatura dietro menu e dialoghi", value = YesNo(g_config.fx_menu_blur); break;
   case 13: label = "Ombre di personaggi e nemici", value = YesNo(g_config.fx_sprite_shadows); break;
   case 14: label = "Cerchio di transizione morbido", value = YesNo(g_config.fx_soft_iris); break;
-  case 15: label = "Suggerimenti dei tasti", value = YesNo(g_config.fx_button_hints); break;
+  case 15: label = "Suggerimenti dei tasti", value = YesNo(HdMenu_ButtonHintsOn()); break;
   case 16: label = "Acqua e cascate realistiche", value = YesNo(g_config.fx_water); break;
   case 17: label = "Vortici distinti dagli Zora", value = YesNo(g_config.fx_whirlpool); break;
   case 23: label = "Stanza sotto le buche", value = YesNo(g_config.fx_pit); break;
-  case 19: label = "Link biondo", value = YesNo(g_config.blond_link); break;
+  case 19: label = "Link biondo", value = YesNo(g_config.blond_link && !g_config.link_graphics); break;
   case 26: label = "Aspetto dei disegni ufficiali", value = YesNo(g_config.official_artwork); break;
   case 27: label = "Titolo \"La Triforza delle Dee\"", value = YesNo(g_config.triforce_title); break;
   case 20: label = "Meno flash VC", value = YesNo((g_config.features0 & kFeatures0_DimFlashes) != 0); break;
@@ -2287,19 +2312,9 @@ static void Activate(int id, int dir) {
     } else if (id == 117) {
       // dimmed inside the palace and on the Pyramid (LinkAtFsPalace): the
       // doorway comes and goes when the Pyramid is loaded again
+      // ("Sword and items as on GBA" is on only while Link is inside the
+      // palace: WantedFeatures)
       g_config.four_swords_palace = !g_config.four_swords_palace;
-      // the palace turns "Sword and items as on GBA" on if it is off, and
-      // off again when it is turned off, if it was the palace that did it
-      bool items = (g_config.features0 & kFeatures0_SwordAndItems) != 0;
-      if (g_config.four_swords_palace && !items) {
-        SetFeature(kFeatures0_SwordAndItems, true);
-        g_config.four_swords_palace_items = true;
-        Config_ApplySwordAndItems();
-      } else if (!g_config.four_swords_palace && g_config.four_swords_palace_items) {
-        SetFeature(kFeatures0_SwordAndItems, false);
-        g_config.four_swords_palace_items = false;
-        Config_ApplySwordAndItems();
-      }
     } else if (id == 114) {
       g_config.autosave = !g_config.autosave;
     } else if (id == 103) {
@@ -2346,11 +2361,8 @@ static void Activate(int id, int dir) {
         g_config.gba_hud = false;
       if (bit == kFeatures0_ImprovedDungeonMap && (g_config.features0 & bit))
         g_config.modern_map = false;
-      if (bit == kFeatures0_SwordAndItems) {
+      if (bit == kFeatures0_SwordAndItems)
         Config_ApplySwordAndItems();
-        // changed by hand: the palace no longer turns it off
-        g_config.four_swords_palace_items = false;
-      }
     }
     break;
   case kPage_Audio:

@@ -19,3 +19,7 @@
 412: Heh heh, much obliged! But[2]only real heroes ever set[3]foot in this palace.
 413: Heh heh, much obliged! For[2]a hero like you, this palace[3]is just the place.[Waitkey][Scroll]You can make it, I'm sure[...][Scroll]but you'll need every bit[Scroll]of strength you have!
 414: Heh heh[...] Never mind.[2]I've got nothing to say to[3]folks with no Rupees.
+# 415-417: the third lumberjack brother (without and with the Hurricane Spin) and the sign of his house (HurricaneSpin, hd_lumber.c)
+415: I no longer have the strength[2]to fell trees. But I know a[3]secret technique[...][Waitkey][Scroll]I don't teach it to just anyone![Scroll]Come back when you can use[Scroll]a Bug-Catching Net.
+416: Your Hurricane Spin is coming[2]along nicely, I see. Remember,[3]charge your sword and press[Waitkey][Scroll]the [B] Button again and again.[Scroll]And watch your Magic Meter!
+417: [1]The House Of Lumberjacks[2]A. Bumpkin, B. Bumpkin[3]and C. Bumpkin

@@ -24,6 +24,7 @@
 #include "util.h"
 #include "hud_it.h"
 #include "hd_inv.h"
+#include "hd_lumber.h"
 #include "hd_menu.h"
 
 const uint16 *Hud_GetItemIconTiles(int item);
@@ -1153,9 +1154,10 @@ static void MtClearLine(int line) {
 }
 
 // Coloured words, as in Ocarina of Time: red for items, weapons and other
-// things that matter, blue for people, green for places. Only in the modern
-// text: the original text keeps its own colours. Colours of the OoT message
-// box, exactly (codes 0x41-0x43 of its text format)
+// things that matter, blue for people, green for places and for the magic
+// (the meter and its power; not the spells, the items or magic in general).
+// Only in the modern text: the original text keeps its own colours.
+// Colours of the OoT message box, exactly (codes 0x41-0x43 of its text format)
 // Yellow (0x46) is used for the gold potion only
 enum { kMtColNone, kMtColRed, kMtColGreen, kMtColBlue, kMtColYellow };
 static const uint32 kMtColRgb[8] = { 0, 0xff3c3c, 0x46ff50, 0x505aff, 0xe1e132 };
@@ -1182,9 +1184,9 @@ static const MtWord kMtWordsIt[] = {
   {R, "Retino"}, {R, "Scudo Specchio"}, {R, "Calzari di Pegaso"}, {R, "Arpione"},
   {R, "Ocarina"}, {R, "ocarina"}, {R, "Arco"}, {R, "Frecce"}, {R, "Frecce d'Argento"},
   {R, "Bombe"}, {R, "Bomba"}, {R, "Super Bomba"}, {R, "Rupie"}, {R, "Rupia"},
-  {R, "Frammento di Cuore"}, {R, "Portacuori"}, {R, "Cristalli"}, {R, "Cristallo"}, {R, "Magia"},
-  {R, "Barra della Magia"}, {R, "Energia Magica"}, {R, "Giare Magiche"},
-  {R, "Magia della Fiamma"}, {R, "Grande Cataclisma"},
+  {R, "Frammento di Cuore"}, {R, "Portacuori"}, {R, "Cristalli"}, {R, "Cristallo"}, {G, "Magia"},
+  {G, "Barra della Magia"}, {G, "Energia Magica"}, {G, "Giare Magiche"},
+  {R, "Magia della Fiamma"}, {R, "Magia dell'Etere"}, {R, "Grande Cataclisma"},
   // people
   {B, "Sahasrahla"}, {B, "Ganon"}, {B, "Ganondorf"}, {B, "Zelda"}, {B, "Principessa Zelda"},
   {B, "Agahnim"}, {B, "Zora"}, {B, "Re di Hyrule"}, {B, "Re delle Tenebre"}, {B, "Kiki"},
@@ -1224,7 +1226,7 @@ static const MtWord kMtWordsEn[] = {
   {R, "Bow"}, {R, "Arrows"}, {R, "Silver Arrows"}, {R, "Silver Arrow"}, {R, "Bombs"},
   {R, "Bomb"}, {R, "Super Bomb"}, {R, "Rupees"}, {R, "Rupee"}, {R, "Piece of Heart"},
   {R, "Piece Of Heart"}, {R, "Heart Container"}, {R, "Crystals"}, {R, "Crystal"},
-  {R, "Magic Meter"}, {R, "Magic Power"}, {R, "Golden Power"}, {R, "Power of Gold"},
+  {G, "Magic Meter"}, {G, "Magic Power"}, {R, "Golden Power"}, {R, "Power of Gold"},
   {R, "Power Of Gold"}, {R, "Great Cataclysm"}, {R, "Ether"}, {R, "Bombos"}, {R, "Quake"},
   // people
   {B, "Sahasrahla"}, {B, "Ganon"}, {B, "Ganondorf"}, {B, "Zelda"}, {B, "Princess Zelda"},
@@ -1266,8 +1268,9 @@ static const MtWord kMtWordsEs[] = {
   {R, "Ocarina"}, {R, "ocarina"}, {R, "Arco"}, {R, "Flechas"}, {R, "Flechas de Plata"},
   {R, "Bombas"}, {R, "Bomba"}, {R, "S\xfaper Bomba"}, {R, "Rupias"}, {R, "Rupia"},
   {R, "Pieza de Coraz\xf3n"}, {R, "Contenedor de Coraz\xf3n"}, {R, "Cristales"},
-  {R, "Cristal"}, {R, "Indicador de Magia"}, {R, "Poder Dorado"}, {R, "Gran Cataclismo"},
-  {R, "Abeja Dorada"}, {R, "Jarras de Magia"}, {R, "Llamarada"}, {R, "Temblor"},
+  {R, "Cristal"}, {G, "Indicador de Magia"}, {G, "Indicador de magia"},
+  {G, "indicador de magia"}, {R, "Poder Dorado"}, {R, "Gran Cataclismo"},
+  {R, "Abeja Dorada"}, {G, "Jarras de Magia"}, {R, "Llamarada"}, {R, "Temblor"},
   {R, "\xc9ter"}, {B, "Sahasrahla"}, {B, "Ganon"}, {B, "Ganondorf"}, {B, "Zelda"},
   {B, "Princesa Zelda"}, {B, "Agahnim"}, {B, "Brujo"}, {B, "Zora"}, {B, "Rey de Hyrule"},
   {B, "Kiki"}, {B, "Aginah"}, {B, "Caballeros"}, {B, "Caballeros de Hyrule"},
@@ -1298,7 +1301,8 @@ static const MtWord kMtWordsFr[] = {
   {R, "Bottes de P\xe9gase"}, {R, "Grappin"}, {R, "Fl\xfbte"}, {R, "Arc"},
   {R, "Fl\xe8" "ches"}, {R, "Fl\xe8" "ches d'Argent"}, {R, "Bombes"}, {R, "Bombe"},
   {R, "Super Bombe"}, {R, "Rubis"}, {R, "Quart de Coeur"}, {R, "R\xe9" "ceptacle de Coeur"},
-  {R, "Cristaux"}, {R, "Cristal"}, {R, "Compteur Magique"}, {R, "Pouvoir d'Or"},
+  {R, "Cristaux"}, {R, "Cristal"}, {G, "Compteur Magique"},
+  {G, "Pouvoir Magique"}, {R, "Pouvoir d'Or"},
   {R, "Grand Cataclysme"}, {R, "Abeille d'Or"}, {R, "Flacon Magique"},
   {R, "Flacons Magiques"}, {R, "Secousses"}, {R, "Flammes"}, {R, "Ether"},
   {R, "Vent Polaire"}, {B, "Sahasrahla"}, {B, "Ganon"}, {B, "Ganondorf"}, {B, "Zelda"},
@@ -1330,7 +1334,7 @@ static const MtWord kMtWordsDe[] = {
   {R, "Enterhaken"}, {R, "Fl\xf6te"}, {R, "Bogen"}, {R, "Pfeile"}, {R, "Silberpfeile"},
   {R, "Bomben"}, {R, "Bombe"}, {R, "Superbombe"}, {R, "Rubine"}, {R, "Rubin"},
   {R, "Herzteil"}, {R, "Herzcontainer"}, {R, "Kristalle"}, {R, "Kristall"},
-  {R, "Magieanzeige"}, {R, "Goldene Macht"}, {R, "Goldenen Macht"}, {R, "Goldene Biene"},
+  {G, "Magieanzeige"}, {G, "Zauberkraft"}, {R, "Goldene Macht"}, {R, "Goldenen Macht"}, {R, "Goldene Biene"},
   {R, "Flasche"}, {R, "Pilz"}, {R, "Kristallen"}, {B, "Sahasrahla"}, {B, "Ganon"},
   {B, "Ganondorf"}, {B, "Zelda"}, {B, "Prinzessin Zelda"}, {B, "Agahnim"}, {B, "Zauberer"},
   {B, "Zora"}, {B, "K\xf6nig von Hyrule"}, {B, "Kiki"}, {B, "Aginah"}, {B, "Ritter"},
@@ -1472,7 +1476,7 @@ static bool MtIsLetter(int c, int lang) {
 // Messages of the overworld signs (Link_PerformRead outdoors, also the one
 // shown before the rescue of Zelda): written without colours
 static bool MtIsSignMessage(int msg) {
-  if (msg == 0x3A)
+  if (msg == 0x3A || HdLumber_IsSignText(msg))
     return true;
   for (int i = 0; i < (int)(kOverworld_SignText_SIZE / sizeof(uint16)); i++)
     if (kOverworld_SignText[i] == msg)

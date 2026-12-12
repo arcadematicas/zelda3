@@ -19,3 +19,7 @@
 412: ¡Je, je, te lo agradezco! Pero[2]en este palacio solo ponen[3]el pie los héroes de verdad.
 413: ¡Je, je, te lo agradezco! Para[2]un héroe como tú, este palacio[3]es el lugar perfecto.[Waitkey][Scroll]Seguro que lo consigues[...][Scroll]¡pero tendrás que dar[Scroll]todo lo que tienes!
 414: Je, je[...] Olvídalo. No tengo[2]nada que decir a quien no[3]tiene Rupias.
+# 415-417: the third lumberjack brother (without and with the Hurricane Spin) and the sign of his house (HurricaneSpin, hd_lumber.c)
+415: Ya no tengo fuerzas para[2]talar árboles. Pero conozco[3]una técnica secreta[...][Waitkey][Scroll]¡No se la enseño a cualquiera![Scroll]Vuelve cuando sepas usar[Scroll]una Red para cazar bichos.
+416: Veo que el Giro huracán te[2]sale bien. Recuerda, carga la[3]espada y pulsa varias veces[Waitkey][Scroll]el botón [B].[Scroll]¡Y vigila el Indicador de Magia!
+417: [1]Cabaña de los Leñadores[2]A. Bumpkin, B. Bumpkin[3]y C. Bumpkin

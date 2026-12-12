@@ -235,6 +235,7 @@
     <ClCompile Include="src\hd_light.c" />
     <ClCompile Include="src\hd_burn.c" />
     <ClCompile Include="src\hd_gbashop.c" />
+    <ClCompile Include="src\hd_lumber.c" />
     <ClCompile Include="src\hd_stats.c" />
     <ClCompile Include="src\hd_fspalace.c" />
     <ClCompile Include="src\hd_icegba.c" />

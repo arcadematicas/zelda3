@@ -63,8 +63,7 @@ enum {
   // velocita' costante e la telecamera parte e frena dolcemente (hd_trans.c)
   kFeatures0_FastTransitions = 1 << 17,
   // Correzioni minori GBA: piccole differenze della versione GBA (suoni,
-  // grafica, errori corretti: Mothula, nuvole del Monte della Morte, scale
-  // della Torre di Ganon, super bomba che si gonfia...). Prima 1 << 18 era
+  // grafica, menu, super bomba che si gonfia...). Prima 1 << 18 era
   // ShowXLRItemsInHud, tolta
   kFeatures0_GbaMinorFixes = 1 << 18,
   // Pozione d'oro, da BS Zelda - Le Antiche Tavole di Pietra: quarto calderone

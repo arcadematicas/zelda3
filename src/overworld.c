@@ -22,6 +22,7 @@
 #include "hd_trans.h"
 #include "hd_cheats.h"
 #include "tile_detect.h"
+#include "hd_lumber.h"
 #include "hd_gbashop.h"
 #include "hd_fspalace.h"
 
@@ -496,7 +497,8 @@ void Overworld_Func1E() {
 }
 
 uint16 Overworld_GetSignText(int area) {
-  return kOverworld_SignText[area];
+  // the sign of the House of Lumberjacks names the third brother (HurricaneSpin)
+  return HdLumber_SignText(kOverworld_SignText[area]);
 }
 
 const uint8 *GetOverworldSpritePtr(int area) {
@@ -3375,7 +3377,7 @@ static const uint16 kGbaDamage[][2] = {
   {0x647, 1},  // Rampino: stordisce Debirando
   {0x64f, 3}, {0x71f, 3}, {0x85f, 3},  // Terremoto
   {0x85a, 0},  // Polvere: non trasforma lo Stalfos giallo
-  // Mothula e la Spada d'Oro (0x884/0x885): c'e' gia' in GbaMinorFixes (Sprite_88_Mothula)
+  // Mothula e la Spada d'Oro (0x884/0x885): c'e' gia' in GameChangingBugFixes (Sprite_88_Mothula)
   {0xc9d, 1}, {0xc9e, 3}, {0xc9f, 1},  // medaglioni sui Tektite
 };
 
@@ -4057,7 +4059,7 @@ void Ancilla_TerminateWaterfallSplashes() {  // 8ffd3c
   }
 }
 
-// Bug fixes: Death Mountain's sky (both worlds), the clouds and the open sky
+// Game changing bug fixes: Death Mountain's sky (both worlds), the clouds and the open sky
 // around the plateaus, is floor for the game (map8 0x16f, 0x17f, 0x1e3, cloud
 // edges 0x1d6-0x1dd), so bombs, pots, rocks and Link himself stood on it. It
 // is a pit now (Overworld_GetTileAttributeAtLocation) and everything acts as
@@ -4067,7 +4069,7 @@ void Ancilla_TerminateWaterfallSplashes() {  // 8ffd3c
 // The point (px, py) of the world is on Death Mountain (areas 0x03, 0x05 and
 // 0x07 of both worlds), with this fix on
 static bool Overworld_SkyFallArea(uint16 px, uint16 py) {
-  if (player_is_indoors || !(enhanced_features0 & kFeatures0_MiscBugFixes) || overworld_screen_index >= 0x80)
+  if (player_is_indoors || !(enhanced_features0 & kFeatures0_GameChangingBugFixes) || overworld_screen_index >= 0x80)
     return false;
   int sq = (py >> 9 & 7) * 8 + (px >> 9 & 7);
   return (sq >= 3 && sq <= 7) || (sq >= 11 && sq <= 14);

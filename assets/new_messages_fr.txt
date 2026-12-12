@@ -19,3 +19,7 @@
 412: Hé hé, je te remercie ! Mais[2]seuls les vrais héros mettent[3]les pieds dans ce palais.
 413: Hé hé, je te remercie ! Pour[2]un héros comme toi, ce palais[3]est l'endroit idéal.[Waitkey][Scroll]Tu y arriveras, j'en suis sûr[...][Scroll]mais il te faudra donner[Scroll]tout ce que tu as !
 414: Hé hé[...] Laisse tomber. Je[2]n'ai rien à dire à ceux qui[3]n'ont pas de rubis.
+# 415-417: the third lumberjack brother (without and with the Hurricane Spin) and the sign of his house (HurricaneSpin, hd_lumber.c)
+415: Je n'ai plus la force d'abattre[2]les arbres. Mais je connais[3]une technique secrète[...][Waitkey][Scroll]Je ne l'enseigne pas à tout le[Scroll]monde ! Reviens quand tu sais[Scroll]manier un Filet à Papillons.
+416: Ton Attaque cyclone est déjà[2]bien au point. Souviens-toi,[3]charge ton épée et appuie[Waitkey][Scroll]plusieurs fois sur le bouton[Scroll][B]. Et surveille ton[Scroll]Compteur Magique !
+417:      La Maison des Bûcherons[2]  Mr BING, Mr BANG et Mr BONG.

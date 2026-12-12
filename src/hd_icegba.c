@@ -11,6 +11,7 @@
 #include "variables.h"
 #include "features.h"
 #include "assets.h"
+#include "hd_lumber.h"
 
 #define IceGbaOn() ((enhanced_features0 & kFeatures0_IcePalaceGba) != 0)
 
@@ -157,7 +158,9 @@ const uint8 *HdIce_Header(int room, const uint8 *p) {
 
 // Single rule for the GBA changes to the sprite lists of the rooms
 const uint8 *HdIce_Sprites(int room, const uint8 *p) {
-  static uint8 spr[64];
+  static uint8 spr[64], lumber[64];
+  // the third lumberjack brother (HurricaneSpin, hd_lumber.c)
+  p = HdLumber_Sprites(room, p, lumber, sizeof(lumber));
   bool tower = room == 0xb0 && (enhanced_features0 & kFeatures0_GbaMinorFixes);
   if (!tower && (room != 0xbe || !IceGbaOn()))
     return p;

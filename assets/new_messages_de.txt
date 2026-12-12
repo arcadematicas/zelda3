@@ -19,3 +19,7 @@
 412: Hehe, besten Dank! Aber nur[2]echte Helden setzen einen[3]Fuß in diesen Palast.
 413: Hehe, besten Dank! Für einen[2]Helden wie dich ist dieser[3]Palast genau das Richtige.[Waitkey][Scroll]Du schaffst das sicher[...][Scroll]aber du wirst alles geben[Scroll]müssen, was du hast!
 414: Hehe[...] Vergiss es. Mit Leuten[2]ohne Rubine habe ich nichts[3]zu bereden.
+# 415-417: the third lumberjack brother (without and with the Hurricane Spin) and the sign of his house (HurricaneSpin, hd_lumber.c)
+415: Ich habe keine Kraft mehr,[2]Bäume zu fällen. Aber ich[3]kenne eine geheime Technik[...][Waitkey][Scroll]Die lehre ich nicht jedem![Scroll]Komm wieder, wenn Du mit dem[Scroll]Schmetterlingsnetz umgehst.
+416: Dein Hurrikan-Wirbel klappt[2]schon gut, wie ich sehe.[3]Denk dran: Schwert aufladen[Waitkey][Scroll]und mehrmals den [B]-Knopf[Scroll]drücken. Und achte auf[Scroll]Deine Magieanzeige!
+417:     Das Holzfällerhaus[2]A. Holzhack, B. Holzhack[3]und C. Holzhack

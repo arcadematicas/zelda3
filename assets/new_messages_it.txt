@@ -20,3 +20,7 @@
 412: Eh eh, ti ringrazio! Ma sai,[2]in questo palazzo mettono[3]piede solo gli Eroi veri.
 413: Eh eh, ti ringrazio! Sai, per[2]un Eroe come te questo[3]palazzo è l'ideale.[Waitkey][Scroll]Ce la puoi fare, ne sono[Scroll]sicuro[...] ma dovrai dare[Scroll]fondo a tutte le tue forze!
 414: Eh eh[...] Lascia perdere.[2]Con chi è senza Rupie[3]non ho niente da dire.
+# 415-417: the third lumberjack brother (without and with the Hurricane Spin) and the sign of his house (HurricaneSpin, hd_lumber.c)
+415: Ormai non ho più la forza di[2]abbattere alberi. Però conosco[3]una tecnica segreta[...][Waitkey][Scroll]Non la insegno a chiunque![Scroll]Torna quando saprai usare[Scroll]un Retino per Farfalle.
+416: La Giravolta Tornado ti[2]riesce bene, vedo. Ricorda,[3]carica la spada e premi[Waitkey][Scroll]più volte il pulsante [B].[Scroll]E occhio alla Magia!
+417: [1]Capanna dei Boscaioli[2]A. Bifolco, B. Bifolco[3]e C. Bifolco

@@ -1347,6 +1347,12 @@ static uint32 WantedFeatures(void) {
   // pad is connected or the keyboard has keys for them
   if (Hud_ItemOnLR() && !Host_TriggersAvailable())
     wanted &= ~(kFeatures0_SwitchLR | kFeatures0_SwitchLRLimit);
+  // inside the Palace of the Four Swords the game changing bug fixes (Mothula
+  // is hurt by the sword, as on GBA) and "Sword and items as on GBA" (needed
+  // to complete it) are always on; they go back to the options chosen as
+  // soon as Link is out
+  if (FsPalace_LinkInside())
+    wanted |= kFeatures0_GameChangingBugFixes | kFeatures0_SwordAndItems;
   return wanted;
 }
 

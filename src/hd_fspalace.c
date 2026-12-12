@@ -1281,10 +1281,6 @@ static bool MothulaVariant(void) {
   return InRoom(0xad);
 }
 
-bool FsPalace_MothulaRoom(void) {
-  return MothulaVariant();
-}
-
 static void MothulaCircle(int k) {
   sprite_ai_state[k] = 4;
   sprite_delay_main[k] = 0xff;

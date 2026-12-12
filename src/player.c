@@ -1466,12 +1466,12 @@ void RepelDash() {  // 8791f1
     AncillaAdd_DashTremor(29, 1);
     Prepare_ApplyRumbleToSprites();
     HdRumble(kRumble_Link);
-    // GBA minor fixes: something shaken out of a tree keeps its own sound
+    // Misc bug fixes (as on GBA): something shaken out of a tree keeps its own sound
     // (0x30, Entity_ApplyRumbleToSprites), the bump used the same channel
     // and the SNES lost it
     uint8 sfx = sound_effect_2 & 0x3f;
     if (sfx != 27 && sfx != 50 &&
-        !(sfx == 0x30 && (enhanced_features0 & kFeatures0_GbaMinorFixes)))
+        !(sfx == 0x30 && (enhanced_features0 & kFeatures0_MiscBugFixes)))
       Ancilla_Sfx3_Near(3);
     LinkApplyTileRebound();
   }
@@ -3409,7 +3409,7 @@ void LinkItem_Shovel() {  // 87a32c
       AncillaAdd_ShovelDirt(23, 0); // shovel dirt
       // as on GBA (0x80a34a0) a dig is counted only when it digs the ground
       HdStats_Add(kStat_Shovel);
-      // GBA minor fixes: in the digging game a prize that comes out has only
+      // Misc bug fixes (as on GBA): in the digging game a prize that comes out has only
       // its own sound (0x30), without the sound of the dig
       bool prize = false;
       if (g_shovel_rupees)
@@ -3419,7 +3419,7 @@ void LinkItem_Shovel() {  // 87a32c
             Shovel_GbaDiggingGamePrize() : DiggingGameGuy_AttemptPrizeSpawn();
       else if (enhanced_features0 & kFeatures0_SwordAndItems)
         Shovel_GbaRandomPrize();
-      if (!prize || !(enhanced_features0 & kFeatures0_GbaMinorFixes))
+      if (!prize || !(enhanced_features0 & kFeatures0_MiscBugFixes))
         Ancilla_Sfx2_Near(18);
     }
   }

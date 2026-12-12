@@ -121,6 +121,8 @@ enum { kMsg_FsaBoomerang = 399, kMsg_FsaMagicBoomerang, kMsg_FsaBow,
 // GBA shop in the Village of Outcasts (hd_gbashop.c)
 enum { kMsg_GbaShopGoldBeeShow = 405, kMsg_GbaShopGoldBeeSale, kMsg_GbaShopGoldBee,
        kMsg_GbaShopFairy };
+// The third lumberjack brother and the sign of his house (HurricaneSpin, hd_lumber.c)
+enum { kMsg_LumberNoSpin = 414, kMsg_LumberSpin, kMsg_LumberSign };
 int Dialogue_FsaItemMessage(int msg);
 bool Dialogue_HasMessage(int i);
 // Modern text: lines used by the loaded message and the first one with text
