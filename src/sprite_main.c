@@ -19215,10 +19215,10 @@ void Sprite_EvilBarrier(int k) {  // 9df06b
   if (Sprite_ReturnIfInactive(k))
     return;
   // GBA: in the Palace of the Four Swords the sword level does not count
-  // SwordAndItems: with the cape on or the Cane of Byrna's sparks out the
-  // sword goes through with no shock, as on GBA (0x80f920c)
+  // GBA minor fixes: with the cape on or the Cane of Byrna's sparks out the
+  // sword hits it with no shock, as on GBA (0x80f920c)
   bool shielded = false;
-  if (enhanced_features0 & kFeatures0_SwordAndItems) {
+  if (enhanced_features0 & kFeatures0_GbaMinorFixes) {
     shielded = link_cape_mode != 0;
     for (int i = 4; i >= 0 && !shielded; i--)
       shielded = ancilla_type[i] == 0x31;

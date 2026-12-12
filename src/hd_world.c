@@ -1376,10 +1376,18 @@ bool HdWorld_KeepDropNormal(int k) {
 }
 
 // I nemici dell'area di Link restano nella loro area: il bordo fa da muro
-// come nel gioco originale (chi segue Link ha sprite_N_word 0xffff). Nelle
-// copie delle aree vicine ci pensa LiveTick
+// come nel gioco originale (chi segue Link ha sprite_N_word 0xffff).
+// In the copies of the neighbouring areas the edge is a wall too for who may
+// not cross it (LiveTick lets only Link's followers into his area). Before,
+// LiveTick only put them back inside after the step: with no wall hit they
+// never turned, and a Moblin walking towards the far Link (to the bottom
+// right) stood pressed against the right edge for ever
+static bool IsFollower(int k, uint8 chase);
+static const uint8 *g_live_chase;  // inseguimento nella copia che fa il passo
 bool HdWorld_ConfinedToArea(int k) {
-  return PersistOutdoors() && !g_hd_neighbor_tick && IsAreaEnemy(k) && !FreeMover(k);
+  if (!PersistOutdoors() || !IsAreaEnemy(k) || FreeMover(k))
+    return false;
+  return !g_hd_neighbor_tick || !IsFollower(k, g_live_chase ? g_live_chase[k] : 0);
 }
 
 // Riporta dentro la sua area un nemico che ne e' uscito: dov'era prima, o
@@ -3118,7 +3126,6 @@ static int g_n_pending, g_pending_room;
 static GuestGfx g_area_gfx;  // grafica dell'area corrente all'ultimo frame di gioco
 static bool g_area_gfx_valid;
 static uint8 g_chase[16], g_chase_type[16];
-static const uint8 *g_live_chase;  // inseguimento nella copia che fa il passo
 
 // Vero se il nemico sta inseguendo Link (vedi ChaseStep), nel gioco vero o
 // nella copia dell'area vicina

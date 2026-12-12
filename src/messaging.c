@@ -2607,21 +2607,61 @@ void DungeonMap_FloorTiles(int floor, uint16 *out) {
 // Link on the map of his floor (pixels of the 80x80 floor), as in
 // DungeonMap_DrawRoomMarkers
 bool DungeonMap_LinkSpot(int *x, int *y) {
+  int col, row;
+  if (!DungeonMap_LinkRoom(&col, &row))
+    return false;
+  *x = col * 16 + ((link_x_coord & 0x1e0) >> 5);
+  *y = row * 16 + ((link_y_coord & 0x1e0) >> 5);
+  return true;
+}
+
+// Column and row (0-4) of Link's room on the map of his floor, as in
+// DungeonMap_DrawRoomMarkers
+bool DungeonMap_LinkRoom(int *col, int *row) {
+  return DungeonMap_LinkRoomOnFloor((int8)dung_cur_floor, col, row);
+}
+
+bool DungeonMap_LinkRoomOnFloor(int floor, int *col, int *row) {
   int dung = DungeonMap_Index();
   uint16 room = dungeon_room_index;
   for (int i = 0; i != 3; i++) {
     if (room == kDungMap_Tab21[i])
       room = kDungMap_Tab22[i];
   }
-  const uint8 *curp = GetDungmapFloorLayout() + (uint8)((kDungMap_Tab5[dung] & 0xf) + dung_cur_floor) * 25;
+  const uint8 *curp = GetDungmapFloorLayout() + (uint8)((kDungMap_Tab5[dung] & 0xf) + floor) * 25;
   for (int i = 0; i < 25; i++) {
     if (curp[i] == (uint8)room) {
-      *x = (i % 5) * 16 + ((link_x_coord & 0x1e0) >> 5);
-      *y = (i / 5) * 16 + ((link_y_coord & 0x1e0) >> 5);
+      *col = i % 5;
+      *row = i / 5;
       return true;
     }
   }
   return false;
+}
+
+// The floor of Link's room, also while the game has not counted it yet:
+// falling through a pit the new room is on the screen while the fade in
+// runs, and dung_cur_floor goes down only at its end (Module07_07_0F_FallingFadeIn)
+bool DungeonMap_LinkRoomAnyFloor(int *floor, int *col, int *row) {
+  *floor = (int8)dung_cur_floor;
+  if (DungeonMap_LinkRoomOnFloor(*floor, col, row))
+    return true;
+  int lo, hi;
+  DungeonMap_FloorRange(&lo, &hi);
+  for (int f = hi; f >= lo; f--) {
+    if (f != *floor && DungeonMap_LinkRoomOnFloor(f, col, row)) {
+      *floor = f;
+      return true;
+    }
+  }
+  return false;
+}
+
+// Link is in the room of the boss of the dungeon (the room of the skull of
+// the map, DungeonMap_DrawBossIcon)
+bool DungeonMap_InBossRoom(void) {
+  int dung = DungeonMap_Index();
+  return kDungMap_Tab28[dung] >= 0 && (uint8)dungeon_room_index == kDungMap_Tab25[dung];
 }
 
 // The boss icon (compass, boss not beaten): its floor and the top left of

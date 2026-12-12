@@ -776,6 +776,7 @@ static void DrawBand(Canvas *cv, int cx, int y, const char *t, int h2) {
 }
 
 static void HudDraw(uint8 *pixels, int pitch, int width, int height, int scale);
+static void HudAndMap(uint8 *pixels, int pitch, int width, int height, int scale);
 
 // The modern HUD does in every passage what the original one does, which is
 // part of the picture (BG3):
@@ -804,22 +805,22 @@ void HdHud_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
   bool mosaic = m > 1 && (ppu->mosaicEnabled & 4);
   bool iris = HdFx_IrisCovering();
   bool win = ppu->mode != 7 && !ppu->forcedBlank && Bg3PartlyHidden(ppu);
-  if (!ModernHudOn() || (!mosaic && !iris && !win)) {
-    HudDraw(pixels, pitch, width, height, scale);
+  if ((!ModernHudOn() && !HdInv_MiniMapOn()) || (!mosaic && !iris && !win)) {
+    HudAndMap(pixels, pitch, width, height, scale);
     return;
   }
   size_t need = (size_t)width * height;
   if (g_mosaic_under_size < need) {
     uint32 *p = (uint32 *)realloc(g_mosaic_under, need * sizeof(uint32));
     if (!p) {
-      HudDraw(pixels, pitch, width, height, scale);
+      HudAndMap(pixels, pitch, width, height, scale);
       return;
     }
     g_mosaic_under = p, g_mosaic_under_size = need;
   }
   for (int y = 0; y < height; y++)
     memcpy(g_mosaic_under + (size_t)y * width, pixels + y * pitch, width * sizeof(uint32));
-  HudDraw(pixels, pitch, width, height, scale);
+  HudAndMap(pixels, pitch, width, height, scale);
   int W = width / scale, H = height / scale, ext = (W - 256) / 2;
   if (mosaic) {
   for (int y = 0; y < height; y++) {
@@ -1041,6 +1042,32 @@ static void HudDraw(uint8 *pixels, int pitch, int width, int height, int scale) 
     TimerText(frames, band), DrawBand(&cv, W / 2, top, band, 2);
   else if (FloorText(band))
     DrawBand(&cv, W / 2, top, band, 3);
+}
+
+// The HUD and the mini map of the modern dungeon map (hd_inv.c): the mini
+// map shows where the HUD shows (classic or modern), except in the dialogs
+// and the menus, and goes with it in the passages (HdHud_Draw)
+static void MiniMapDraw(uint8 *pixels, int pitch, int width, int height, int scale) {
+  bool in_dialog = false;
+  if (!HdInv_MiniMapOn() || InItemMenu() || !HudContext(&in_dialog) || in_dialog)
+    return;
+  if (HdInv_Enabled() || HdInv_MapScreen())
+    return;
+  Ppu *ppu = g_zenv.ppu;
+  if (!(ppu->screenEnabled[0] & 4) || ppu->mode == 7 || ppu->forcedBlank)
+    return;
+  // its white border on the lines of the HUD shown: the modern one has the
+  // buttons and the rupees 5 pixels from the right and the bottom, the GBA
+  // one 5 pixels from every edge; the classic one has its last heart 16
+  // pixels from the right and its top 15 rows down, the same below
+  bool five = ModernHudOn() || g_config.gba_hud;
+  HdInv_DrawMiniMap(pixels, pitch, width, height, scale, ppu->brightness,
+                    five ? kModernEdge : kClassicEdgeRight, five ? kModernEdge : 15);
+}
+
+static void HudAndMap(uint8 *pixels, int pitch, int width, int height, int scale) {
+  HudDraw(pixels, pitch, width, height, scale);
+  MiniMapDraw(pixels, pitch, width, height, scale);
 }
 
 // ---------------------------------------------------------------------------

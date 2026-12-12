@@ -859,6 +859,13 @@ static bool FloorCovers(int x, int y) {
          g_floor_cover[y * g_floor_cover_w + x];
 }
 
+// A high priority tile of the floor above (a tree top, a wall top) is drawn
+// here: it covers the sprites of OBJ priority 0-2
+static bool FloorCoversHigh(int x, int y) {
+  return g_floor_cover_valid && x >= 0 && y >= 0 && x < g_floor_cover_w && y < g_floor_cover_h &&
+         g_floor_cover[y * g_floor_cover_w + x] == 2;
+}
+
 // Something of the lower floor (Link, his items, a bomb) is drawn under the
 // floor tiles (priority 1), except where that layer is over the floor
 // (FsPalace_LowerLayerOverFloor): its HD effects as well
@@ -3992,6 +3999,12 @@ static float *g_shadow, *g_shadow_tmp;
 // floor): they fall only where the floor does not cover (FloorCovers)
 static float *g_shadow_lo;
 static bool g_cast_low[256];  // by code of who casts, from HdFx_ShadowMarks
+// shadows of who is drawn over the high priority tiles too (OBJ priority 3):
+// they fall on everything. The others (priority 2, Link as a rule) stay under
+// the high priority tiles that cover them, a tree top or a wall top
+// (FloorCoversHigh)
+static float *g_shadow_top;
+static bool g_cast_top[256];
 static int g_shadow_cap;
 // rectangle written in the maps by the last frame (x0, y0, x1, y1) and the
 // width it refers to (HdFx_SpriteShadows)
@@ -4187,6 +4200,7 @@ bool HdFx_ShadowMarks(Ppu *ppu, int height, const uint8 *owner, const uint8 *lin
                 (shadow_top[k] == (1 << 20) || shadow_top[k] <= body_bottom[k] + 2)) ||
                 (sprite_state[k] == 9 && sprite_z[k] == 0 && SceneryWithShadow(k));
   memset(g_cast_low, 0, sizeof(g_cast_low));
+  memset(g_cast_top, 0, sizeof(g_cast_top));
   for (int i = 0; i < 128; i++) {
     bool shadow = IsGameShadowTile(ppu->oam[i * 2 + 1]);
     int o = owner[i];
@@ -4203,6 +4217,8 @@ bool HdFx_ShadowMarks(Ppu *ppu, int height, const uint8 *owner, const uint8 *lin
     }
     if (cast[i] && (ppu->oam[i * 2 + 1] >> 12 & 3) <= 1 && !ppu->objOnTop)
       g_cast_low[cast[i]] = true;  // under the floor tiles: the lower floor
+    if (cast[i] && ((ppu->oam[i * 2 + 1] >> 12 & 3) == 3 || ppu->objOnTop))
+      g_cast_top[cast[i]] = true;  // over the high priority tiles as well
   }
   return true;
 }
@@ -4508,11 +4524,12 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
     return;
   int n = width * height;
   if (n > g_shadow_cap) {
-    free(g_shadow), free(g_shadow_tmp), free(g_shadow_lo);
+    free(g_shadow), free(g_shadow_tmp), free(g_shadow_lo), free(g_shadow_top);
     g_shadow = malloc(n * sizeof(float));
     g_shadow_tmp = malloc(n * sizeof(float));
     g_shadow_lo = malloc(n * sizeof(float));
-    g_shadow_cap = g_shadow && g_shadow_tmp && g_shadow_lo ? n : 0;
+    g_shadow_top = malloc(n * sizeof(float));
+    g_shadow_cap = g_shadow && g_shadow_tmp && g_shadow_lo && g_shadow_top ? n : 0;
     g_shadow_dirty_w = 0;  // new maps: cleared whole
     if (!g_shadow_cap)
       return;
@@ -4527,12 +4544,14 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
     memset(g_shadow, 0, n * sizeof(float));
     memset(g_shadow_tmp, 0, n * sizeof(float));
     memset(g_shadow_lo, 0, n * sizeof(float));
+    memset(g_shadow_top, 0, n * sizeof(float));
     g_shadow_dirty_w = width, dx0 = dy0 = dx1 = dy1 = 0;
   }
   for (int y = dy0; y < dy1; y++) {
     memset(g_shadow + y * width + dx0, 0, (dx1 - dx0) * sizeof(float));
     memset(g_shadow_tmp + y * width + dx0, 0, (dx1 - dx0) * sizeof(float));
     memset(g_shadow_lo + y * width + dx0, 0, (dx1 - dx0) * sizeof(float));
+    memset(g_shadow_top + y * width + dx0, 0, (dx1 - dx0) * sizeof(float));
   }
   memset(g_shadow_dirty, 0, sizeof(g_shadow_dirty));
   // and the lowest row of each one who casts: its feet, for the columns
@@ -4552,7 +4571,7 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
         feet[src[x]] = y;
       }
   }
-  bool any = false, any_lo = false;
+  bool any = false, any_lo = false, any_top = false;
   int mx0 = width, mx1 = 0, my0 = height, my1 = 0;
   // In the ending the place names are drawn over the characters: a piece of
   // a character under a letter still casts its shadow (it went when a name
@@ -4589,6 +4608,8 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
         if (sx < width && sy < height) {
           if (g_cast_low[who])
             g_shadow_lo[sy * width + sx] = 1, any_lo = true;
+          else if (g_cast_top[who])
+            g_shadow_top[sy * width + sx] = 1, any_top = true;
           else
             g_shadow[sy * width + sx] = 1;
           any = true;
@@ -4613,12 +4634,19 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
       BoxBlurF(g_shadow_lo, g_shadow_tmp, width, height, 1, 0, dx0, dy0, dx1, dy1);
       BoxBlurF(g_shadow_tmp, g_shadow_lo, width, height, 0, 1, dx0, dy0, dx1, dy1);
     }
+    if (any_top) {
+      BoxBlurF(g_shadow_top, g_shadow_tmp, width, height, 1, 0, dx0, dy0, dx1, dy1);
+      BoxBlurF(g_shadow_tmp, g_shadow_top, width, height, 0, 1, dx0, dy0, dx1, dy1);
+    }
   }
   for (int y = dy0; y < dy1; y++) {
     uint32 *row = (uint32 *)(pixels + y * pitch);
-    const float *m = g_shadow + y * width, *ml = g_shadow_lo + y * width;
+    const float *m = g_shadow + y * width, *ml = g_shadow_lo + y * width, *mt = g_shadow_top + y * width;
     for (int x = dx0; x < dx1; x++) {
-      float v = m[x] + (any_lo && !FloorCovers(x, y) ? ml[x] : 0);
+      // priority 2 shadows go under the high priority tiles (a tree top),
+      // the lower floor's under every floor tile, priority 3 ones on all
+      float v = (FloorCoversHigh(x, y) ? 0 : m[x]) + (any_lo && !FloorCovers(x, y) ? ml[x] : 0) +
+                (any_top ? mt[x] : 0);
       if (v < 0.01f || IsSprite(row[x]) || IsHud(row[x]))
         continue;
       float k = 1.0f - 0.42f * (v > 1 ? 1 : v);

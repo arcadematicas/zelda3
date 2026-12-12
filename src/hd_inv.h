@@ -45,5 +45,12 @@ bool HdInv_MapHandleInput(void);
 // From ZeldaDrawPpuFrame before the menu blur: keeps the game frame while
 // the map opens and puts it back while the map is on
 void HdInv_MapBackdrop(uint8 *pixels, int pitch, int width, int height);
+// Mini map in the bottom right corner (option ModernDungeonMap) while Link
+// plays in a dungeon; drawn by hd_hud.c with the HUD (same fades and
+// transitions), bri = brightness of the HUD (0-15);
+bool HdInv_MiniMapOn(void);
+// edge_r, edge_b: empty pixels right and below it, as the HUD shown
+void HdInv_DrawMiniMap(uint8 *pixels, int pitch, int width, int height, int scale, int bri,
+                       int edge_r, int edge_b);
 
 #endif  // ZELDA3_HD_INV_H_

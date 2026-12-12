@@ -413,6 +413,7 @@ void Dung_HandleExitToOverworld();
 void AdjustQuadrantAndCamera_right();
 void SetAndSaveVisitedQuadrantFlags();
 void SaveQuadrantsToSram();
+uint8 Dungeon_LinkQuadrantFlags(void);
 void AdjustQuadrantAndCamera_left();
 void AdjustQuadrantAndCamera_down();
 void AdjustQuadrantAndCamera_up();

@@ -8302,6 +8302,12 @@ void SaveQuadrantsToSram() {  // 82b8e5
   save_dung_info[dungeon_room_index] |= dung_quadrants_visited;
 }
 
+// The quadrants Link is in, as SetAndSaveVisitedQuadrantFlags marks them
+// visited (the mini map of hd_inv.c shows them before the game does)
+uint8 Dungeon_LinkQuadrantFlags(void) {
+  return kQuadrantVisitingFlags[(quadrant_fullsize_y << 2) + (quadrant_fullsize_x << 1) + link_quadrant_y + link_quadrant_x];
+}
+
 void AdjustQuadrantAndCamera_left() {  // 82b8f9
   link_quadrant_x ^= 1;
   Dungeon_AdjustQuadrant();

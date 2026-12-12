@@ -1811,7 +1811,9 @@ void PlayerHandler_04_Swimming() {  // 87963b
   // fotogrammi con uno spruzzo; riemerso, la prossima volta solo dopo 64.
   // Sott'acqua si vede solo l'ombra (al chiuso Link passa dietro l'acqua,
   // player_oam.c); si nuota e si fanno le bracciate come prima
-  if (g_config.flipper_dive) {
+  // part of "Sword and items as on GBA": the feature in use, so also inside
+  // the Palace of the Four Swords, where it is always on (WantedFeatures)
+  if (enhanced_features0 & kFeatures0_SwordAndItems) {
     if (g_link_dive_timer == 0) {
       if ((g_link_dive_wait == 0 || --g_link_dive_wait == 0) && (filtered_joypad_H & kJoypadH_B)) {
         g_link_dive_timer = 32;
@@ -4208,9 +4210,9 @@ void Player_CheckHandleCapeStuff() {  // 87ae8f
       if (--cape_decrement_counter)
         return;
       cape_decrement_counter = kCapeDepletionTimers[link_magic_consumption];
-      // SwordAndItems: with no magic left the cape comes off, as on GBA
-      // (0x80a4542); the game kept it on
-      if (!link_magic_power && (enhanced_features0 & kFeatures0_SwordAndItems)) {
+      // GBA minor fixes: with no magic left the cape comes off, as on GBA
+      // (0x80a4542); the game kept it on while Link lifts or carries something
+      if (!link_magic_power && (enhanced_features0 & kFeatures0_GbaMinorFixes)) {
         Link_ForceUnequipCape();
         return;
       }

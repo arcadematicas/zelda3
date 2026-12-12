@@ -36,6 +36,7 @@
 #include "snes/ppu.h"
 #include "util.h"
 #include "messaging.h"
+#include "dungeon.h"
 #include "load_gfx.h"
 #include "assets.h"
 #include "hd_menu.h"
@@ -133,10 +134,15 @@ enum {
   kSlot = 26, kGap = 6, kPad = 10,
   kGridW = 6 * kSlot + 5 * kGap,   // 186: also the width of the Quest page
   kGridH = 4 * kSlot + 3 * kGap,   // 122
-  // Quest page: header, 3 rows of equipment, header, the dungeon items
-  kHeadH = 8, kQRowGap = 5,
-  kQDungeonHead = kHeadH + 3 * kSlot + 3 * kQRowGap,  // 101
-  kPageH = kQDungeonHead + kHeadH + kSlot,            // 135
+  // Quest page: header, 3 rows of equipment, header, the dungeon items.
+  // The cursor reaches 3 pixels out of a place (Cursor) and a header is 5
+  // rows high with its accents 2 rows above: kCurGap empty rows between
+  // every header and the cursor, above and below
+  kCurOut = 3, kCurGap = 2, kTextH = 5, kMarkH = 2,
+  kHeadH = kTextH + kCurGap + kCurOut,                // 10: header to places
+  kQRowGap = 5,
+  kQDungeonHead = kHeadH + 3 * kSlot + 2 * kQRowGap + kCurOut + kCurGap + kMarkH,  // 105
+  kPageH = kQDungeonHead + kHeadH + kSlot,            // 141
   kBarGap = 6, kBarH = 17,
   kPanelW = kGridW + 2 * kPad,
   kPanelH = kPad + kPageH + kBarGap + kBarH + kPad,
@@ -196,11 +202,12 @@ static void BuildQuestLayout(void) {
   }
   // right part: pendants in a triangle, crystals 2-3-2 (as the original boxes)
   float rx0 = kQuestGridW + 12, cx = (rx0 + kGridW) / 2;
-  float py = kHeadH + 11;
+  float py = kHeadH + 10;  // radius 10: the top at kHeadH
   kQuest[n++] = (QuestPlace){ kHudQuest_Pendant0, cx, py, 10 };
   kQuest[n++] = (QuestPlace){ kHudQuest_Pendant1, cx - 13, py + 19, 10 };
   kQuest[n++] = (QuestPlace){ kHudQuest_Pendant2, cx + 13, py + 19, 10 };
-  float cy = 85, dx = 19, dy = 17;
+  // crystals 8 above the bottom of the page, as before the taller page
+  float cy = kPageH - 50, dx = 19, dy = 17;
   const float kCry[7][2] = {
     { -dx / 2, 0 }, { dx / 2, 0 }, { -dx, dy }, { 0, dy }, { dx, dy }, { -dx / 2, 2 * dy }, { dx / 2, 2 * dy },
   };
@@ -346,17 +353,17 @@ static const char *ItemNameEs(int item) {
 static const char *QuestNameEs(int what) {
   switch (what) {
   case kHudQuest_Sword: {
-    static const char *const k[4] = { "ESPADA DEL GUERRERO", "ESPADA MAESTRA", "ESPADA TEMPLADA", "ESPADA DORADA" };
+    static const char *const k[4] = { "ESPADA DEL LUCHADOR", "ESPADA MAESTRA", "ESPADA TEMPLADA", "ESPADA DE ORO" };
     int t = link_sword_type;
     return t >= 1 && t <= 4 ? k[t - 1] : "";
   }
   case kHudQuest_Shield: {
-    static const char *const k[3] = { "ESCUDO DEL GUERRERO", "ESCUDO ROJO", "ESCUDO ESPEJO" };
+    static const char *const k[3] = { "ESCUDO DEL LUCHADOR", "ESCUDO GRANDE", "ESCUDO ESPEJO" };
     int t = link_shield_type;
     return t >= 1 && t <= 3 ? k[t - 1] : "";
   }
   case kHudQuest_Armor: {
-    static const char *const k[3] = { "T\xdaNICA VERDE", "COTA DE MALLA AZUL", "COTA DE MALLA ROJA" };
+    static const char *const k[3] = { "ROPAS VERDES", "ROPAS AZULES", "ROPAS ROJAS" };
     return k[link_armor <= 2 ? link_armor : 0];
   }
   case kHudQuest_Boots: return !link_item_boots ? "" : "ZAPATOS DE PEGASO";
@@ -392,7 +399,7 @@ static const char *BottleNameFr(int b) {
 static const char *BottleNameDe(int b) {
   static const char *const k[9] = {
     "FLIEGENPILZ", "FLASCHE", "LEBENSELIXIER", "ZAUBERELIXIER", "SUPERELIXIER",
-    "FEE", "BIENE", "GOLDENE BIENE", "GOLDELIXIER",
+    "FEE", "BIENE", "GOLDENE BIENE", "GOLD-ELIXIER",
   };
   return b >= 1 && b <= 9 ? k[b - 1] : "";
 }
@@ -420,7 +427,7 @@ static const char *ItemNameFrDe(int item) {
   case 4: return de ? "BOMBEN" : "BOMBE";
   case 5:
     if (link_item_mushroom != 1)
-      return de ? "MAGISCHES PUDER" : "POUDRE MAGIQUE";
+      return de ? "MAGISCHER PUDER" : "POUDRE MAGIQUE";
     return de ? "FLIEGENPILZ" : "CHAMPIGNON";
   case 6: return de ? "FEUERSTAB" : "BAGUETTE DE FEU";
   case 7: return de ? "EISSTAB" : "BAGUETTE DE GLACE";
@@ -449,22 +456,22 @@ static const char *QuestNameFrDe(int what) {
   switch (what) {
   case kHudQuest_Sword: {
     static const char *const kFr[4] = { "\xc9" "P\xc9" "E DU GUERRIER", "EXCALIBUR", "\xc9" "P\xc9" "E TREMP\xc9" "E", "\xc9" "P\xc9" "E D'OR" };
-    static const char *const kDe[4] = { "K\xc4" "MPFERSCHWERT", "MASTER-SCHWERT", "GEH\xc4" "RTETES SCHWERT", "GOLDENES SCHWERT" };
+    static const char *const kDe[4] = { "KRIEGERS SCHWERT", "MASTER-SCHWERT", "SILBER-SCHWERT", "GOLDENES SCHWERT" };
     int t = link_sword_type;
     return t >= 1 && t <= 4 ? (de ? kDe : kFr)[t - 1] : "";
   }
   case kHudQuest_Shield: {
     static const char *const kFr[3] = { "BOUCLIER DU GUERRIER", "BOUCLIER ROUGE", "BOUCLIER MIROIR" };
-    static const char *const kDe[3] = { "K\xc4" "MPFERSCHILD", "ROTES SCHILD", "SPIEGELSCHILD" };
+    static const char *const kDe[3] = { "K\xc4" "MPFERSCHILD", "ROTER SCHILD", "SPIEGELSCHILD" };
     int t = link_shield_type;
     return t >= 1 && t <= 3 ? (de ? kDe : kFr)[t - 1] : "";
   }
   case kHudQuest_Armor: {
-    static const char *const kFr[3] = { "TUNIQUE VERTE", "COTTE DE MAILLE BLEUE", "COTTE DE MAILLE ROUGE" };
-    static const char *const kDe[3] = { "GR\xdc" "NES GEWAND", "BLAUE R\xdc" "STUNG", "ROTE R\xdc" "STUNG" };
+    static const char *const kFr[3] = { "TUNIQUE VERTE", "COTTE DE MAILLES BLEUE", "COTTE DE MAILLES ROUGE" };
+    static const char *const kDe[3] = { "GR\xdc" "NE R\xdc" "STUNG", "BLAUE R\xdc" "STUNG", "ROTE R\xdc" "STUNG" };
     return (de ? kDe : kFr)[link_armor <= 2 ? link_armor : 0];
   }
-  case kHudQuest_Boots: return !link_item_boots ? "" : de ? "PEGASUS-SCHUHE" : "BOTTES DE P\xc9" "GASE";
+  case kHudQuest_Boots: return !link_item_boots ? "" : de ? "PEGASUS-STIEFEL" : "BOTTES DE P\xc9" "GASE";
   case kHudQuest_Gloves:
     if (!link_item_gloves) return "";
     if (link_item_gloves >= 2)
@@ -577,7 +584,7 @@ static const char *QuestName(int what) {
     return t >= 1 && t <= 3 ? (it ? kIt : kEn)[t - 1] : "";
   }
   case kHudQuest_Armor: {
-    static const char *const kIt[3] = { "TUNICA VERDE", "CORAZZA BLU", "CORAZZA ROSSA" };
+    static const char *const kIt[3] = { "ABITI VERDI", "CORAZZA BLU", "CORAZZA ROSSA" };
     static const char *const kEn[3] = { "GREEN CLOTHES", "BLUE MAIL", "RED MAIL" };
     return (it ? kIt : kEn)[link_armor <= 2 ? link_armor : 0];
   }
@@ -624,15 +631,15 @@ static const char *const kCrystalEs[13] = {
 // French and German: the dungeon names of the options menu (HdMenu_DungeonName)
 static const char *const kCrystalFr[13] = {
   [5] = "CRISTAL PALAIS DU MARAIS", [6] = "CRISTAL PALAIS DES T\xc9" "N\xc8" "BRES",
-  [7] = "CRISTAL MARAIS DES D\xc9" "MONS", [8] = "CRISTAL FOR\xca" "T DES SQUELETTES",
-  [9] = "CRISTAL PALAIS DE GLACE", [11] = "CRISTAL VILLAGE DES HORS-LA-LOI",
+  [7] = "CRISTAL BOURBIER SOUFFRANCE", [8] = "CRISTAL FOR\xca" "T DE SQUELETTES",
+  [9] = "CRISTAL PALAIS DE GLACE", [11] = "CRISTAL VILLAGE DES BANDITS",
   [12] = "CRISTAL ROCHER DE LA TORTUE",
 };
 static const char *const kCrystalDe[13] = {
-  [5] = "KRISTALL SUMPF-PALAST", [6] = "KRISTALL PALAST DER DUNKELHEIT",
-  [7] = "KRISTALL SUMPF DES B\xd6" "SEN", [8] = "KRISTALL SKELETT-WALD",
-  [9] = "KRISTALL EIS-PALAST", [11] = "KRISTALL DORF DER VERBANNTEN",
-  [12] = "KRISTALL SCHILDKR\xd6" "TEN-FELSEN",
+  [5] = "KRISTALL SUMPFPALAST", [6] = "KRISTALL PALAST DER DUNKELHEIT",
+  [7] = "KRISTALL W\xdc" "STENSEE", [8] = "KRISTALL SKELETTWALD",
+  [9] = "KRISTALL EISPALAST", [11] = "KRISTALL DRACHENSTATUE",
+  [12] = "KRISTALL SCHILDKR\xd6" "TENFELSEN",
 };
 static const uint8 kCrystalNumber[13] = { [5] = 2, [6] = 1, [7] = 6, [8] = 3, [9] = 5, [11] = 4, [12] = 7 };
 
@@ -670,14 +677,14 @@ static const char *const kLongestEn[] = {
 };
 static const char *const kLongestEs[] = {
   "FLECHAS DE PLATA", "PIEZAS DE CORAZ\xd3N", "COLGANTE DE LA SABIDUR\xcd" "A",
-  "COTA DE MALLA AZUL", "ESPADA DEL GUERRERO", "ESCUDO DEL GUERRERO",
+  "ROPAS AZULES", "ESPADA DEL LUCHADOR", "ESCUDO DEL LUCHADOR",
 };
 static const char *const kLongestFr[] = {
-  "COTTE DE MAILLE BLEUE", "COTTE DE MAILLE ROUGE", "PENDENTIF DE SAGESSE",
+  "COTTE DE MAILLES BLEUE", "COTTE DE MAILLES ROUGE", "PENDENTIF DE SAGESSE",
   "PENDENTIF DU COURAGE", "GANT DE LA PUISSANCE", "BOUCLIER DU GUERRIER",
 };
 static const char *const kLongestDe[] = {
-  "AMULETT DER WEISHEIT", "SCHMETTERLINGSNETZ", "GEH\xc4" "RTETES SCHWERT",
+  "AMULETT DER WEISHEIT", "SCHMETTERLINGSNETZ", "SILBER-SCHWERT",
   "AMULETT DER ST\xc4" "RKE", "AMULETT DES MUTES", "TITANENHANDSCHUH",
 };
 
@@ -1352,7 +1359,7 @@ static void DrawQuestPage(float x, float y) {
     SmallText(lp, rcx - SmallW(lp) / 2.0f, y, kColInkSoft);
   // crystals header just above the first row of crystals
   if (CrystalsKnown())
-    SmallText(lc, rcx - SmallW(lc) / 2.0f, y + kQuest[kQuestFirstCrystal].y - 8 - kHeadH - 1, kColInkSoft);
+    SmallText(lc, rcx - SmallW(lc) / 2.0f, y + kQuest[kQuestFirstCrystal].y - 8 - kHeadH, kColInkSoft);
   for (int i = 0; i < kQuestCount; i++) {
     const QuestPlace *q = &kQuest[i];
     if (!QuestVisible(i))
@@ -1408,7 +1415,7 @@ static void DrawQuestPage(float x, float y) {
 
 enum {
   kMapColW = 60,      // floors column
-  kMapAreaH = 102,    // floors and map, above the dungeon items
+  kMapAreaH = kQDungeonHead + kHeadH - 7,  // 108: floors and map, 7 above the dungeon items
   kFloorW = 28, kFloorH = 11, kFloorX = 19,
   kFloorMapW = 80,    // 5x5 rooms of 16 pixels
 };
@@ -1458,17 +1465,19 @@ static uint32 MapColour(uint32 rgb) {
   return rgb & 0xffffff;
 }
 
-// One floor of the original map, its top left at (x, y)
-static void DrawFloorMap(int floor, float x, float y) {
+// One floor of the original map, its top left at (x, y), each pixel of the
+// map z x z pixels (the grid lines stay one pixel thick)
+static void DrawFloorMapZ(int floor, float x, float y, int z, bool grid) {
   uint16 t[100];
   DungeonMap_FloorTiles(floor, t);
   int s = g_d.s, ox = (int)floorf(x * s + 0.5f), oy = (int)floorf(y * s + 0.5f);
+  int sz = s * z;
   // the grid of the rooms, under them (another layer of the original map:
   // its lines one pixel lower than the rooms' tiles)
-  for (int k = 0; k <= 5; k++)
-    for (int j = 0; j <= 80; j++) {
-      Block(ox + k * 16 * s, oy + (1 + j) * s, s, kColMapGrid, 1);
-      Block(ox + j * s, oy + (1 + k * 16) * s, s, kColMapGrid, 1);
+  for (int k = 0; grid && k <= 5; k++)
+    for (int j = 0; j <= 80 * z; j++) {
+      Block(ox + k * 16 * sz, oy + z * s + j * s, s, kColMapGrid, 1);
+      Block(ox + j * s, oy + z * s + k * 16 * sz, s, kColMapGrid, 1);
     }
   for (int i = 0; i < 100; i++) {
     uint16 e = t[i];
@@ -1482,9 +1491,13 @@ static void DrawFloorMap(int floor, float x, float y) {
         if (!v)
           continue;
         uint32 rgb = MapColour(HdFx_Bgr15ToRgb(kPalette_PalaceMapBg[(pal - 2) * 16 + v]));
-        Block(ox + ((i % 10) * 8 + c) * s, oy + ((i / 10) * 8 + r) * s, s, rgb, 1);
+        Block(ox + ((i % 10) * 8 + c) * sz, oy + ((i / 10) * 8 + r) * sz, sz, rgb, 1);
       }
   }
+}
+
+static void DrawFloorMap(int floor, float x, float y) {
+  DrawFloorMapZ(floor, x, y, 1, true);
 }
 
 // 8x8 sprite of the second name table (the map sheets at VRAM 0x5000, as
@@ -1680,6 +1693,169 @@ static void DrawMapPage(float x, float y) {
   char name[48];
   UpperName(HdMenu_DungeonName(DungeonMap_Index()), name, sizeof(name));
   NameBarSized(x, y + kPageH + kBarGap, name, MapNameFontPixel());
+}
+
+// ---------------------------------------------------------------------------
+// Mini map (option ModernDungeonMap): in the bottom right corner while Link
+// plays in a dungeon, the map of his floor twice as large around him, with
+// his spot moving with him in real time
+
+enum {
+  kMiniZoom = 2,              // a room of the map is 32 pixels
+  kMiniW = 28, kMiniH = 14,   // the window on the floor, small and discreet
+};
+
+// How lit the picture is in the passages of a dungeon (0-1): falling through
+// a pit and other passages darken the colours (ApplyPaletteFilter_bounce)
+// from those of the room (aux_palette_buffer) to black and back, without
+// the brightness of the PPU. The colours of the background and sprite
+// palettes the filter changes, against the ones they go to
+static float MiniMapPictureLight(void) {
+  if (main_module_index != 7 || submodule_index == 0)
+    return 1.0f;
+  int now = 0, full = 0;
+  for (int j = 0x20; j < 0xf0; j++) {
+    if (j >= 0xd8 && j < 0xe0)
+      continue;
+    uint16 c = main_palette_buffer[j], a = aux_palette_buffer[j];
+    now += (c & 0x1f) + (c >> 5 & 0x1f) + (c >> 10 & 0x1f);
+    full += (a & 0x1f) + (a >> 5 & 0x1f) + (a >> 10 & 0x1f);
+  }
+  return full <= 0 || now >= full ? 1.0f : (float)now / full;
+}
+
+// not in the room of the boss: nothing hides the fight
+bool HdInv_MiniMapOn(void) {
+  return g_config.modern_map && main_module_index != 14 && MapAvailable() && !DungeonMap_InBossRoom();
+}
+
+void HdInv_DrawMiniMap(uint8 *pixels, int pitch, int width, int height, int scale, int bri,
+                       int edge_r, int edge_b) {
+  // Falling through a pit the game takes Link to the room below as he
+  // falls, while the room above is still on the screen and goes dark: the
+  // mini map stays on what it showed until the picture is black, then
+  // shows the new room (as on the stairs, where the room changes in the dark)
+  static int s_floor, s_col, s_row;
+  static float s_lx, s_ly;
+  static uint16 s_room;
+  static bool s_valid, s_saw_black;
+  if (!HdInv_MiniMapOn() || bri <= 0)
+    return;
+  float light = MiniMapPictureLight();
+  bool falling = main_module_index == 7 && submodule_index == 7;
+  if (!falling)
+    s_saw_black = false;
+  else if (light < 0.03f)
+    s_saw_black = true;
+  if (!(falling && !s_saw_black && s_valid)) {
+    int c, r, f;
+    if (!DungeonMap_LinkRoomAnyFloor(&f, &c, &r))
+      return;
+    s_floor = f, s_col = c, s_row = r, s_room = dungeon_room_index, s_valid = true;
+    // Link's spot on the 80x80 floor: a pixel of the map is 32 of the room
+    // (512 pixels), taken at the middle of his body
+    s_lx = c * 16 + ((link_x_coord + 8) & 0x1ff) / 32.0f;
+    s_ly = r * 16 + ((link_y_coord + 12) & 0x1ff) / 32.0f;
+  }
+  int floor = s_floor;
+  float lx = s_lx, ly = s_ly;
+  MapChrLoad();
+  int W = width / scale, H = height / scale;
+  float bx = (float)(W - edge_r - 1 - kMiniW), by = (float)(H - edge_b - 1 - kMiniH);
+  // The picture under the mini map (border included), to see the sprites
+  // through it afterwards
+  static uint32 *under;
+  static size_t under_size;
+  int ux = (int)(bx - 1) * scale, uy = (int)(by - 1) * scale;
+  int uw = (kMiniW + 2) * scale, uh = (kMiniH + 2) * scale;
+  bool keep = ux >= 0 && uy >= 0 && ux + uw <= width && uy + uh <= height;
+  if (keep && under_size < (size_t)uw * uh) {
+    uint32 *p = (uint32 *)realloc(under, (size_t)uw * uh * sizeof(uint32));
+    if (p)
+      under = p, under_size = (size_t)uw * uh;
+    else
+      keep = false;
+  }
+  if (keep)
+    for (int y = 0; y < uh; y++)
+      memcpy(under + y * uw, pixels + (uy + y) * pitch + ux * 4, uw * 4);
+  // it goes dark and comes back with the picture (brightness of the PPU and
+  // the palette filter of the passages): darker, not transparent
+  float dim = bri / 15.0f * light;
+  if (dim <= 0.0f)
+    return;
+  g_d = (Dst){ pixels, pitch, width, height, scale, 0, 0, width, height, keep ? 1.0f : dim };
+  // a black rectangle with a white border of one pixel, to stand out from the game
+  // (the border in four strips: it fades with the picture, under the black
+  // it would show through)
+  RoundRect(bx - 1, by - 1, kMiniW + 2, 1, 0, 0, 0xffffff, 0xffffff, 1);
+  RoundRect(bx - 1, by + kMiniH, kMiniW + 2, 1, 0, 0, 0xffffff, 0xffffff, 1);
+  RoundRect(bx - 1, by, 1, kMiniH, 0, 0, 0xffffff, 0xffffff, 1);
+  RoundRect(bx + kMiniW, by, 1, kMiniH, 0, 0, 0xffffff, 0xffffff, 1);
+  RoundRect(bx, by, kMiniW, kMiniH, 0, 0, 0x000000, 0x000000, 1);
+  // the window follows him, inside the floor
+  float vx = lx * kMiniZoom - kMiniW / 2.0f, vy = ly * kMiniZoom - kMiniH / 2.0f;
+  vx = vx < 0 ? 0 : vx > 80 * kMiniZoom - kMiniW ? 80 * kMiniZoom - kMiniW : vx;
+  vy = vy < 0 ? 0 : vy > 80 * kMiniZoom - kMiniH ? 80 * kMiniZoom - kMiniH : vy;
+  // in steps of one pixel of the output, not of the SNES picture: a pixel
+  // of the SNES picture is 16 of the room here, it moved in jerks
+  vx = floorf(vx * scale) / scale, vy = floorf(vy * scale) / scale;
+  g_d.cx0 = IntMax((int)(bx * scale), 0), g_d.cy0 = IntMax((int)(by * scale), 0);
+  g_d.cx1 = IntMin((int)((bx + kMiniW) * scale), width);
+  g_d.cy1 = IntMin((int)((by + kMiniH) * scale), height);
+  float ox = bx - vx, oy = by - vy;
+  // the part of the room Link is in shows from the first frame: falling
+  // through a pit the game marks it visited only at the end of the fade in
+  // (Module07_07_0F_FallingFadeIn), here it is only drawn as visited
+  uint16 *info = &save_dung_info[s_room];
+  uint16 info_org = *info;
+  *info |= Dungeon_LinkQuadrantFlags();
+  DrawFloorMapZ(floor, ox, oy, kMiniZoom, false);
+  *info = info_org;
+  // Link: a dot of 2x2 with a dark edge, white and yellow in turn
+  float dx = floorf((ox + lx * kMiniZoom) * scale) / scale - 1;
+  float dy = floorf((oy + ly * kMiniZoom) * scale) / scale - 1;
+  RoundRect(dx - 1, dy - 1, 4, 4, 0, 0, 0x101010, 0x101010, 1);
+  uint32 dot = (frame_counter >> 3 & 1) ? 0xf8d038 : 0xffffff;
+  RoundRect(dx, dy, 2, 2, 0, 0, dot, dot, 1);
+  // When a sprite (Link, enemies, items, a pushed block on the move: layer
+  // 4 or kPpuLayerObjAsBg in bits 24-27, ppu.c) is under it, the whole mini
+  // map goes to 30% behind it and the sprites stay whole in front, fading
+  // in a few game frames
+  static uint8 last_frame;
+  static float opacity = 1.0f;
+  int steps = HdFx_GameSteps(&last_frame);
+  if (!keep)
+    return;
+  bool covered = false;
+  for (int i = 0; i < uw * uh && !covered; i++) {
+    int layer = under[i] >> 24 & 0xf;
+    covered = layer == 4 || layer == kPpuLayerObjAsBg;
+  }
+  float target = covered ? 0.3f : 1.0f;
+  for (int i = 0; i < steps; i++)
+    opacity = opacity > target ? fmaxf(opacity - 0.14f, target) : fminf(opacity + 0.14f, target);
+  if (!covered && opacity >= 1.0f && dim >= 1.0f)
+    return;
+  int k = (int)(opacity * 256), kd = (int)(dim * 256);
+  for (int y = 0; y < uh; y++) {
+    uint32 *row = (uint32 *)(pixels + (uy + y) * pitch) + ux;
+    const uint32 *src = under + y * uw;
+    for (int x = 0; x < uw; x++) {
+      int layer = src[x] >> 24 & 0xf;
+      uint32 m = row[x], s = src[x];
+      if (layer == 4 || layer == kPpuLayerObjAsBg || m == s) {
+        row[x] = s;
+        continue;
+      }
+      uint32 out = 0;
+      for (int sh = 0; sh <= 16; sh += 8) {
+        int a = s >> sh & 0xff, b = (m >> sh & 0xff) * kd >> 8;
+        out |= (uint32)(a + ((b - a) * k >> 8)) << sh;
+      }
+      row[x] = (m & 0xff000000) | out;
+    }
+  }
 }
 
 static void DrawPage(int page, float x, float y) {

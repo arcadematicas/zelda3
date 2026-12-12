@@ -112,8 +112,8 @@ typedef struct Config {
   bool dark_world_shops_gba;
   // Palace of the Four Swords, the extra dungeon of the GBA version (hd_fspalace.c)
   bool four_swords_palace;
-  // "Sword and items as on GBA" was off and the palace turned it on: turning
-  // the palace off turns it off again (hd_menu.c)
+  // only read from an ini of before: 1 = "Sword and items as on GBA" was
+  // turned on by the palace, it goes back off (ApplyConfigRules)
   bool four_swords_palace_items;
   // Achievements (hd_achieve.c), off by default
   bool achievements;
