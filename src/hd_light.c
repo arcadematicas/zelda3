@@ -122,9 +122,22 @@ static bool PitchBlackRoom(bool dark) {
   return dark && !link_item_torch && dung_num_lit_torches == 0;
 }
 
+// The game takes the room's floor (BG2) away from itself, BG2 on both screens
+// with subtraction: all black whatever the torches and the Lantern say. Falling
+// into Ganon's room the room is black like this until the fall ends, though
+// it counts three torches lit (the HD embers of its torches showed)
+static bool RoomSubtractedFromItself(bool dark) {
+  Ppu *ppu = g_zenv.ppu;
+  return dark && ppu->subtractColor && ppu->addSubscreen && (ppu->mathEnabled & 2) &&
+         (ppu->screenEnabled[0] & ppu->screenEnabled[1] & 2);
+}
+
 bool HdLight_PitchBlack(void) {
   int mod;
-  return HdFx_InGameplay(&mod) && PitchBlackRoom(RoomLooksDark(mod));
+  if (!HdFx_InGameplay(&mod))
+    return false;
+  bool dark = RoomLooksDark(mod);
+  return PitchBlackRoom(dark) || RoomSubtractedFromItself(dark);
 }
 
 // Torce accendibili della stanza. Il gioco azzera la fine dell'elenco subito
@@ -1086,7 +1099,8 @@ void HdLight_BeforeRender(Ppu *ppu) {
   // Uscendo da una stanza buia illuminata del tutto (Module0F) il buio del
   // gioco tornerebbe per la durata della dissolvenza: resta sospeso
   bool leaving_lit = main_module_index == 15 && g_lit_dark_room && dung_want_lights_out;
-  if (!leaving_lit && (!HdFx_InGameplay(&mod) || !RoomLooksDark(mod) || PitchBlackRoom(true)))
+  if (!leaving_lit && (!HdFx_InGameplay(&mod) || !RoomLooksDark(mod) || PitchBlackRoom(true) ||
+                       RoomSubtractedFromItself(true)))
     return;
   // Si sospende il buio originale: sottrazione del colore fisso e cono della
   // Lanterna (BG1 sullo schermo secondario). Lo sostituisce HdLight_Apply.
@@ -1345,6 +1359,10 @@ void HdLight_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
     g_lit_dark_room = false;
     return;
   }
+  // black from the game's own subtraction: the game's picture as it is, and
+  // the light is already the room's when the subtraction ends (no slow rise)
+  if (RoomSubtractedFromItself(dark))
+    return;
   if (g_ambient >= 0.999f && g_ambient_sub == 0.0f && g_num_lights == 0)
     return;
 
