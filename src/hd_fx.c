@@ -88,6 +88,12 @@ static bool InAgahnimWave(void) {
   return main_module_index == 21 && submodule_index < 5;
 }
 
+// The same wave once the Pyramid is drawn (AnimateMirrorWarp, step 7 on):
+// the rest of the wave and its dewaving show the outdoor area
+static bool AgahnimWaveOutdoors(void) {
+  return InAgahnimWave() && submodule_index >= 2 && overworld_map_state >= 8 && !player_is_indoors;
+}
+
 // Si vede il gioco: dentro (7), fuori (9) o in un'area speciale (11: Dominio
 // di Zora, Piedistallo...), anche sotto inventario e dialoghi, nelle ricariche
 // e mentre il cerchio si apre o si chiude (HdFx_SceneModule), altrimenti gli
@@ -4138,6 +4144,10 @@ static bool HiddenEnemy(int k) {
   // only sand while they come out or go back under it (as the Zol)
   case 0x4c: return ai != 3;             // Geldman: a sand mound
   case 0x71: return ai != 2;             // Leever: sand and rings
+  // Agahnim (both fights, his copies too) as a shadow on the floor when he
+  // vanishes, slides and comes back, or dark when beaten (frames 12-17): the
+  // game draws no shadow under them, they are one
+  case 0x7a: return sprite_graphics[k] >= 12;
   }
   return false;
 }
@@ -4689,7 +4699,13 @@ static void Integral(int *s, int w, int h, const uint8 *m) {
 
 void HdFx_MarkBackdrop(uint8 *pixels, int pitch, int width, int height, int bias_x, int bias_y) {
   int mod;
-  if (!HdFx_InGameplay(&mod) || mod != 9 || !IsBackdropScene())
+  // the sky behind the Pyramid stays without brush strokes during the wave
+  // after Agahnim too, as in the mirror's (only a mark on the pixels: the
+  // wave stays the game's)
+  bool live = HdFx_InGameplay(&mod);
+  if (!live && AgahnimWaveOutdoors())
+    live = true, mod = 9;
+  if (!live || mod != 9 || !IsBackdropScene())
     return;
   // World-anchored 8x8 tiles whose visible part has no terrain (only
   // backdrop, HUD or sprites) are sky too: the square test alone failed on a

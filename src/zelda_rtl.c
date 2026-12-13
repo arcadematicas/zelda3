@@ -824,7 +824,13 @@ static uint16 g_ow_snap[64 * 64];
 static int g_ow_snap_area = -1;
 
 static bool OwSeamScene(void) {
-  int mod = HdFx_SceneModule();
+  int mod = HdFx_SceneModule(), live;
+  // the HD additions are off while the outdoor map is not loaded yet (the
+  // mirror wave after Agahnim, the even steps of the ending): dung_bg2 still
+  // holds the room, whose tiles read as map16 numbers went past the end of
+  // the map8 table (crash on the way to the Pyramid)
+  if (mod != 14 && !HdFx_InGameplay(&live))
+    return false;
   if (mod == 14)
     mod = saved_module_for_menu;
   return (mod == 9 || mod == 11) && !HdWorld_Active() && overworld_screen_index < 0x80 &&
