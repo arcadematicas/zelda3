@@ -6712,6 +6712,10 @@ void Module07_00_PlayerControl() {  // 8288de
 // page (keeping its low byte) and the quadrant flips with every odd page a0 moved
 static bool Dungeon_KeepQuadrantAxis(RoomBounds *r, uint16 coord, uint8 *quadrant, uint8 flip) {
   uint16 page = coord & 0xff00;
+  // Quadrant bounds start on a whole page: a0 with a low byte was moved by the
+  // game itself (room 0, the stairs open after Ganon: a0 = -64), not a glitch
+  if (r->a0 & 0xff)
+    return false;
   if ((r->a0 & 0xff00) == page && (r->a1 & 0xff00) == page)
     return false;
   if (((r->a0 ^ page) >> 8) & 1)
