@@ -617,7 +617,7 @@ static const char *const kCrystalIt[13] = {
   [12] = "CRISTALLO ROCCA TARTARUGA",
 };
 static const char *const kCrystalEn[13] = {
-  [5] = "SWAMP PALACE CRYSTAL", [6] = "PALACE OF DARKNESS CRYSTAL",
+  [5] = "SWAMP PALACE CRYSTAL", [6] = "DARK PALACE CRYSTAL",
   [7] = "MISERY MIRE CRYSTAL", [8] = "SKULL WOODS CRYSTAL",
   [9] = "ICE PALACE CRYSTAL", [11] = "THIEVES' TOWN CRYSTAL",
   [12] = "TURTLE ROCK CRYSTAL",

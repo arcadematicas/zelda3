@@ -172,6 +172,10 @@ const uint8 *HdWater_AttrTable(void) {
 uint8 HdWater_DungAttr(int i, int wx, int wy) {
   i &= 0x1fff;
   int room = (wy >> 9 & 15) << 4 | (wx >> 9 & 15);
+  // Vitreous' room: the tiles of his slime have the attributes of water,
+  // and the HD water drew a square of water over it
+  if (room == 0x90)
+    return 0;
   // the room left is drawn in its square, the one beside the new room after
   // a warp door (HdTrans_OldRoomSquare): its water vanished there
   int sq = HdTrans_OldRoomSquare();

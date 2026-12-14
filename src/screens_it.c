@@ -12,6 +12,7 @@
 #include "util.h"
 #include "assets.h"
 #include "select_file.h"
+#include "hd_fsending.h"
 
 // ---------------------------------------------------------------------------
 // Selezione dei giochi. Le scritte sono strisce di lettere alte due caselle
@@ -28,6 +29,11 @@ enum {
   kDrawnBigBottom = 0xd2,  // 0xd2-0xd5 bottom halves
   kDrawnUmlaut = 0xc6,     // the umlaut over a small letter, in the row above
 };
+
+// The big digits 1-8 of the captions of the palace scenes (ScreensIt_FsEndingCaption),
+// which the font lacks: drawn in tiles blank in it, in the style of its letters
+static const uint16 kDrawnDigitTop[8] = { 0x1d6, 0x1d7, 0x1d8, 0x1d9, 0x1da, 0x1db, 0x1dc, 0x1dd };
+static const uint16 kDrawnDigitBottom[8] = { 0x1de, 0x1df, 0x1a5, 0x1a6, 0x1a7, 0x1a8, 0x1a9, 0x1ba };
 
 // Tiles past the font drawn the same way (kDrawnTiles) for the French and
 // German file select words: the capital I with serifs of those versions, and
@@ -312,11 +318,14 @@ enum { kFontYellow, kFontGreen, kFontRed, kFontBigTop, kFontBigBottom };
 enum {
   kEndingUmlaut = 174, kEndingBigHyphenTop = 177, kEndingBigHyphenBottom = 178,
   kEndingBigDotBottom = 179, kEndingDrawnBig = 180,  // + letter * 2 + bottom
+  kEndingDigit = 188,  // the drawn digits 1-8: + (digit - 1) * 2 + bottom
 };
 
 static uint8 EndingChar(char c, int font) {
   if (c == ' ')
     return 159;
+  if (font >= kFontBigTop && c >= '1' && c <= '8')
+    return kEndingDigit + (c - '1') * 2 + (font == kFontBigBottom);
   bool letter = c >= 'A' && c <= 'Z';
   if (font >= kFontBigTop && DrawnBigLetter(c) >= 0)
     return kEndingDrawnBig + DrawnBigLetter(c) * 2 + (font == kFontBigBottom);
@@ -482,6 +491,11 @@ uint16 ScreensIt_EndingMapEntry(uint8 c) {
   // the German umlaut: the palette of the small font
   if (c >= kEndingUmlaut && c < kEndingUmlaut + 3)
     return (kEnding_MapData[EndingChar('A', c - kEndingUmlaut)] & 0xfc00) | kDrawnUmlaut;
+  if (c >= kEndingDigit && c < kEndingDigit + 16) {
+    int d = (c - kEndingDigit) >> 1;
+    int t = (c - kEndingDigit) & 1 ? kDrawnDigitBottom[d] : kDrawnDigitTop[d];
+    return (kEnding_MapData[EndingChar('A', kFontBigTop)] & 0xfc00) | t;
+  }
   if (c >= kEndingBigHyphenTop && c < kEndingDrawnBig + 8) {
     static const uint8 kTiles[3] = { 0x80, 0x90, 0x91 };  // hyphen, full stop
     int t = c < kEndingDrawnBig ? kTiles[c - kEndingBigHyphenTop] :
@@ -502,8 +516,9 @@ uint16 ScreensIt_EndingMapEntry(uint8 c) {
 // Riga di testo centrata in 32 caselle nella riga di mappa row_adr, nel
 // formato di kEnding0_Data (indirizzo alto e basso, 0, 2 * lunghezza - 1)
 // (len letters of s)
-static uint8 *PutEndingLine(uint8 *p, int row_adr, const char *s, int len, int font) {
-  int adr = row_adr + (32 - len) / 2;
+// One line from column col of the row
+static uint8 *PutEndingLineAt(uint8 *p, int row_adr, int col, const char *s, int len, int font) {
+  int adr = row_adr + col;
   *p++ = adr >> 8;
   *p++ = adr & 0xff;
   *p++ = 0;
@@ -524,6 +539,10 @@ static uint8 *PutEndingLine(uint8 *p, int row_adr, const char *s, int len, int f
     *p++ = m;
   }
   return p;
+}
+
+static uint8 *PutEndingLine(uint8 *p, int row_adr, const char *s, int len, int font) {
+  return PutEndingLineAt(p, row_adr, (32 - len) / 2, s, len, font);
 }
 
 bool ScreensIt_EndingScene(int scene, const uint8 *orig, const uint8 *orig_end,
@@ -586,6 +605,80 @@ bool ScreensIt_EndingScene(int scene, const uint8 *orig, const uint8 *orig_end,
   *cur = buf;
   *end = p;
   return true;
+}
+
+// The places and the bosses of the palace scenes (hd_fsending.c), with the
+// names of our game: one line of big letters, as on the GBA, with the number
+// of the dungeon before the name and the level in small red letters at the
+// left of its bottom half. The names are the ones of the GBA's captions in
+// each language (English: DARK PALACE, as its caption, not the SNES name)
+static const char *const kFsEndingNames[5][kFsEnding_Scenes] = {
+  { "PALAZZO CUPO", "DEDALO D'ACQUA", "BOSCO D'OSSA", "TANA DEI LADRONI", "FORTE GHIACCIO",
+    "MALAPALUDE", "ROCCA TARTARUGA", "TORRE DI GANON", "PIRAMIDE", "RE ELMASAURO", "ARGHUS",
+    "TARMANTULA", "CIECO IL LADRONE", "AUGENFROST", "VITREUS", "TRIREX", "AGAHNIM", "GANON" },
+  { "DARK PALACE", "SWAMP PALACE", "SKULL WOODS", "THIEVES' TOWN", "ICE PALACE",
+    "MISERY MIRE", "TURTLE ROCK", "GANON'S TOWER", "PYRAMID", "HELMASAUR KING", "ARRGHUS",
+    "MOTHULA", "BLIND", "KHOLDSTARE", "VITREOUS", "TRINEXX", "AGAHNIM", "GANON" },
+  { "PALACIO OSCURO", "RUINAS DEL PANTANO", "BOSQUE DE OSAMENTAS", "CUEVA DE LOS BANDIDOS",
+    "PALACIO DEL HIELO", "GRUTA DE LAS MARISMAS", "ROCA DE LA TORTUGA", "TORRE DE GANON",
+    "PIR\xc1MIDE", "REY YELMOSAURIO", "ARGHUS", "POLILL\xc1NTULA", "CEGATOX", "HELADONTE",
+    "VITREUS", "TR\xcdNEX", "AGAHNIM", "GANON" },
+  { "PALAIS DES TENEBRES", "PALAIS DU MARAIS", "FORET DE SQUELETTES", "VILLAGE DES BANDITS",
+    "PALAIS DE GLACE", "BOURBIER SOUFFRANCE", "ROCHER DE LA TORTUE", "TOUR DE GANON", "PYRAMIDE",
+    "ROI CUIRASSE", "MEDUSO", "MITE", "L'AVEUGLE", "OEIL DE GLACE", "VITREUX", "TRICEPHALE",
+    "AGAHNIM", "GANON" },
+  { "PALAST DER DUNKELHEIT", "SUMPFPALAST", "SKELETTWALD", "DRACHENSTATUE", "EISPALAST",
+    "W\xdcSTENSEE", "SCHILDKR\xd6TENFELSEN", "GANONS TURM", "PYRAMIDE", "MASKENK\xd6NIG", "ARGUS",
+    "MOTHULA", "BLIND", "FROSTSTARRER", "B\xd6SER BLICK", "TRINEXX", "AGAHNIM", "GANON" },
+};
+
+static const char *LevelWord(int lang);
+
+// The BG3 row of the top half of the palace captions (ScreensIt_FsEndingCaption)
+enum { kFsCaptionRow = 20 };
+
+void ScreensIt_FsEndingCaption(int scene, const uint8 **cur, const uint8 **end) {
+  static uint8 buf[160];
+  int lang = HudEs_Active() ? 2 : HudFr_Active() ? 3 : HudDe_Active() ? 4 : HudIt_MenuActive() ? 0 : 1;
+  int i = scene - kFsEnding_FirstScene;
+  char line[40];
+  int n = 0;
+  if (i < 8) {  // the eight dungeons: their number first
+    line[n++] = '1' + i;
+    line[n++] = ' ';
+  }
+  for (const char *q = kFsEndingNames[lang][i]; *q && n < 32; q++)
+    line[n++] = *q;
+  uint8 *p = buf;
+  // The red prefix and the name together in the middle of the screen, to the
+  // pixel: the wide screen keeps the SNES 256 pixels (the only ones of BG3)
+  // in its middle, whatever its format. Half a tile goes in the scroll of
+  // BG3, which in these scenes holds only the caption (the credits reset it)
+  const char *lv = LevelWord(lang);
+  int len = i < 8 ? (int)strlen(lv) : 0;
+  int left = 128 - (n + len) * 4;
+  if (left < 0)
+    left = 0;
+  int col = (left >> 3) + len;
+  BG3HOFS_copy2 = (uint16)-(left & 7);
+  // The big letters as high over the scene as on the GBA: there their top is
+  // at y 127 of its screen, which is 32 rows lower than ours (y 159 here).
+  // Rows 20-21 (y 160, the letters one pixel lower) and BG3 scrolled
+  // 2 pixels up
+  BG3VOFS_copy2 = 2;
+  p = PutEndingLineAt(p, kFsCaptionRow * 32 + 0x6000, col, line, n, kFontBigTop);
+  p = PutEndingLineAt(p, (kFsCaptionRow + 1) * 32 + 0x6000, col, line, n, kFontBigBottom);
+  if (i < 8) {
+    int adr = (kFsCaptionRow + 1) * 32 + 0x6000 + col - len;
+    *p++ = adr >> 8;
+    *p++ = adr & 0xff;
+    *p++ = 0;
+    *p++ = len * 2 - 1;
+    for (int j = 0; j < len; j++)
+      *p++ = EndingChar(lv[j], kFontRed);
+  }
+  *cur = buf;
+  *end = p;
 }
 
 // The marks of the Spanish letters (ScreensIt_EndingMapEntry: the blank tile
@@ -726,6 +819,10 @@ int ScreensIt_Bg3LineShift(const Ppu *ppu, int line) {
   }
   if (marks && !others)
     map = Bg3Row(ppu, row + 1);
+  // the bottom half of a palace caption goes as its top half (the red level
+  // at its left is not part of the centred line)
+  if (FsEnding_InScenes() && row == kFsCaptionRow + 1)
+    map = Bg3Row(ppu, kFsCaptionRow);
   // the blank of the row: its first entry (the captions never reach it)
   int c0 = 1, c1 = 31;
   while (c0 < 32 && map[c0] == map[0])
@@ -738,17 +835,29 @@ int ScreensIt_Bg3LineShift(const Ppu *ppu, int line) {
   return (len & 1) && c0 == (32 - len) / 2 ? 4 : 0;
 }
 
-// Storia dell'avventura in fondo ai titoli di coda (righe di
-// kEnding_Credits_Offs). Le cifre delle vite vanno due caselle piu' a destra
-// che nell'originale, perche' "TANA DEI LADRONI" e "ROCCA TARTARUGA" non ci
-// starebbero.
-// Spanish: the names of the GBA are longer still ("CUEVA DE LOS BANDIDOS",
-// 21 letters): "NIVEL", the digit and the name take the whole row, the digits
-// go to the right edge
-enum { kDigitsColumn = 0x1b, kDigitsColumnEs = 0x1d };
+// The history at the end of the credits (rows of kEnding_Credits_Offs), in
+// the translated languages: a block in the middle of the 32 columns, laid out
+// by HistoryLeft from the lengths of its lines
+static int HistoryLeft(int *digits);
+// The Italian "Fine" ends where the last deaths digit of the old Italian
+// layout ended (every language puts its logo there)
+enum { kDigitsColumn = 0x1b };
 
 int ScreensIt_CreditsDigitsColumn(void) {
-  return HudIt_Active() ? kDigitsColumn : HudEs_Active() ? kDigitsColumnEs : 0x19;
+  int digits;
+  HistoryLeft(&digits);
+  return digits;
+}
+
+// The level, in small red letters, in the palace captions and in the history
+// of the credits (languages 0 Italian, 1 English, 2 Spanish, 3 French,
+// 4 German): with the GBA fixes as the GBA writes it, without them the whole
+// word, as our dungeon map writes it (hud_it.c)
+static const char *const kLevelShort[5] = { "L", "LEVEL", "N", "NIV", "L" };
+static const char *const kLevelLong[5] = { "LIVELLO", "LEVEL", "NIVEL", "NIVEAU", "STUFE" };
+
+static const char *LevelWord(int lang) {
+  return (enhanced_features0 & kFeatures0_GbaMinorFixes ? kLevelShort : kLevelLong)[lang];
 }
 
 // Spanish history as on the GBA ("N" for the level with the GBA fixes as
@@ -761,6 +870,7 @@ static const char *const kDungeonLinesEs[8] = {
   "PALACIO OSCURO", "RUINAS DEL PANTANO", "BOSQUE DE OSAMENTAS", "CUEVA DE LOS BANDIDOS",
   "PALACIO DEL HIELO", "GRUTA DE LAS MARISMAS", "ROCA DE LA TORTUGA", "TORRE DE GANON",
 };
+static const char kTotalEs[] = "VIDAS USADAS";
 
 static uint8 *PutCreditsText(uint8 *p, const char *s, int font);
 
@@ -774,22 +884,22 @@ static uint8 *PutCreditsTextEs(uint8 *p, const char *s, int font) {
 static const uint8 *CreditsRowEs(int row) {
   static uint8 buf[64];
   uint8 *p = buf + 2;
-  int col;
+  int col, digits, left = HistoryLeft(&digits);
   if (row == 326) {
     // LUGAR on the left, VIDAS ending above the digits
-    col = 3;
+    col = left;
     p = PutCreditsText(p, "LUGAR", kFontRed);
-    while (p - (buf + 2) < kDigitsColumnEs + 3 - 5 - col)
+    while (p - (buf + 2) < digits + 3 - 5 - col)
       *p++ = 159;
     p = PutCreditsText(p, "VIDAS", kFontRed);
   } else if (row == 322 || row == 323 || row == 392 || row == 393) {
-    const char *t = row < 392 ? CreditsHeading() : "VIDAS USADAS";
-    col = row < 392 ? (33 - (int)strlen(t)) / 2 : 4;
+    const char *t = row < 392 ? CreditsHeading() : kTotalEs;
+    col = row < 392 ? (33 - (int)strlen(t)) / 2 : left + 1;
     p = PutCreditsText(p, t, row & 1 ? kFontBigBottom : kFontBigTop);
   } else if (row >= 328 && row <= 345 && (row - 328) % 4 <= 1) {
     int i = (row - 328) / 4, font = i & 1 ? kFontGreen : kFontYellow;
     const char *s = kCastleLinesEs[i];
-    col = 4;
+    col = left + 1;
     if ((row - 328) % 4 == 0) {
       // the row above: the mark of the first letter with one (the rows of
       // the credits hold one entry each)
@@ -806,16 +916,14 @@ static const uint8 *CreditsRowEs(int row) {
   } else if (row >= 349 && row <= 378 && ((row - 349) % 4 == 0 || (row - 349) % 4 == 1)) {
     int i = (row - 349) / 4;
     bool top = (row - 349) % 4 == 0;
+    // the level word from the left of the block, the digit right after it
+    const char *lv = LevelWord(2);
     if (top) {
-      col = 5;
+      col = left + (int)strlen(lv);
       *p++ = 84 + i;
-    } else if (enhanced_features0 & kFeatures0_GbaMinorFixes) {
-      col = 4;
-      *p++ = EndingChar('N', kFontRed);
-      *p++ = 122 + i;
     } else {
-      col = 0;
-      p = PutCreditsText(p, "NIVEL", kFontRed);
+      col = left;
+      p = PutCreditsText(p, lv, kFontRed);
       *p++ = 122 + i;
     }
     *p++ = 159;
@@ -838,6 +946,8 @@ static const char *const kDungeonLines[8] = {
   "FORTE GHIACCIO", "MALAPALUDE", "ROCCA TARTARUGA", "TORRE DI GANON",
 };
 
+static const char kTotalIt[] = "TOTALE VITE USATE";
+
 static uint8 *PutCreditsText(uint8 *p, const char *s, int font) {
   for (; *s; s++)
     *p++ = EndingChar(*s, font);
@@ -851,8 +961,7 @@ typedef struct CreditsLang {
   const char *heading;
   const char *place, *lives;  // lives ends above the digits
   const char *castle[5];
-  const char *level;  // red, from column 3, then the digit and the name;
-                      // with the GBA fixes only its first letter, at column 4
+  int lang;  // the level word (LevelWord): red, then the digit and the name
   const char *dungeon[8];
   const char *total;
 } CreditsLang;
@@ -860,7 +969,7 @@ typedef struct CreditsLang {
 static const CreditsLang kCreditsFr = {
   "TA QUETE", "LIEUX", "JEUX",
   { "CH. D'HYRULE", "DONJON CH.", "PALAIS DE L'EST", "P. DU DESERT", "TOUR MONTAGNE" },
-  "NIVEAU",
+  3,
   { "P. TENEBRES", "P. DU MARAIS", "F. SQUELETTES", "V. BANDITS",
     "P. DE GLACE", "B. SOUFFRANCE", "R. TORTUE", "TOUR DE GANON" },
   "TOTAL JEUX",
@@ -869,7 +978,7 @@ static const CreditsLang kCreditsFr = {
 static const CreditsLang kCreditsDe = {
   "SPIELVERLAUF", "ORT", "SPIELE",
   { "HYRULES BURG", "BURGVERLIES", "OST-PALAST", "W\xdcSTENPALAST", "BERGTURM" },
-  "STUFE",  // as on the dungeon map (the German version keeps LEVEL)
+  4,
   { "SCHATTENWELT", "SUMPFPALAST", "SKELETTWALD", "DRACHENSTATUE",
     "EISPALAST", "W\xdcSTENSEE", "ZELDA-VERLIES", "GANONS TURM" },
   "VERSUCHE INSGESAMT",
@@ -884,20 +993,20 @@ static uint8 *PutCreditsCodes(uint8 *p, const char *s, int font) {
 static const uint8 *CreditsRowLang(int row, const CreditsLang *l) {
   static uint8 buf[64];
   uint8 *p = buf + 2;
-  int col;
+  int col, digits, left = HistoryLeft(&digits);
   if (row == 322 || row == 323) {
     col = (33 - (int)strlen(l->heading)) / 2;
     p = PutCreditsCodes(p, l->heading, row == 322 ? kFontBigTop : kFontBigBottom);
   } else if (row == 326) {
-    col = 3;
+    col = left;
     p = PutCreditsCodes(p, l->place, kFontRed);
-    while (p - (buf + 2) < 0x19 + 3 - (int)strlen(l->lives) - col)
+    while (p - (buf + 2) < digits + 3 - (int)strlen(l->lives) - col)
       *p++ = 159;
     p = PutCreditsCodes(p, l->lives, kFontRed);
   } else if (row >= 328 && row <= 345 && (row - 328) % 4 <= 1) {
     int i = (row - 328) / 4, font = i & 1 ? kFontGreen : kFontYellow;
     const char *s = l->castle[i];
-    col = 4;
+    col = left + 1;
     if ((row - 328) % 4 == 0) {
       // the row above: the mark of the first letter with one (the rows of
       // the credits hold one entry each)
@@ -914,23 +1023,20 @@ static const uint8 *CreditsRowLang(int row, const CreditsLang *l) {
   } else if (row >= 349 && row <= 378 && (row - 349) % 4 <= 1) {
     int i = (row - 349) / 4;
     bool top = (row - 349) % 4 == 0;
-    bool gba = (enhanced_features0 & kFeatures0_GbaMinorFixes) != 0;
-    col = 3;
+    // the level word from the left of the block, the digit right after it
+    const char *lv = LevelWord(l->lang);
     if (top) {
-      col = gba ? 5 : col + (int)strlen(l->level);
+      col = left + (int)strlen(lv);
       *p++ = 84 + i;
-    } else if (gba) {
-      col = 4;
-      *p++ = EndingCode(l->level[0], kFontRed);
-      *p++ = 122 + i;
     } else {
-      p = PutCreditsCodes(p, l->level, kFontRed);
+      col = left;
+      p = PutCreditsCodes(p, lv, kFontRed);
       *p++ = 122 + i;
     }
     *p++ = 159;
     p = PutCreditsCodes(p, l->dungeon[i], top ? kFontBigTop : kFontBigBottom);
   } else if (row == 392 || row == 393) {
-    col = 4;
+    col = left + 1;
     p = PutCreditsCodes(p, l->total, row == 392 ? kFontBigTop : kFontBigBottom);
   } else {
     return NULL;
@@ -939,6 +1045,35 @@ static const uint8 *CreditsRowLang(int row, const CreditsLang *l) {
   buf[0] = col;
   buf[1] = len * 2 - 1;
   return buf;
+}
+
+// The block of the history: PLACE and the level word from column left, the
+// castle lines and the total one column further, the digit of the level right
+// after its word, a space and the name; the deaths digits one column after the
+// longest line, LIVES ending above them. The block goes in the middle of the
+// 32 columns (English: the SNES layout, digits at column 0x19)
+static int HistoryLeft(int *digits) {
+  const char *const *castle, *const *dungeon, *total;
+  int lang;
+  if (HudFr_Active() || HudDe_Active()) {
+    const CreditsLang *l = HudFr_Active() ? &kCreditsFr : &kCreditsDe;
+    castle = l->castle, dungeon = l->dungeon, total = l->total, lang = l->lang;
+  } else if (HudEs_Active()) {
+    castle = kCastleLinesEs, dungeon = kDungeonLinesEs, total = kTotalEs, lang = 2;
+  } else if (HudIt_Active()) {
+    castle = kCastleLines, dungeon = kDungeonLines, total = kTotalIt, lang = 0;
+  } else {
+    *digits = 0x19;
+    return 3;
+  }
+  int w = (int)strlen(LevelWord(lang)), end = 1 + (int)strlen(total);
+  for (int i = 0; i < 5; i++)
+    end = IntMax(end, 1 + (int)strlen(castle[i]));
+  for (int i = 0; i < 8; i++)
+    end = IntMax(end, w + 2 + (int)strlen(dungeon[i]));
+  int width = end + 1 + 3, left = width < 32 ? (32 - width) / 2 : 0;
+  *digits = left + end + 1;
+  return left;
 }
 
 const uint8 *ScreensIt_CreditsRow(int row) {
@@ -950,47 +1085,40 @@ const uint8 *ScreensIt_CreditsRow(int row) {
   if (!HudIt_Active())
     return NULL;
   uint8 *p = buf + 2;
-  int col;
+  int col, digits, left = HistoryLeft(&digits);
   const char *kHistory = CreditsHeading();
-  static const char kTotal[] = "TOTALE VITE USATE";
   if (row == 322 || row == 323) {
     col = (33 - (int)strlen(kHistory)) / 2;
     p = PutCreditsText(p, kHistory, row == 322 ? kFontBigTop : kFontBigBottom);
   } else if (row == 326) {
     // LUOGO a sinistra, VITE sopra le cifre
-    col = 3;
+    col = left;
     p = PutCreditsText(p, "LUOGO", kFontRed);
-    while (p - (buf + 2) < kDigitsColumn - 1 - col)
+    while (p - (buf + 2) < digits - 1 - col)
       *p++ = 159;
     p = PutCreditsText(p, "VITE", kFontRed);
   } else if (row >= 329 && row <= 345 && (row - 329) % 4 == 0) {
     int i = (row - 329) / 4;
-    col = 4;
+    col = left + 1;
     p = PutCreditsText(p, kCastleLines[i], i & 1 ? kFontGreen : kFontYellow);
   } else if (row >= 349 && row <= 378 && ((row - 349) % 4 == 0 || (row - 349) % 4 == 1)) {
     int i = (row - 349) / 4;
     bool top = (row - 349) % 4 == 0;
+    // the level word from the left of the block, the digit right after it
+    const char *lv = LevelWord(0);
     if (top) {
-      // numero (cifra grande, parte di sopra), spazio, nome
-      col = 8;
+      col = left + (int)strlen(lv);
       *p++ = 84 + i;
-    } else if (enhanced_features0 & kFeatures0_GbaMinorFixes) {
-      // "L" rossa come sulla GBA al posto di "LEVEL", poi la cifra di sotto
-      col = 7;
-      *p++ = EndingChar('L', kFontRed);
-      *p++ = 122 + i;
     } else {
-      // "LIVELLO" in red where the SNES has "LEVEL": it ends right before
-      // the digit, as there
-      col = 1;
-      p = PutCreditsText(p, "LIVELLO", kFontRed);
+      col = left;
+      p = PutCreditsText(p, lv, kFontRed);
       *p++ = 122 + i;
     }
     *p++ = 159;
     p = PutCreditsText(p, kDungeonLines[i], top ? kFontBigTop : kFontBigBottom);
   } else if (row == 392 || row == 393) {
-    col = 4;
-    p = PutCreditsText(p, kTotal, row == 392 ? kFontBigTop : kFontBigBottom);
+    col = left + 1;
+    p = PutCreditsText(p, kTotalIt, row == 392 ? kFontBigTop : kFontBigBottom);
   } else {
     return NULL;
   }
@@ -1727,6 +1855,23 @@ static const DrawnTile kDrawnTiles[] = {
   { kDrawnBigBottom + 2, { "121121..", "121121..", "121121..", "121121..", "112211..", ".1111...", "........", "........" } },
   { kDrawnBigTop + 3, { "........", "........", "..1111..", ".112211.", ".121121.", ".121121.", ".121121.", ".121211." } },
   { kDrawnBigBottom + 3, { ".121121.", ".121121.", "1121121.", "1212121.", "1211211.", "111111..", "........", "........" } },
+  // the digits 1-8 of the palace captions (kDrawnDigitTop, kDrawnDigitBottom)
+  { 0x1d6, { "........", "..111...", ".1121...", "11221...", "11121...", "..121...", "..121...", "..121..." } },
+  { 0x1de, { "..121...", "..121...", "..121...", "111211..", "122221..", "111111..", "........", "........" } },
+  { 0x1d7, { "........", ".1111...", "112211..", "121121..", "111121..", "..1121..", ".11211..", ".1211..." } },
+  { 0x1df, { "1121....", "1211....", "121.....", "121111..", "122221..", "111111..", "........", "........" } },
+  { 0x1d8, { "........", ".1111...", "112211..", "121121..", "111121..", "...121..", ".11121..", ".12221.." } },
+  { 0x1a5, { ".11121..", "...121..", "111121..", "121121..", "112211..", ".1111...", "........", "........" } },
+  { 0x1d9, { "........", "111111..", "121121..", "121121..", "121121..", "121121..", "121121..", "122221.." } },
+  { 0x1a6, { "111121..", "...121..", "...121..", "...121..", "...121..", "...111..", "........", "........" } },
+  { 0x1da, { "........", "111111..", "122221..", "121111..", "121.....", "121.....", "121111..", "122211.." } },
+  { 0x1a7, { "111121..", "...121..", "111121..", "121121..", "112211..", ".1111...", "........", "........" } },
+  { 0x1db, { "........", ".1111...", "112211..", "121121..", "121111..", "121.....", "121111..", "122211.." } },
+  { 0x1a8, { "121121..", "121121..", "121121..", "121121..", "112211..", ".1111...", "........", "........" } },
+  { 0x1dc, { "........", "111111..", "122221..", "111121..", "...121..", "..1121..", "..1211..", "..121..." } },
+  { 0x1a9, { ".1121...", ".121....", ".121....", ".121....", ".121....", ".111....", "........", "........" } },
+  { 0x1dd, { "........", ".1111...", "112211..", "121121..", "121121..", "121121..", "112211..", "122221.." } },
+  { 0x1ba, { "121121..", "121121..", "121121..", "121121..", "112211..", ".1111...", "........", "........" } },
   { kDrawnUmlaut, { "........", "........", "........", "........", "........", ".333333.", ".323323.", ".333333." } },
   // the accented letters of the French and German naming screens (tiles past
   // the font, kNameAccentTop / kNameAccentBottom), as those versions draw them
@@ -1779,7 +1924,8 @@ static void DrawnTilesBeforeRender(Ppu *ppu) {
   // the accented letters of the names on the file select screens in every
   // language (a name typed in French or German stays accented there)
   bool de = HudDe_Active(), file_select = main_module_index >= 1 && main_module_index <= 4;
-  if (ppu->mode != 1 || !(file_select || (de && main_module_index == 0x1a)))
+  bool palace = FsEnding_InScenes();
+  if (ppu->mode != 1 || !(file_select || palace || (de && main_module_index == 0x1a)))
     return;
   const BgLayer *bg = &ppu->bgLayer[2];
   int words = 1024 << (bg->tilemapWider + bg->tilemapHigher);
@@ -1788,7 +1934,10 @@ static void DrawnTilesBeforeRender(Ppu *ppu) {
     int t = ppu->vram[(bg->tilemapAdr + a) & 0x7fff] & 0x3ff;
     bool name = (t >= kNameAccentTop && t < kNameAccentBottom + kNameAccentCount) ||
                 (t >= kFsSerifITop && t <= kFsUGraveMark);
-    if (name ? !file_select : (!de || t < kDrawnBigTop || t > kDrawnBigBottom + 3))
+    bool digit = false;
+    for (int d = 0; d < 8; d++)
+      digit |= t == kDrawnDigitTop[d] || t == kDrawnDigitBottom[d];
+    if (digit ? !palace : name ? !file_select : (!de || t < kDrawnBigTop || t > kDrawnBigBottom + 3))
       continue;
     for (int k = 0; k < kDrawnTileCount; k++)
       if (kDrawnTiles[k].tile == t)

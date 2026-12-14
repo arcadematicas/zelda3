@@ -3,6 +3,8 @@
 #include "hud.h"
 #include "dungeon.h"
 #include "hd_fspalace.h"
+#include "hd_fsending.h"
+#include "nmi.h"
 #include "overworld.h"
 #include "load_gfx.h"
 #include "sprite.h"
@@ -976,13 +978,20 @@ void SpriteSfx_QueueSfx1WithPan(int k, uint8 a) {  // 8dbb6e
 }
 
 void SpriteSfx_QueueSfx2WithPan(int k, uint8 a) {  // 8dbb7c
-  if (sound_effect_1 == 0)
+  // the palace scenes of the ending: the GBA volume from where k is (none: silent)
+  int v = FsEnding_SfxVolume(k);
+  if (sound_effect_1 == 0 && v) {
     sound_effect_1 = a | Sprite_CalculateSfxPan(k);
+    g_sfx_vol[0] = v & 0x7f;
+  }
 }
 
 void SpriteSfx_QueueSfx3WithPan(int k, uint8 a) {  // 8dbb8a
-  if (sound_effect_2 == 0)
+  int v = FsEnding_SfxVolume(k);
+  if (sound_effect_2 == 0 && v) {
     sound_effect_2 = a | Sprite_CalculateSfxPan(k);
+    g_sfx_vol[1] = v & 0x7f;
+  }
 }
 
 uint8 Sprite_CalculateSfxPan(int k) {  // 8dbba1

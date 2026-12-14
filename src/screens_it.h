@@ -17,6 +17,9 @@ void ScreensIt_FileSelectAfterStripes(void);
 // Falso se resta il testo originale
 bool ScreensIt_EndingScene(int scene, const uint8 *orig, const uint8 *orig_end,
                            const uint8 **cur, const uint8 **end);
+// The captions of the palace scenes of the ending (hd_fsending.c), in the
+// same format: the number of the dungeon and its name, or the boss
+void ScreensIt_FsEndingCaption(int scene, const uint8 **cur, const uint8 **end);
 
 // Map entry of an ending or credits character: kEnding_MapData, or the mark
 // of a Spanish letter (codes from 160) put in the row above the letter

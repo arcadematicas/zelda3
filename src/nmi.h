@@ -12,6 +12,9 @@ void Joypad_IgnoreUntilReleased(uint8 l, uint8 h);
 extern uint8 joypad_lr2_last, filtered_joypad_lr2;
 // The sound_effect_2 of this frame plays at twice its volume (sent with it)
 extern bool g_sfx2_loud;
+// The volume of sound_effect_1 and sound_effect_2 of this frame, 1-127 of 128
+// (0: their own): the palace scenes of the ending (FsEnding_SfxVolume)
+extern uint8 g_sfx_vol[2];
 void NMI_DoUpdates();
 // With the game stopped under the options menu: Link's tiles and the palette
 // waiting for the next NMI uploaded now, so the frame behind shows them

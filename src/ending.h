@@ -72,6 +72,7 @@ void Credits_SpriteDraw_DrawShadow(int k);
 void EndSequence_DrawShadow2(int k);
 void Ending_Func2(int k, uint8 ain);
 void Credits_SpriteDraw_ActivateAndRunSprite(int k, uint8 a);
+void Credits_RunSpriteModule(int k, void (*fn)(int k));
 void Credits_SpriteDraw_PreexistingSpriteDraw(int k, uint8 a);
 void Credits_SpriteDraw_Single(int k, uint8 a, uint8 j);
 void Credits_SpriteDraw_SetShadowProp(int k, uint8 a);

@@ -1206,6 +1206,14 @@ void AgahnimWarpShadowFilter(int k) {  // 80ecca
   palette_filter_countdown = agahnim_pal_setting[k];
   darkening_or_lightening_screen = agahnim_pal_setting[k + 3];
   int t = kPaletteFilter_Agahnim_Tab[k] >> 1;
+  // Misc bug fixes (SNES bug): the filter steps the shown colours by the
+  // reference ones (aux), which must be Agahnim's. On top of Ganon's Tower the
+  // room's sprite palette 5 (Palette_Load_Sp5L, loaded just after
+  // Palette_LoadAgahnim) overwrites the reference of the clone with palette
+  // 5: its channels go below 0 and wrap round, so that clone takes wrong
+  // colours while turning from shadow to person and back
+  if (enhanced_features0 & kFeatures0_MiscBugFixes)
+    memcpy(&aux_palette_buffer[t + 1], HdArt_AgahnimPalette(kPalette_SpriteAux1 + 14 * 7), 7 * sizeof(uint16));
   for (int i = 0; i < 2; i++) {
     PaletteFilter_Range(t, t + 8);
     if (++palette_filter_countdown == 0x1f) {

@@ -1275,7 +1275,7 @@ static const MtWord kMtWordsEn[] = {
   {G, "House Of Lumberjacks"}, {G, "Tower of Hera"}, {G, "Tower Of Hera"},
   {G, "Tower of Ganon"}, {G, "Tower Of Ganon"}, {G, "Ganon's Tower"}, {G, "Agahnim's Tower"},
   {G, "East Palace"}, {G, "Eastern Palace"}, {G, "Desert Palace"}, {G, "Swamp Palace"},
-  {G, "Palace of Darkness"}, {G, "Misery Mire"}, {G, "Skull Woods"}, {G, "Ice Palace"},
+  {G, "Dark Palace"}, {G, "Misery Mire"}, {G, "Skull Woods"}, {G, "Ice Palace"},
   {G, "Thieves' Town"}, {G, "Turtle Rock"},
 };
 // Spanish (names of the Spanish dialogues)

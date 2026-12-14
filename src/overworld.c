@@ -25,6 +25,7 @@
 #include "hd_lumber.h"
 #include "hd_gbashop.h"
 #include "hd_fspalace.h"
+#include "hd_fsending.h"
 
 const uint16 kOverworld_OffsetBaseX[64] = {
   0,     0, 0x400, 0x600, 0x600, 0xa00, 0xa00, 0xe00,
@@ -814,8 +815,6 @@ void Module0F_SpotlightClose() {  // 829982
     Dungeon_PrepExitWithSpotlight();
   else
     Spotlight_ConfigureTableAndControl();
-  if (FsPalace_FinaleBlack())
-    INIDISP_copy = 0;
 
   if (!player_is_indoors) {
     if (BYTE(overworld_screen_index) == 0xf)
@@ -2509,6 +2508,8 @@ void LoadOverworldFromDungeon() {  // 82e4a3
   // the Palace of the Four Swords has no exit data: back where Link went in
   if ((dungeon_room_index != 0x104 && dungeon_room_index < 0x180 && dungeon_room_index >= 0x100) || FsPalace_ExitLikeHouse()) {
     LoadCachedEntranceProperties();
+  } else if (FsEnding_LoadExit()) {
+    // the places of the palace scenes of the ending (hd_fsending.c)
   } else {
 
     int k = 79;

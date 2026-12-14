@@ -13,7 +13,6 @@ enum {
 // The option, always on while Link is inside the palace
 bool FsPalace_On(void);
 void FsPalace_DoorwayDrawn(void);
-bool FsPalace_FinaleBlack(void);
 bool FsPalace_LinkInside(void);
 // Overworld: the door in the wall of the Pyramid (area 0x5B), drawn by
 // Overworld_FourSwordsPalace in overworld.c

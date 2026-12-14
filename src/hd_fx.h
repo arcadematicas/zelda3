@@ -278,6 +278,10 @@ void HdFx_GreyAfterRender(Ppu *ppu);
 void HdFx_DiveBeforeRender(Ppu *ppu);
 // Super bomba che si gonfia e si sgonfia come su GBA (scala della sua voce OAM)
 void HdFx_SuperBombBeforeRender(Ppu *ppu);
+// The big bombs of the ending after the palace (held or thrown by a Hinox):
+// the OAM entries drawn this frame, forgotten at the next one
+void HdFx_MarkBigBomb(int oam_index, int k);
+void HdFx_ClearBigBombs(void);
 // Nebbia del Bosco Perduto migliorata: prima del disegno della PPU toglie
 // quella del gioco, dopo la rimette nei registri; HdFx_Fog la disegna
 void HdFx_FogBeforeRender(Ppu *ppu);

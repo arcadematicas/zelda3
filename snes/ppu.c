@@ -1975,7 +1975,9 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
   int spritesLeft = 32 + 1, tilesLeft = 34 + 1;
   uint8 spriteSizes[2] = { kSpriteSizes[ppu->objSize][0], kSpriteSizes[ppu->objSize][1] };
   int extra_left_right = ppu->extraLeftRight;
-  if (ppu->renderFlags & kPpuRenderFlags_NoSpriteLimits)
+  // the palace scenes of the ending (objPrioGba) as on the GBA, which draws
+  // far more sprites on a line: the row of ten plants lost the last one's body
+  if ((ppu->renderFlags & kPpuRenderFlags_NoSpriteLimits) || ppu->objPrioGba)
     spritesLeft = tilesLeft = 1024;
   int tilesLeftOrg = tilesLeft;
   // Pixel della riga coperti dall'ombra del gioco (SpriteDraw_Shadow: casella
@@ -2042,6 +2044,7 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
     int paletteBase = 0x80 + 16 * ((oam1 & 0xe00) >> 9);
     int prio = SPRITE_PRIO_TO_PRIO(ppu->objOnTop ? 3 : (oam1 & 0x3000) >> 12, (oam1 & 0x800) == 0 && !ppu->objMathAll);
     PpuZbufType z = paletteBase + (prio << 8);
+    bool prio_gba = ppu->objPrioGba;
     uint8 cast = ppu->objCastShadow[(index >> 1) & 127];
     bool is_shadow = (oam1 >> 9 & 7) == 4 && ((oam1 & 0x1ff) == 0x6c || (oam1 & 0x1ff) == 0x38);
     const uint8 *ice = NULL;
@@ -2090,7 +2093,7 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
         int pixel = (bits >> 0) & 1 | (bits >> 7) & 2 | (bits >> 14) & 4 | (bits >> 21) & 8;
         int bx = sx + kPpuExtraLeftRight;
         PpuZbufType *dst = ppu->objBuffer.data + bx;
-        if (pixel != 0 && ((dst[0] & 0xff) == 0 || (game_shadow[bx] && !is_shadow))) {
+        if (pixel != 0 && ((dst[0] & 0xff) == 0 || (game_shadow[bx] && !is_shadow) || (prio_gba && (dst[0] >> 12) < (z >> 12)))) {
           dst[0] = z + (ice ? ice[pixel] : pixel);
           ppu->objShadowLine[bx] = cast;
           game_shadow[bx] = is_shadow;
@@ -2129,7 +2132,7 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
           } else if (pixel != 0 && hd_mark) {
             ppu->hdMarkLine[bx] = 1;  // even under a sprite in front of it
           }
-          if (pixel != 0 && ((dst[0] & 0xff) == 0 || (game_shadow[bx] && !is_shadow))) {
+          if (pixel != 0 && ((dst[0] & 0xff) == 0 || (game_shadow[bx] && !is_shadow) || (prio_gba && (dst[0] >> 12) < (z >> 12)))) {
             dst[0] = z + (ice ? ice[pixel] : pixel);
             ppu->objShadowLine[bx] = cast;
             game_shadow[bx] = is_shadow;

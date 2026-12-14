@@ -14,6 +14,7 @@
 #include "audio.h"
 #include "assets.h"
 #include "hd_light.h"
+#include "hd_fsending.h"
 #include "hd_fx.h"
 #include "hd_stats.h"
 #include "screens_it.h"
@@ -404,11 +405,13 @@ static void ConfigurePpuSideSpace() {
       extra_right = ow_scroll_vars0.xend - BG2HOFS_copy2;
       extra_bottom = ow_scroll_vars0.yend - BG2VOFS_copy2;
     }
-  } else if (mod == 7 && HdFx_EndingScene()) {
+  } else if (mod == 7 && HdFx_EndingScene() && !FsEnding_InScenes()) {
     // Ending room: the bands from its entrance data (Credits_LoadScene_Dungeon
     // loads it with Dungeon_LoadEntrance), not from the RAM, which can keep
     // the bounds of another room: then the other half of the tile map, never
-    // drawn, showed as stray pixels on the right
+    // drawn, showed as stray pixels on the right. The boss rooms after the
+    // palace have no SNES entrance: their bounds are set with them
+    // (FsEnding_LoadEntrance), the rule of the rooms below
     int i = WORD(which_entrance);
     const uint8 *rc = kEntranceData_relativeCoords + i * 8;
     int qm = kEntranceData_quadrant1[i] >> 5, qy = (kEntranceData_quadrant1[i] & 0xf) >> 1;
@@ -438,7 +441,7 @@ static void ConfigurePpuSideSpace() {
     extra_left = IntMax(BG2HOFS_copy2 - lx, 0);
     extra_right = IntMax(hx - BG2HOFS_copy2, 0);
     extra_bottom = IntMax(hy - BG2VOFS_copy2, 0);
-  } else if (mod == 26 && submodule_index >= 32) {
+  } else if (mod == 26 && !Credits_StepIsScene(submodule_index)) {
     // the last screen of the ending (the Triforce, the deaths, the end): its
     // sky and trees (BG2) fill the whole 64-column map, so they go on to the
     // edges; the texts stay in the middle
@@ -1143,7 +1146,7 @@ static int WrapInto(int v, int period, int bias, int lo) {
 // the screen, showed at its left edge: each piece goes to the side where a
 // figure of the scene is (Credits_SceneSpriteCount)
 static bool ResolveEndingSpriteX(Ppu *ppu) {
-  if (main_module_index != 26 || submodule_index >= 32 || !(submodule_index & 1) ||
+  if (main_module_index != 26 || !Credits_StepIsScene(submodule_index) || !(submodule_index & 1) ||
       ppu->extraLeftRight == 0 || ppu->objBiasX != 0 || ppu->objBiasY != 0)
     return false;
   int ox[16], n = Credits_SceneSpriteCount();
@@ -1460,6 +1463,7 @@ static void ZeldaDrawPpuFrameWith(uint8 *pixel_buffer, size_t pitch, uint32 rend
   // immagini delle aree, quindi gli sprite vanno sempre davanti
   g_zenv.ppu->objOnTop = HdWorld_BackgroundFromImages();
   g_zenv.ppu->objMathAll = HdFx_DarkCoversSprites();
+  g_zenv.ppu->objPrioGba = FsEnding_InScenes();
   HdFx_DarkPaletteFilterCheck();
   // old area of a scroll passage: what the area change loaded, before the
   // VRAM patches below

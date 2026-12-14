@@ -4,6 +4,7 @@
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
+#include "hd_fsending.h"
 #include "hd_fx.h"
 #include "hd_inv.h"
 #include "tile_detect.h"
@@ -26,6 +27,12 @@
 
 static bool FloorCovers(int x, int y);
 static int SuperBombScale(uint8 fc);
+static int SuperBombPulse(uint8 fc);
+// The big bombs of the ending after the palace drawn this frame: OAM entry
+// and the bomb sprite (-1: held by a Hinox, not lit)
+static uint8 g_big_bomb_oam[4];
+static int8 g_big_bomb_owner[4];
+static int g_num_big_bombs;
 
 const uint16 *Dungeon_GetObjectTiles(int subtype, int idx);
 
@@ -71,14 +78,16 @@ static inline void MarkSharp(uint32 *p) {
 // - Triforce room (module 25): a special area (11), shown from step 5 on
 //   (steps 2-4 load it with the screen off);
 // - ending (26): steps 0-31 show the places of the world, outdoors or in a
-//   room (2-3 Sanctuary, 20-21 fairy fountain, 22-23 smithy).
+//   room (2-3 Sanctuary, 20-21 fairy fountain, 22-23 smithy); after the
+//   Palace of the Four Swords also steps 0x28-0x4B (hd_fsending.c), the
+//   boss rooms from 0x3A.
 int HdFx_EndingScene(void) {
   int sub = submodule_index;
   if (main_module_index == 25)
     return subsubmodule_index >= 5 ? 11 : 0;
-  if (main_module_index != 26 || sub >= 32)
+  if (main_module_index != 26 || !Credits_StepIsScene(sub))
     return 0;
-  return sub == 2 || sub == 3 || (sub >= 20 && sub <= 23) ? 7 : 9;
+  return Credits_SceneIndoors(sub) ? 7 : 9;
 }
 
 // Agahnim beaten (module 21), steps 1-4: the mirror waves the screen and
@@ -109,7 +118,7 @@ bool HdFx_InGameplay(int *mod_out) {
   // ending (26), even steps: the next place is being loaded with the screen
   // black, and its tile map still holds the previous place (a room's tiles
   // read as outdoor map16 numbers went past the end of the map8 table)
-  if (main_module_index == 26 && submodule_index < 32 && !(submodule_index & 1))
+  if (main_module_index == 26 && Credits_StepIsScene(submodule_index) && !(submodule_index & 1))
     return false;
   return mod == 7 || mod == 9 || mod == 11;
 }
@@ -1083,7 +1092,8 @@ static bool SpawnFuse(float tx, float ty, bool low, int seed) {
 // tip is 14 right of and 2 down from it. The blasts with no bomb (sprite_C
 // 3, Sprite_SpawnSuperficialBombBlast: Helmasaur's mask...) have no fuse
 static void SpawnFuseSmoke(void) {
-  if (submodule_index)
+  // (the scenes of the ending after the palace run in its steps)
+  if (submodule_index && !FsEnding_InScenes())
     return;
   for (int k = 0; k < kAncilla_Slots; k++) {
     if (ancilla_type[k] != 7 || ancilla_item_to_link[k] != 0 || g_bomb_frozen[k])
@@ -1102,6 +1112,9 @@ static void SpawnFuseSmoke(void) {
     // on the ground, carried or thrown (9, 10); frozen by the Ice Rod
     // (sprite_unk5, SpriteBomb_Frozen) the fuse is out
     if (sprite_state[k] < 9 || sprite_type[k] != 0x4a || sprite_C[k] != 1 || sprite_unk5[k])
+      continue;
+    // the big bomb a Hinox throws in the ending: its own fuse, below
+    if (sprite_graphics[k] == 1 && FsEnding_InScenes())
       continue;
     float tx = (float)Sprite_GetX(k) + 14;
     float ty = (float)(Sprite_GetY(k) - sprite_z[k]) + 2;
@@ -1132,6 +1145,23 @@ static void SpawnFuseSmoke(void) {
       float tx = BG2HOFS_copy2 + mx + dx * f - 0.5f, ty = BG2VOFS_copy2 + my - 5.5f * f - 0.5f;
       SpawnFuse(tx, ty, false, 2 * kAncilla_Slots + 16);
     }
+  }
+  // The big bomb a Hinox throws in the ending after the palace: lit as the
+  // other bombs, its fuse as the follower's (not mirrored)
+  for (int j = 0; j < g_num_big_bombs && FsEnding_InScenes(); j++) {
+    int k = g_big_bomb_owner[j], i = g_big_bomb_oam[j];
+    if (k < 0 || sprite_state[k] < 9 || sprite_type[k] != 0x4a)
+      continue;
+    const OamEnt *o = (const OamEnt *)&g_ram[0x800] + i;
+    if (o->charnum != 0x22 || o->y == 0xf0)
+      continue;
+    int x9 = o->x | (bytewise_extended_oam[i] & 1) << 8;
+    if (x9 >= 0x180)
+      x9 -= 512;
+    float f = (enhanced_features0 & kFeatures0_GbaMinorFixes) ? SuperBombPulse(frame_counter) / 256.0f : 1.0f;
+    float mx = x9 + 8.0f, my = o->y + 1 + 8.0f;
+    SpawnFuse(BG2HOFS_copy2 + mx + 5.5f * f - 0.5f, BG2VOFS_copy2 + my - 5.5f * f - 0.5f,
+              false, k + kAncilla_Slots);
   }
 }
 
@@ -1616,6 +1646,12 @@ static void TrackMovingBg1(int room) {
   } else if ((dx != g_bg1_dx || dy != g_bg1_dy)) {
     g_bg1_moves = true;
   }
+  // The room's layer effect already says BG1 moves by itself (2 scrolling
+  // floors or walls, 4 Trinexx's body): before it moves (the start of the
+  // fight, the ending scene where the body stays still) its tiles are not
+  // windows either
+  if (dung_hdr_collision_2 == 2 || dung_hdr_collision_2 == 4)
+    g_bg1_moves = true;
 }
 
 static void ScanWindows() {
@@ -2339,6 +2375,10 @@ static void StepLightning(int steps) {
     if (v > f)
       f = v;
   }
+  // Fewer flashes (VC): as faint as the VC's flash, which adds 2 instead of
+  // 14 to the colours (Filter_Majorly_Whiten_Color)
+  if (enhanced_features0 & kFeatures0_DimFlashes)
+    f *= 2.0f / 14.0f;
   g_flash = f, g_flash_rise = false;
 }
 
@@ -2940,7 +2980,7 @@ void HdFx_AfterLight(uint8 *pixels, int pitch, int width, int height, int bias_x
       SpawnEmbers(cam_x, cam_y, ext);
     if (g_config.fx_whirlpool && mod == 9)
       SpawnWhirlpoolSparkles();
-    if (g_config.fsa_items && (mod == 9 || mod == 7))
+    if (g_config.fsa_items && (mod == 9 || mod == 7 || FsEnding_InScenes()))
       SpawnFuseSmoke();
     if (g_config.fx_heat && (mod == 9 || mod == 7))
       StepPortals(cam_x, cam_y + 1, ext, width, height, s == 0);
@@ -4199,7 +4239,8 @@ bool HdFx_ShadowMarks(Ppu *ppu, int height, const uint8 *owner, const uint8 *lin
   // The ending's characters (ending.c marks their entries): their sprite
   // state and type are leftovers, so only the air mark counts (birds, the
   // ones that hop or rise: g_sprite_hop_age)
-  bool ending = main_module_index == 26;
+  // (the palace scenes run the game's own enemies: the rule of the game)
+  bool ending = main_module_index == 26 && !FsEnding_InScenes();
   bool ground[16];
   for (int k = 0; k < 16; k++)
     ground[k] = ending ? !g_sprite_hop_age[k] && sprite_z[k] == 0 &&
@@ -4482,6 +4523,12 @@ void HdFx_DiveBeforeRender(Ppu *ppu) {
 // posata, nell'ultimo secondo prima dello scoppio cresce da 1x a 2x
 // The size of the super bomb (256 = 1x) for frame_counter fc, around the
 // middle of its 16x16 picture; 0 when it is not scaled (GBA fixes off)
+// The GBA swelling and shrinking: (288 -/+ sine / 4) / 256, 256 frames
+static int SuperBombPulse(uint8 fc) {
+  int v = (int)(256 * sinf((fc & 127) * 3.14159265f / 128)) >> 2;
+  return fc & 128 ? 288 + v : 288 - v;
+}
+
 static int SuperBombScale(uint8 fc) {
   if (!(enhanced_features0 & kFeatures0_GbaMinorFixes))
     return 0;
@@ -4489,14 +4536,34 @@ static int SuperBombScale(uint8 fc) {
   if (super_bomb_indicator_unk2 <= 1) {
     s = 512 - super_bomb_indicator_unk1 * 256 / 62;
   } else {
-    int v = (int)(256 * sinf((fc & 127) * 3.14159265f / 128)) >> 2;
-    s = fc & 128 ? 288 + v : 288 - v;
+    s = SuperBombPulse(fc);
   }
   return IntMax(s, 1);
 }
 
+void HdFx_MarkBigBomb(int oam_index, int k) {
+  if (g_num_big_bombs < 4 && oam_index >= 0 && oam_index < 128) {
+    g_big_bomb_oam[g_num_big_bombs] = (uint8)oam_index;
+    g_big_bomb_owner[g_num_big_bombs++] = (int8)k;
+  }
+}
+
+void HdFx_ClearBigBombs(void) {
+  g_num_big_bombs = 0;
+}
+
 void HdFx_SuperBombBeforeRender(Ppu *ppu) {
   memset(ppu->objScale, 0, sizeof(ppu->objScale));
+  // the ending after the palace (GBA 0x8116afc there too): it only swells
+  // and shrinks, with the GBA fixes; without them it stays as it is
+  if (FsEnding_InScenes() && (enhanced_features0 & kFeatures0_GbaMinorFixes)) {
+    for (int j = 0; j < g_num_big_bombs; j++) {
+      int i = g_big_bomb_oam[j];
+      if ((ppu->oam[i * 2 + 1] & 0xff) == 0x22)
+        ppu->objScale[i] = (uint16)SuperBombPulse(frame_counter);
+    }
+    return;
+  }
   if (follower_indicator != 13 ||
       g_super_bomb_oam >= 128 || (ppu->oam[g_super_bomb_oam * 2 + 1] & 0xff) != 0x22)
     return;

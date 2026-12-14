@@ -619,6 +619,7 @@ void MsuPlayer_Mix(MsuPlayer *mp, int16 *audio_buffer, int audio_samples) {
 struct ApuWriteEnt {
   uint8 ports[4];
   uint8 loud3;  // the sound written to port 3 plays louder (g_spc_port3_loud)
+  uint8 vol[4];  // the volume of the sounds written to ports 2 and 3 (g_spc_port_vol)
 };
 static struct ApuWriteEnt g_apu_write_ents[16], g_apu_write;
 static uint8 g_apu_write_ent_pos, g_apu_write_count, g_apu_total_write;
@@ -628,6 +629,10 @@ void zelda_apu_write(uint32_t adr, uint8_t val) {
 
 void zelda_apu_write_loud3(uint8_t val) {
   g_apu_write.loud3 = val;
+}
+
+void zelda_apu_write_vol(int port, uint8_t val) {
+  g_apu_write.vol[port & 3] = val;
 }
 
 void ZeldaPushApuState() {
@@ -644,6 +649,7 @@ static void ZeldaPopApuState() {
     struct ApuWriteEnt *e = &g_apu_write_ents[(g_apu_write_ent_pos - g_apu_write_count--) & 0xf];
     memcpy(g_zenv.player->input_ports, e->ports, 4);
     g_spc_port3_loud = e->loud3;
+    memcpy(g_spc_port_vol, e->vol, 4);
   }
 }
 

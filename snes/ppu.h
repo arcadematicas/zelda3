@@ -76,6 +76,12 @@ struct Ppu {
   // Color math on the sprites of every palette, not only 4-7 (the dark rooms
   // of the GBA palace cover all the sprites with their darkness)
   bool objMathAll;
+  // Sprites ordered as on the GBA: where two overlap, the one with the higher
+  // priority is in front, the OAM slot decides only between equal ones (the
+  // SNES takes the first slot, then its priority puts it under the
+  // backgrounds: a piece in front with priority 0 hid a boss behind it),
+  // and with no limit of sprites on a line
+  bool objPrioGba;
   // Sprite-only copies (hd_world.c): each pixel also carries its priority
   // level in bits 28-31 (bits 12-15 of the z-buffer: 2, 6, 10 or 14), to put
   // it behind the high-priority tiles of the backgrounds drawn elsewhere

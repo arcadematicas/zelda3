@@ -636,7 +636,10 @@ static bool SpriteLight(const HdShownSprite *s, float *radius, int *kind) {
   case 0x80: *radius = 30; return true;  // serpente di fuoco
   case 0x87: *radius = 30; return true;  // fiamma dei Kodongo
   case 0xcc: *radius = 48; return true;  // testa di fuoco di Trinexx
-  case 0xcd: *radius = 48; *kind = kLitCold; return true;  // Trinexx's ice head
+  case 0xcd:  // Trinexx's ice head; its breath (sprite_E set) gives no light, as ice
+    if (s->k >= 0 && sprite_E[s->k])
+      return false;
+    *radius = 48; *kind = kLitCold; return true;
   case 0x7b: *radius = 36; *kind = kLitCold; return true;  // sfere di energia di Agahnim
   }
   // the rest depends on the state of the sprite: only the game's own sprites
@@ -708,7 +711,7 @@ static bool SpriteLight(const HdShownSprite *s, float *radius, int *kind) {
 // Fire and ice drawn by the game as garnishes (small effects apart from the
 // sprites, Garnish_ExecuteSingle): Ganon's floor flames (0x10) and the
 // withering ones (0x11, dimmer as they shrink), Trinexx's fire breath
-// (0x0e) and ice breath (0x0c, cold), the Fire Snake's tail (0x01). Same
+// (0x0e), the Fire Snake's tail (0x01); not the ice breath (0x0c). Same
 // warm light as the fire sprites; embers only from Ganon's flames. The rings
 // left behind by Mothula's beam (0x02) give the beam's red light, dimmer as
 // they vanish: the sprite is only the first ring. The trails of the eye
@@ -717,7 +720,8 @@ static void CollectGarnishLights(bool dark, int ext, int cam_x, int cam_y, float
   float m = dark ? 1.3f : 1.0f;
   for (int k = 0; k < 30; k++) {
     int type = garnish_type[k];
-    if (type != 0x01 && type != 0x02 && type != 0x0c && type != 0x0e && type != 0x10 && type != 0x11)
+    // the ice breath (0x0c) gives no light: ice does not glow (user request)
+    if (type != 0x01 && type != 0x02 && type != 0x0e && type != 0x10 && type != 0x11)
       continue;
     // drawn at (x, y - 16) from the camera (Garnish_ReturnIfPrepFails):
     // centre of the 16x16 picture, or of the 8x8 one (0x0e) / 16x8 one (0x11)
@@ -747,11 +751,6 @@ static void CollectGarnishLights(bool dark, int ext, int cam_x, int cam_y, float
     case 0x02: {
       float a = garnish_countdown[k] / 16.0f;  // 16 -> 0 while the ring lasts
       AddLight(x, y, 30 * m, 0.45f * a * m, 0.12f * a * m, 0.15f * a * m);
-      break;
-    }
-    case 0x0c: {
-      float a = HdFx_Clamp01(garnish_countdown[k] / 32.0f);  // fades at the end
-      AddLight(x, y, 26 * m, 0.28f * a * m, 0.38f * a * m, 0.70f * a * m);
       break;
     }
     }

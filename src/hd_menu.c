@@ -858,7 +858,7 @@ static const char *Tr(const char *it) {
     { "Castello di Sabbia", "Desert Palace" },
     { "Sala superiore del castello", "Agahnim's Tower" },
     { "Dedalo d'Acqua", "Swamp Palace" },
-    { "Palazzo Cupo", "Palace of Darkness" },
+    { "Palazzo Cupo", "Dark Palace" },
     { "Malapalude", "Misery Mire" },
     { "Bosco d'Ossa", "Skull Woods" },
     { "Forte Ghiaccio", "Ice Palace" },
@@ -1813,8 +1813,6 @@ static bool GfxAvailable(int id) {
     return false;  // the sharp Triforce and the shaders are drawn by OpenGL only
   if (id == 19 && g_config.link_graphics)
     return false;  // blond Link: not with a custom Link (chosen in the launcher)
-  if (id == 11 && (g_config.features0 & kFeatures0_DimFlashes))
-    return false;  // pioggia e lampi: non con meno flash VC (con GBA si')
   if (id == 15 && g_zenv.ppu->extraLeftRight == 0)
     return false;  // suggerimenti dei tasti: solo schermo largo
   return true;
@@ -2271,9 +2269,6 @@ static void Activate(int id, int dir) {
       SetFeature(kFeatures0_DimFlashes | kFeatures0_DimFlashesGba, false);
       SetFeature(bit, on);
       Palette_ApplyDimFlashFloor((g_config.features0 & kFeatures0_DimFlashes) != 0);
-      // con meno flash VC niente pioggia e lampi migliorati (con GBA restano)
-      if (on && bit == kFeatures0_DimFlashes)
-        g_config.fx_rain = false;
     } else if (id >= 7 && id <= 17) {
       bool *opt[11] = { &g_config.fx_heat, &g_config.fx_window_rays, &g_config.fx_item_glow,
                        &g_config.fx_fog, &g_config.fx_rain, &g_config.fx_menu_blur,

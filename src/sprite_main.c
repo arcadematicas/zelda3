@@ -20,6 +20,7 @@
 #include "hd_gbashop.h"
 #include "assets.h"
 #include "hd_fspalace.h"
+#include "hd_fsending.h"
 #include "hd_lumber.h"
 
 #define byte_7FFE01 (*(uint8*)(g_ram+0x1FE01))
@@ -4538,7 +4539,18 @@ static bool SpriteBomb_Frozen(int k) {
 void SpriteBomb_ExplosionIncoming(int k) {  // 85bed3
   if (sprite_E[k])
     sprite_obj_prio[k] |= 48;
-  SpriteDraw_SingleLarge(k);
+  if (sprite_graphics[k] == 1 && main_module_index == 0x1a) {
+    // the big bomb a Hinox throws in the ending after the palace (GBA)
+    // its flags give palette 6: 0x04 makes it 4, the palette of the follower
+    static const DrawMultipleData kBigBombDmd = {0, 0, 0x0422, 2};
+    PrepOamCoordsRet info;
+    HdFx_MarkBigBomb((int)(GetOamCurPtr() - oam_buf), k);
+    Sprite_DrawMultiple(k, &kBigBombDmd, 1, &info);
+    if (sprite_flags3[k] & 0x10)
+      SpriteDraw_Shadow(k, &info);
+  } else {
+    SpriteDraw_SingleLarge(k);
+  }
   if (sprite_unk5[k] && SpriteBomb_Frozen(k))
     return;
   if (sprite_hit_timer[k] || sprite_delay_aux1[k] == 1) {
@@ -7479,6 +7491,10 @@ void SpriteModule_Initialize(int k) {  // 86864d
   kSpritePrep_Main[sprite_type[k]](k);
 }
 
+void SpritePrep_ByType(int k) {
+  kSpritePrep_Main[sprite_type[k]](k);
+}
+
 void SpritePrep_Mantle(int k) {  // 868841
   sprite_y_lo[k] += 3;
   sprite_x_lo[k] += 8;
@@ -8943,6 +8959,13 @@ void Sprite_12_Moblin(int k) {  // 8698e4
   static const uint8 kMoblin_Gfx[4] = {6, 4, 0, 2};
   int j;
   Moblin_Draw(k);
+  if (main_module_index == 0x1a) {
+    // in the ending after the palace (as the GBA does it): the distress
+    // marks around its head, 16 pixels above its shadow (10 below its
+    // feet, the height left out)
+    Sprite_DrawDistress_custom(cur_sprite_x - BG2HOFS_copy2,
+                               cur_sprite_y + 10 - BG2VOFS_copy2 - 16, frame_counter);
+  }
   if (Sprite_ReturnIfInactive(k))
     return;
   if (Sprite_ReturnIfRecoiling(k))
@@ -9203,8 +9226,16 @@ void Sprite_22_Ropa(int k) {  // 869e1f
   switch(sprite_ai_state[k]) {
   case 0:  // stationary
     if (!sprite_delay_main[k]) {
-      Sprite_ApplySpeedTowardsLink(k, 16);
-      sprite_z_vel[k] = (GetRandomNumber() & 15) + 20;
+      if (main_module_index == 0x1a) {
+        // in the ending (the scene after the palace, as the GBA does it): it
+        // jumps on the spot, always as high, so the row makes a wave (their
+        // delays). The ending runs it with submodule_index 0: the module only
+        sprite_x_vel[k] = sprite_y_vel[k] = 0;
+        sprite_z_vel[k] = 0x1b;
+      } else {
+        Sprite_ApplySpeedTowardsLink(k, 16);
+        sprite_z_vel[k] = (GetRandomNumber() & 15) + 20;
+      }
       sprite_ai_state[k]++;
     }
     break;
@@ -9244,6 +9275,68 @@ void Ropa_Draw(int k) {  // 869ee5
 
 }
 
+// In the ending after the palace (GBA 0x80ec984): the Hinoxes stand and
+// throw bombs to each other, the one in slot 4 throws the big bomb straight
+// up and catches it again; a bomb that comes to one is caught
+static void Hinox_FsEnding(int k) {
+  static const uint8 kHinox_StandGfx[4] = {6, 4, 0, 2};
+  static const uint8 kHinox_Gfx[8] = {11, 10, 8, 9, 7, 5, 1, 3};
+  static const int8 kHinox_BombX[4] = {8, -8, -13, 13};
+  static const int8 kHinox_BombY[4] = {-11, -11, -16, -16};
+  static const int8 kHinox_BombXvel[4] = {24, -24, 0, 0};
+  static const int8 kHinox_BombYvel[4] = {0, 0, 24, -24};
+  if (sprite_ai_state[k] == 0) {
+    sprite_graphics[k] = kHinox_StandGfx[sprite_D[k]] + (sprite_subtype2[k] & 1);
+    for (int j = 15; j >= 0; j--) {
+      if (j == k || !sprite_state[j] || sprite_type[j] != 0x4a)
+        continue;
+      if ((uint16)(Sprite_GetX(k) - Sprite_GetX(j) + 12) > 0x1f ||
+          (uint16)(Sprite_GetY(k) - (Sprite_GetY(j) - sprite_z[j]) + 12) > 0x1f)
+        continue;
+      sprite_state[j] = 0;
+      sprite_ai_state[k]++;
+      sprite_delay_main[k] = 0x40;
+      SpriteSfx_QueueSfx2WithPan(k, 0x21);
+      break;
+    }
+    return;
+  }
+  bool big = (k == 4);
+  uint8 t = sprite_delay_main[k];
+  if (!t) {
+    sprite_ai_state[k] = 0;
+    sprite_delay_main[k] = 2;
+    return;
+  }
+  if (t != 0x20) {
+    // 12: holding the big bomb up
+    sprite_graphics[k] = (t > 0x20 && big) ? 12 : kHinox_Gfx[sprite_D[k] + (t < 0x20 ? 4 : 0)];
+    return;
+  }
+  SpriteSpawnInfo info;
+  int j = Sprite_SpawnDynamically(k, 0x4a, &info);
+  if (j < 0) {
+    sprite_delay_main[k]++;  // again at the next frame
+    return;
+  }
+  Sprite_TransmuteToBomb(j);
+  int i = sprite_D[k];
+  Sprite_SetX(j, info.r0_x + kHinox_BombX[i]);
+  Sprite_SetY(j, info.r2_y + kHinox_BombY[i]);
+  sprite_x_vel[j] = kHinox_BombXvel[i];
+  sprite_y_vel[j] = kHinox_BombYvel[i];
+  sprite_z_vel[j] = 0x28;
+  sprite_delay_aux1[j] = 0xff;  // it does not go off
+  sprite_defl_bits[j] |= 0x80;
+  sprite_oam_flags[j] = 4;
+  if (big) {
+    sprite_graphics[j] = 1;  // the big bomb
+    sprite_oam_flags[j] = 0xc;
+    sprite_x_vel[j] = sprite_y_vel[j] = 0;
+    sprite_z_vel[j] = 0x40;
+  }
+}
+
 void Sprite_11_Hinox(int k) {  // 869f05
   Hinox_Draw(k);
   if (Sprite_ReturnIfInactive(k))
@@ -9256,6 +9349,10 @@ void Sprite_11_Hinox(int k) {  // 869f05
   if (Sprite_ReturnIfRecoiling(k))
     return;
   Sprite_CheckDamageToAndFromLink(k);
+  if (main_module_index == 0x1a) {
+    Hinox_FsEnding(k);
+    return;
+  }
   switch(sprite_ai_state[k]) {
   case 0:  // select dir
     if (!sprite_delay_main[k]) {
@@ -9394,6 +9491,20 @@ void Hinox_Draw(int k) {  // 86a1f9
   static const uint8 kHinoxNum[12] = { 4, 4, 4, 4, 3, 3, 3, 3, 5, 5, 4, 4 };
   static const uint8 kHinoxOffs[12] = { 0, 4, 8, 12, 16, 19, 22, 25, 28, 33, 38, 42 };
   int j = sprite_graphics[k];
+  if (j == 12) {
+    // the ending after the palace (GBA): as 8, the big bomb held up
+    static const DrawMultipleData kHinox_BigBombDmd[5] = {
+      {-13, -16, 0x0922, 2},
+      {  0, -13, 0x0600, 2},
+      { -8,  -5, 0x0620, 2},
+      {  8,  -5, 0x4624, 2},
+      {  0,   1, 0x0606, 2},
+    };
+    HdFx_MarkBigBomb((int)(GetOamCurPtr() - oam_buf), -1);
+    Sprite_DrawMultiple(k, kHinox_BigBombDmd, 5, &info);
+    SpriteDraw_Shadow(k, &info);
+    return;
+  }
   Sprite_DrawMultiple(k, &kHinox_Dmd[kHinoxOffs[j]], kHinoxNum[j], &info);
   SpriteDraw_Shadow(k, &info);
 }
@@ -12298,6 +12409,12 @@ void Sprite_08_Octorok(int k) {  // 86d377
       sprite_ai_state[k]++;
       sprite_delay_main[k] = (GetRandomNumber() & 0x3f) + 48;
       sprite_D[k] = sprite_delay_main[k] & 3;
+      // the GBA, in the ending of the Palace of the Four Swords: a fixed walk,
+      // back the other way (its preparation gives them up or down)
+      if (main_module_index == 0x1a) {
+        sprite_delay_main[k] = 0x4f;
+        sprite_D[k] = j ^ 1;
+      }
     } else {
       switch (sprite_type[k]) {
       case 8:  // normal
@@ -13726,8 +13843,8 @@ void SpriteDraw_Pikit_Loot(int k, PrepOamCoordsRet *info) {  // 8dd858
   if (!sprite_G[k])
     return;
   int g = sprite_G[k] - 1;
-  if (g == 3)
-    g = sprite_subtype[k] + 2;
+  if (g == 3)  // 8 bits, as the SNES adds them (a leftover subtype wraps)
+    g = (uint8)(sprite_subtype[k] + 2);
   Oam_AllocateFromRegionC(0x10);
   OamEnt *oam = GetOamCurPtr();
   for (int i = 3; i >= 0; i--, oam++) {
@@ -14597,6 +14714,23 @@ void Sprite_D0_Lynel(int k) {  // 9d866a
     return;
   sprite_D[k] = Sprite_DirectionToFaceLink(k, NULL);
   Sprite_CheckDamageToAndFromLink(k);
+  if (main_module_index == 0x1a) {
+    // the GBA, in the ending of the Palace of the Four Swords: it stays on
+    // the spot looking down, walking, and every 128 frames (one after the
+    // other) spits a fireball
+    sprite_D[k] = 2;
+    if (frame_counter & 1)
+      sprite_subtype2[k]++;
+    if (!((k << 3) + frame_counter & 0x7f)) {
+      sprite_delay_main[k] = 16;
+      int j = Sprite_SpawnFirePhlegm(k);
+      if (j >= 0 && link_shield_type != 3)
+        sprite_flags5[j] = 0;
+      Sprite_CheckTileCollision(k);
+    }
+    sprite_graphics[k] = kLynel_Gfx[sprite_subtype2[k] & 4 | sprite_D[k]];
+    return;
+  }
   switch(sprite_ai_state[k]) {
   case 0:  // target
     if (!sprite_delay_main[k]) {
@@ -15585,7 +15719,8 @@ void SpritePrep_Swamola_InitializeSegments(int k) {  // 9d9c80
   int j;
 
   // The snes code uses the wrong bank.. Causes glitches with lanmolas in misery mire
-  if (enhanced_features0 & kFeatures0_MiscBugFixes) {
+  // the GBA ending of the Palace of the Four Swords has the right table
+  if ((enhanced_features0 & kFeatures0_MiscBugFixes) || main_module_index == 0x1a) {
     j = k * 32;
   } else {
     static const uint8 kBuggySwamolaLookup[6] = { 0x1c, 0xa9, 0x03, 0x9d, 0x90, 0x0d };  // wrong bank
@@ -15625,8 +15760,17 @@ void Sprite_CF_Swamola(int k) {  // 9d9cb0
   case 0: {  // emerge
     if (!sprite_delay_main[k] && (j = kSwamola_Target_Dir[GetRandomNumber() & 7]) != sprite_D[k]) {
       int t = (sprite_B[k] << 8 | sprite_A[k]) + kSwamola_Target_X[j];
+      int ty = (sprite_head_dir[k] << 8 | sprite_C[k]) + kSwamola_Target_Y[j];
+      if (main_module_index == 0x1a) {
+        // GBA ending of the Palace of the Four Swords: the Swamola swims
+        // 0xC0 across from its origin, toward the other column
+        t = sprite_B[k] << 8 | sprite_A[k];
+        if (sprite_B[k] == 0 ? sprite_x_hi[k] == 0 : sprite_x_hi[k] != 0)
+          t += sprite_B[k] == 0 ? 0xc0 : -0xc0;
+        ty = sprite_head_dir[k] << 8 | sprite_C[k];
+      }
       swamola_target_x_lo[k] = t, swamola_target_x_hi[k] = t >> 8;
-      t = (sprite_head_dir[k] << 8 | sprite_C[k]) + kSwamola_Target_Y[j];
+      t = ty;
       swamola_target_y_lo[k] = t, swamola_target_y_hi[k] = t >> 8;
       sprite_ai_state[k] = 1;
       sprite_x_vel[k] = sprite_y_vel[k] = 0;
@@ -15977,7 +16121,8 @@ void Sprite_Blind_Blind_Blind(int k) {  // 9da2d2
     if (sprite_delay_aux2[k] == 0) {
       sprite_C[k]++;
       sprite_delay_aux2[k] = 96;
-    } else if (sprite_delay_aux2[k] == 80) {
+    } else if (sprite_delay_aux2[k] == 80 && main_module_index != 0x1a) {
+      // the GBA ending of the Palace of the Four Swords: no words of the maiden
       dialogue_message_index = 0x123;
       Sprite_ShowMessageMinimal();
     } else if (sprite_delay_aux2[k] == 24) {
@@ -17802,26 +17947,38 @@ void Thief_SpillItems(int k) {  // 9dcb30
     } else {
       j = link_rupees_goal;
     }
-    if (!j)
+    // GBA, in the ending of the Palace of the Four Swords: the thieves spill
+    // items of their own (nothing is taken from Link), straight to the side,
+    // and the loop goes on past a kind Link has none of or a full table
+    bool fs_ending = main_module_index == 0x1a;
+    if (!j) {
+      if (fs_ending)
+        continue;
       return;
+    }
     SpriteSpawnInfo info;
     j = Sprite_SpawnDynamicallyEx(k, kThiefSpawn_Items[byte_7E0FB6], &info, 7);
-    if (j < 0)
+    if (j < 0) {
+      if (fs_ending)
+        continue;
       return;
+    }
+    Sprite_SetX(j, link_x_coord);
+    Sprite_SetY(j, link_y_coord);
+    sprite_z_vel[j] = 0x18;
+    sprite_x_vel[j] = kThiefSpawn_Xvel[tmp_counter];
+    sprite_y_vel[j] = fs_ending ? 0 : kThiefSpawn_Yvel[tmp_counter];
+    sprite_delay_aux4[j] = 32;
+    sprite_head_dir[j] = 1;
+    sprite_stunned[j] = 255;
+    if (fs_ending)
+      continue;
     if (byte_7E0FB6 == 1)
       link_num_arrows--;
     else if (byte_7E0FB6 == 2)
       link_item_bombs--;
     else
       link_rupees_goal--;
-    Sprite_SetX(j, link_x_coord);
-    Sprite_SetY(j, link_y_coord);
-    sprite_z_vel[j] = 0x18;
-    sprite_x_vel[j] = kThiefSpawn_Xvel[tmp_counter];
-    sprite_y_vel[j] = kThiefSpawn_Yvel[tmp_counter];
-    sprite_delay_aux4[j] = 32;
-    sprite_head_dir[j] = 1;
-    sprite_stunned[j] = 255;
   } while (!sign8(--tmp_counter));
 }
 
@@ -20310,6 +20467,11 @@ void KingHelmasaur_OperateTail(int k, PrepOamCoordsRet *info) {  // 9e8920
     oam->y = y;
     oam->charnum = (i == overlord_gen2[3]) ? 0xe4 : 0xac;
     oam->flags = info->flags ^ 0x1b;
+    // In the GBA ending scene the boss has priority 0x30, which the xor above
+    // turns into 0x20 for the tail alone: it went under the walls. The GBA
+    // shows the whole boss over them, the tail included
+    if (main_module_index == 0x1a)
+      oam->flags |= 0x30;
 
     if (!countdown_for_blink && sprite_anim_clock[k]) {
       if ((uint8)(link_x_coord - BG2HOFS_copy2 - x + 12) < 24 &&
@@ -20384,8 +20546,11 @@ void Sprite_AA_Pikit(int k) {  // 9e8bbf
     if (!sprite_delay_main[k]) {
       int j;
       sprite_ai_state[k]++;
-      if (++sprite_C[k] == 4) {
-        sprite_C[k] = 0;
+      if (++sprite_C[k] == 4 || main_module_index == 0x1a) {
+        // in the ending after the palace (as the GBA does it) every jump
+        // goes for the one it is after
+        if (sprite_C[k] == 4)
+          sprite_C[k] = 0;
         j = Sprite_DirectionToFaceLink(k, NULL);
       } else {
         j = GetRandomNumber() & 3;
@@ -20438,6 +20603,13 @@ void Sprite_AA_Pikit(int k) {  // 9e8bbf
         (uint16)(cur_sprite_x + xo - link_x_coord + 12) < 24 &&
         (uint16)(cur_sprite_y + yo - link_y_coord + 12) < 32 &&
         sprite_delay_main[k] < 46) {
+      if (main_module_index == 0x1a) {
+        // in the ending after the palace (as the GBA does it): the tongue
+        // hits the Moblin and comes back with something, nobody loses it
+        SpriteSfx_QueueSfx3WithPan(k, 8);
+        sprite_E[k] = sprite_G[k] = (GetRandomNumber() & 3) + 1;
+        break;
+      }
       sound_effect_1 = Link_CalculateSfxPan() | 0x26;
       j = (GetRandomNumber() & 3) + 1;
       sprite_E[k] = sprite_G[k] = j;
@@ -24250,8 +24422,11 @@ void Sprite_7A_Agahnim(int k) {  // 9ed330
   }
   case 6:
     if (!sprite_delay_main[k]) {
-      dialogue_message_index = 0x141;
-      Sprite_ShowMessageMinimal();
+      // the GBA, in the ending of the Palace of the Four Swords: no message
+      if (main_module_index != 0x1a) {
+        dialogue_message_index = 0x141;
+        Sprite_ShowMessageMinimal();
+      }
       sprite_ai_state[k]++;
       sprite_delay_main[k] = 80;
     }
@@ -24982,6 +25157,7 @@ void Sprite_B6_Kiki(int k) {  // 9ee2ef
   case 1: Kiki_OfferEntranceService(k); break;
   case 2: Kiki_OfferInitialService(k); break;
   case 3: Kiki_Flee(k); break;
+  case 4: FsEnding_KikiRupees(k); break;  // the ending after the palace (GBA)
   }
 }
 
@@ -25541,7 +25717,9 @@ void SpawnBully(int k) {  // 9eedc9
 }
 
 void PinkBall_HandleMessage(int k) {  // 9eede8
-  if (sprite_delay_aux4[k])
+  // the GBA, in the ending of the Palace of the Four Swords: no talk with
+  // Link (and no bounce off him), for the ball as for the bully
+  if (sprite_delay_aux4[k] || main_module_index == 0x1a)
     return;
   int msg = link_item_moon_pearl & 1 ? 0x15c : 0x15b;
   if (Sprite_ShowMessageOnContact(k, msg) & 0x100) {
@@ -25554,7 +25732,7 @@ void PinkBall_HandleMessage(int k) {  // 9eede8
 }
 
 void Bully_HandleMessage(int k) {  // 9eee25
-  if (sprite_delay_aux4[k])
+  if (sprite_delay_aux4[k] || main_module_index == 0x1a)
     return;
   int msg = link_item_moon_pearl & 1 ? 0x15e : 0x15d;
   if (Sprite_ShowMessageOnContact(k, msg) & 0x100) {

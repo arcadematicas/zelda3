@@ -22,6 +22,7 @@
 #include "hd_icegba.h"
 #include "hd_gbashop.h"
 #include "hd_fspalace.h"
+#include "hd_fsending.h"
 #include "hd_fx.h"
 #include "hd_pit.h"
 #include "hd_rumble.h"
@@ -8767,6 +8768,8 @@ void Dungeon_LoadEntrance() {  // 82d8b3
     death_var4 = 0;
   } else if (FsPalace_LoadEntrance(which_entrance)) {
     // entrance 0x85, the Palace of the Four Swords (hd_fspalace.c)
+  } else if (FsEnding_LoadEntrance(which_entrance)) {
+    // the boss rooms of the palace scenes of the ending (hd_fsending.c)
   } else {
     int i = which_entrance;
     dungeon_room_index = dungeon_room_index2 = kEntranceData_rooms[i];

@@ -248,6 +248,8 @@ void BottleMerchant_DetectFish(int k);
 void BottleMerchant_BuyFish(int k);
 void SpritePrep_ThrowableScenery(int k);
 void SpriteModule_Initialize(int k);
+// The preparation of the type of sprite k alone (SpriteModule_Initialize)
+void SpritePrep_ByType(int k);
 void SpritePrep_Mantle(int k);
 void SpritePrep_Switch(int k);
 void SpritePrep_SwitchFacingUp(int k);

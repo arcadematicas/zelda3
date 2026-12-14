@@ -238,6 +238,7 @@
     <ClCompile Include="src\hd_lumber.c" />
     <ClCompile Include="src\hd_stats.c" />
     <ClCompile Include="src\hd_fspalace.c" />
+    <ClCompile Include="src\hd_fsending.c" />
     <ClCompile Include="src\hd_icegba.c" />
     <ClCompile Include="src\hud_it.c" />
     <ClCompile Include="src\screens_it.c" />

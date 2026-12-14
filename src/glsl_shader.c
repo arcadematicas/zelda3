@@ -47,14 +47,16 @@ static int ZeldaModuleForShader() {
   int m = HdFx_SceneModule();
   if (m == 20 && ZELDA_ATTRACT_SEQUENCE >= 2 && ZELDA_ATTRACT_SEQUENCE <= 5)
     return 7;
+  // the places before the names: outdoors or a room (HdFx_EndingScene),
+  // also the scenes of the Palace of the Four Swords, which come after
+  // step 32 (they were left unpainted, as the names)
+  if (HdFx_EndingScene())
+    return HdFx_EndingScene();
   // Titoli finali (modulo 26, dalla fase 32 = EndSequence_32: nomi dello staff
   // sulle montagne con la Triforza, fino a "The End"): escono intatti come i
   // menu. Le scene dei luoghi prima dei nomi restano dipinte
   if (m == 26 && ZELDA_SUBMODULE >= 32)
     return 14;
-  // the places before the names: outdoors or a room (HdFx_EndingScene)
-  if (HdFx_EndingScene())
-    return HdFx_EndingScene();
   return m;
 }
 

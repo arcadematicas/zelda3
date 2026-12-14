@@ -747,9 +747,13 @@ static inline uint8 Asl(uint8 *p) {
 uint8 g_spc_port3_loud;
 // The sound effect playing on each channel was started with g_spc_port3_loud
 static uint8 g_chan_loud[8];
+uint8 g_spc_port_vol[4];
+// ... and with this volume of 128 (0: its own)
+static uint8 g_chan_vol[8];
 
 static void Sfx_TurnOffChannel(SpcPlayer *p, Channel *c) {
   g_chan_loud[c->index & 7] = 0;
+  g_chan_vol[c->index & 7] = 0;
   c->sfx_which_sound = 0;
   p->is_chan_on &= ~p->current_bit;
   p->port1_active &= ~p->current_bit;
@@ -859,6 +863,8 @@ static void Sfx_ChannelTick(SpcPlayer *p, Channel *c, bool is_continue) {
           c->final_volume = cmd * 2;
           if (g_chan_loud[c->index & 7])
             c->final_volume = cmd * 4 > 255 ? 255 : cmd * 4;
+          if (g_chan_vol[c->index & 7])
+            c->final_volume = c->final_volume * g_chan_vol[c->index & 7] >> 7;
           c->pan_flag_with_phase_invert = 10;
           WriteVolumeToDsp(p, c, (p->sfx_start_arg_pan & 0x80 ? 16 : p->sfx_start_arg_pan & 0x40 ? 4 : 10) << 8);
           cmd = p->ram[++p->sfx_sound_ptr_cur];
@@ -1045,6 +1051,7 @@ static void Port2_HandleCmd(SpcPlayer *p) {
     c->sfx_pan = p->new_value_from_snes[2] & 0xc0;
     c->sfx_which_sound = p->new_value_from_snes[2] & 0x3f;
     g_chan_loud[c->index & 7] = 0;
+    g_chan_vol[c->index & 7] = g_spc_port_vol[2];
     c->sfx_arr_countdown = 3;
     c->pitch_envelope_num_ticks = 0;
     p->port2_active |= p->current_bit;
@@ -1112,6 +1119,7 @@ static void Port3_HandleCmd(SpcPlayer *p) {
     c->sfx_arr_countdown = 3;
     c->pitch_envelope_num_ticks = 0;
     g_chan_loud[c->index & 7] = g_spc_port3_loud;
+    g_chan_vol[c->index & 7] = g_spc_port_vol[3];
     p->port3_active |= p->current_bit;
     Dsp_Write(p, KOF, p->current_bit);
     p->new_value_from_snes[3] = p->ram[0x199a + c->sfx_which_sound - 1];

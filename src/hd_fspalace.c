@@ -28,6 +28,7 @@
 #include "hd_fx.h"
 #include "hd_world.h"
 #include "hd_chime.h"
+#include "hd_fsending.h"
 
 typedef struct FsRoom {
   uint16 room;
@@ -76,18 +77,10 @@ static bool FsPalace_DoorwayShown(void) {
 // (turned off in the menu or the launcher while he was inside): until the
 // doorway is drawn again, or he would come out of the wall
 static bool s_leaving_palace;
-// The end of the fight has faded the screen to black: it stays so on the way out
-static bool s_finale_black;
 
 bool FsPalace_On(void) {
   return g_config.four_swords_palace || FsPalace_LinkInside() || FsPalace_DoorwayShown() ||
          (s_leaving_palace && !player_is_indoors && overworld_screen_index == kFsPalace_DoorArea);
-}
-
-// The circle that closes on the way out of the palace after the end of the
-// fight: the screen stays black, as the GBA left it
-bool FsPalace_FinaleBlack(void) {
-  return s_finale_black;
 }
 
 // The doorway is drawn: FsPalace_DoorwayShown takes over
@@ -167,13 +160,12 @@ bool FsPalace_MirrorWorks(void) {
 
 // Not tied to the option: turned off from the menu while Link is inside, he
 // still has to get out (room 0x88 has no exit data). No room of the palace
-// has any: the end of the fight takes Link out from room 0x8A too
+// has any
 // The rooms are checked without FsPalace_On: LoadOverworldFromDungeon has
 // already cleared player_is_indoors, so with the option off FsPalace_LinkInside
 // no longer kept it on and Link came out at a random exit
 bool FsPalace_ExitLikeHouse(void) {
   s_leaving_palace = InList(kPalaceRooms, sizeof(kPalaceRooms), dungeon_room_index);
-  s_finale_black = false;
   return s_leaving_palace;
 }
 
@@ -2834,8 +2826,7 @@ static void CopyVanish(int k) {
 //  5: the swords are gone into Link, who holds his sword up: the background
 //     flashes white for 14 frames (every other frame in the SNES style),
 //     back after 15 more; at 0x32 a music (here the Triforce's);
-//     after 0x225 the GBA goes on to its scene of the end. For now Link
-//     walks out of the palace instead
+//     after 0x225 the GBA goes on to its scene of the end (hd_fsending.c)
 enum { kFinaleMidX = 0x1575, kFinaleMidY = 0x1170 };
 
 static void CopyFinaleStart(int k) {
@@ -2895,10 +2886,9 @@ static bool FinaleFadeStep(void) {
     black &= (r | g | b) == 0;
   }
   flag_update_cgram_in_nmi++;
-  // black: the screen off too, or the HD lights of the torches would stay,
-  // also while the game closes its circle (FsPalace_FinaleBlack)
+  // black: the screen off too, or the HD lights of the torches would stay
   if (black)
-    INIDISP_copy = 0, s_finale_black = true;
+    INIDISP_copy = 0;
   return black;
 }
 
@@ -2922,9 +2912,8 @@ static void CopyFinale(int k) {
     }
     if (t == 0x32) {
       // GBA music 0x1F, a run of chords of its own: here the SNES music of
-      // Link taking the Triforce (song 0x21). It is in the songs of the end:
-      // the dungeon keeps flag_which_music_type, so the way out loads the
-      // songs of the overworld again
+      // Link taking the Triforce (song 0x21), in the songs of the end, which
+      // the scenes of the ending that follow keep (hd_fsending.c)
       LoadCreditsSongs();
       music_control = 0x21;
     }
@@ -2932,13 +2921,10 @@ static void CopyFinale(int k) {
       // the GBA fades every color to black first, not with the circle
       if (!FinaleFadeStep())
         return;
-      // the GBA's scene of the end is still to be done: out of the palace,
-      // as through its door. Link keeps the sword up while the circle closes
-      // (the game would walk him on the spot): OpenSpotlight_Next2 clears it
-      flag_is_link_immobilized = 0;
-      flag_block_link_menu = 0;
+      // the GBA's scene of the end: the places of the Dark World and their
+      // bosses, then the credits
       sprite_state[k] = 0;
-      Dung_HandleExitToOverworld();
+      FsEnding_Start();
     }
     return;
   }

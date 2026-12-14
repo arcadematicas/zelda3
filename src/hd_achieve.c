@@ -131,7 +131,7 @@ static const Achievement kAch[] = {
     { "Der Fall des Zauberers", "Besiege Agahnim im Palast von Hyrule." } } },
   { "crystal_pod", 0, kAch_Boss, 0x37A, 2, 0x5A, NULL, {
     { "Re Elmasauro sconfitto", "Sconfiggi il Re Elmasauro nel Palazzo Cupo." },
-    { "Helmasaur King Defeated", "Defeat the Helmasaur King in the Palace of Darkness." },
+    { "Helmasaur King Defeated", "Defeat the Helmasaur King in the Dark Palace." },
     { "Rey Yelmosaurio derrotado", "Derrota al Rey Yelmosaurio en el Palacio Oscuro." },
     { "Roi Cuirasse vaincu", "Bats le Roi Cuirasse au Palais des T\xc3\xa9n\xc3\xa8" "bres." },
     { "Maskenk\xc3\xb6nig besiegt", "Besiege den Maskenk\xc3\xb6nig im Palast der Dunkelheit." } } },
@@ -168,7 +168,7 @@ static const Achievement kAch[] = {
   { "crystal_turtle", 0, kAch_Boss, 0x37A, 8, 0xA4, NULL, {
     { "Trirex sconfitto", "Sconfiggi Trirex nella Rocca Tartaruga." },
     { "Trinexx Defeated", "Defeat Trinexx in Turtle Rock." },
-    { "Trinex derrotado", "Derrota a Trinex en la Roca de la Tortuga." },
+    { "Tr\xc3\xadnex derrotado", "Derrota a Tr\xc3\xadnex en la Roca de la Tortuga." },
     { "Tricephale vaincu", "Bats Tricephale au Rocher de la Tortue." },
     { "Trinexx besiegt", "Besiege Trinexx im Schildkr\xc3\xb6tenfelsen." } } },
   { "all_crystals", 0, kAch_Bits, 0x37A, 0x7F, 0, NULL, {
@@ -215,7 +215,7 @@ static const Achievement kAch[] = {
     { "Bergturm geleert", "\xc3\x96" "ffne alle Truhen im Bergturm." } } },
   { "chests_pod", 1, kAch_Chests, kCS_pod, 0, 0, NULL, {
     { "Palazzo Cupo svuotato", "Apri tutti i forzieri del Palazzo Cupo." },
-    { "Palace of Darkness Emptied", "Open every chest in the Palace of Darkness." },
+    { "Dark Palace Emptied", "Open every chest in the Dark Palace." },
     { "Palacio Oscuro vaciado", "Abre todos los cofres del Palacio Oscuro." },
     { "Palais des T\xc3\xa9n\xc3\xa8" "bres vid\xc3\xa9", "Ouvre tous les coffres du Palais des T\xc3\xa9n\xc3\xa8" "bres." },
     { "Palast der Dunkelheit geleert", "\xc3\x96" "ffne alle Truhen im Palast der Dunkelheit." } } },
@@ -330,7 +330,7 @@ static const Achievement kAch[] = {
   { "nohit_trinexx", 1, kAch_Live, 0, 0, 0, NULL, {
     { "Trirex senza un graffio", "Sconfiggi Trirex senza subire danni. Niente Mantello n\xc3\xa9 Bastone di Byrna." },
     { "Trinexx Without a Scratch", "Defeat Trinexx without taking damage. No Magic Cape or Cane of Byrna." },
-    { "Trinex sin un rasgu\xc3\xb1o", "Derrota a Trinex sin recibir da\xc3\xb1o. Sin la Capa m\xc3\xa1gica ni la Vara de Byrna." },
+    { "Tr\xc3\xadnex sin un rasgu\xc3\xb1o", "Derrota a Tr\xc3\xadnex sin recibir da\xc3\xb1o. Sin la Capa m\xc3\xa1gica ni la Vara de Byrna." },
     { "Tricephale sans une \xc3\xa9gratignure", "Bats Tricephale sans subir de d\xc3\xa9g\xc3\xa2ts. Sans Cape Magique ni Canne de Byrna." },
     { "Trinexx ohne Kratzer", "Besiege Trinexx ohne Schaden zu nehmen. Ohne Magischen Umhang und Byrna-Stab." } } },
   { "nohit_ganon", 1, kAch_Live, 0, 0, 0, NULL, {
@@ -402,7 +402,7 @@ static const Achievement kAch[] = {
   { "trinexx_elements", 1, kAch_Live, 0, 0, 0, NULL, {
     { "Tre elementi", "Trirex: la testa di fuoco col ghiaccio, quella di ghiaccio col fuoco, il resto col Martello." },
     { "Three Elements", "Hit Trinexx's fire head with ice, its ice head with fire and the rest with the Hammer." },
-    { "Tres elementos", "Golpea la cabeza de fuego de Trinex con hielo, la de hielo con fuego y el resto con el Martillo." },
+    { "Tres elementos", "Golpea la cabeza de fuego de Tr\xc3\xadnex con hielo, la de hielo con fuego y el resto con el Martillo." },
     { "Trois \xc3\xa9l\xc3\xa9ments", "Tricephale : la t\xc3\xaate de feu avec la glace, celle de glace avec le feu, le reste au Marteau." },
     { "Drei Elemente", "Trinexx: den Feuerkopf mit Eis, den Eiskopf mit Feuer, den Rest mit dem Hammer." } } },
   { "agahnim2_nosword", 1, kAch_Live, 0, 0, 0, NULL, {

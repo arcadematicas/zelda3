@@ -744,10 +744,6 @@ static void ApplyConfigRules(void) {
   // meno flash: GBA o Virtual Console, non tutti e due
   if (g_config.features0 & kFeatures0_DimFlashesGba)
     g_config.features0 &= ~kFeatures0_DimFlashes;
-  // con meno flash VC niente pioggia e lampi migliorati (sono lampi anche
-  // loro); con meno flash GBA restano, e il lampo migliorato ha i tempi del GBA
-  if (g_config.features0 & kFeatures0_DimFlashes)
-    g_config.fx_rain = false;
   if (!g_config.new_renderer)
     DropNewRendererOptions(&g_config);
   if (g_config.enable_msu)
