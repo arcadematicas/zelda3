@@ -2193,6 +2193,9 @@ static const DrawnTile kDrawnTiles[] = {
 };
 enum { kDrawnTileCount = sizeof(kDrawnTiles) / sizeof(kDrawnTiles[0]) };
 
+// The first BG3 tile of the text of the dialogues, past the font
+enum { kTextTiles = 0x180 };
+
 static uint16 g_drawn_saved[kDrawnTileCount][8];
 static int g_drawn_adr[kDrawnTileCount], g_drawn_n;
 
@@ -2228,9 +2231,11 @@ static void DrawnTilesBeforeRender(Ppu *ppu) {
       continue;
     uint16 *v = &ppu->vram[adr];
     int y = 0;
-    while (y < 8 && !v[y])  // only over a blank tile of the font
+    // Only over a blank tile of the font. The tiles past it hold what the
+    // dialogues and the item menu (HudLang_Put) left there: always replaced
+    while (y < 8 && !v[y])
       y++;
-    if (y < 8 && kDrawnTiles[k].tile < kNameAccentTop)
+    if (y < 8 && kDrawnTiles[k].tile < kTextTiles)
       continue;
     memcpy(g_drawn_saved[g_drawn_n], v, sizeof(g_drawn_saved[0]));
     g_drawn_adr[g_drawn_n++] = adr;

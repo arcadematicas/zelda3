@@ -1491,6 +1491,10 @@ static bool Credits_AfterPalace(void) {
 static void Credits_StartQuestLog(void) {
   ending_which_dung = kFsCreditsMark;
   ScreensIt_QuestLogLoad();
+  // The text starts below the screen (kFsCreditsTextDelay), which shows the end
+  // of the lower half of the BG3 map: EraseTileMaps leaves there the item menu
+  for (int i = 0x6800; i < 0x7000; i++)
+    g_zenv.vram[i] = 0xa9;
   vram_upload_offset = 0;
   R16 = 0x6800;
   R18 = 0;
