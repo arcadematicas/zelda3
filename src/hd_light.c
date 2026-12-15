@@ -440,8 +440,8 @@ static bool InRoomView(int wx, int wy) {
   static bool kept;
   bool scroll = main_module_index == 7 && submodule_index == 1;
   int qx = quadrant_fullsize_x >> 1, qy = quadrant_fullsize_y >> 1;
-  int nx0 = room_bounds_x.v[qx], nx1 = room_bounds_x.v[qx + 2] + 256;
-  int ny0 = room_bounds_y.v[qy], ny1 = room_bounds_y.v[qy + 2] + 240;
+  int nx0 = (int16)room_bounds_x.v[qx], nx1 = (int16)room_bounds_x.v[qx + 2] + 256;
+  int ny0 = (int16)room_bounds_y.v[qy], ny1 = (int16)room_bounds_y.v[qy + 2] + 240;  // (Ganon's room: -64)
   if (scroll && kept) {
     if (wx >= nx0 && wx < nx1 && wy >= ny0 && wy < ny1)
       return true;
