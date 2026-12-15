@@ -41,9 +41,10 @@ void ScreensIt_QuestLogRow(int row, uint16 *dst);
 bool ScreensIt_QuestLogTimeHalfDrawn(int row);
 
 typedef struct Ppu Ppu;
-// Pixels screen line `line` of BG3 goes right: the ending captions with an
-// odd number of letters, put in the middle to the pixel
-int ScreensIt_Bg3LineShift(const Ppu *ppu, int line);
+// Around the drawing of screen line `line`: the ending captions with an odd
+// number of letters go right on BG3, put in the middle to the pixel
+void ScreensIt_Bg3LineBegin(Ppu *ppu, int line);
+void ScreensIt_Bg3LineEnd(Ppu *ppu);
 // "Nintendo presenta" all'inizio e "Fine" al posto di "The End" alla fine
 // dei titoli di coda, solo mentre la
 // PPU disegna il fotogramma (rimessi da ScreensIt_AfterRender)

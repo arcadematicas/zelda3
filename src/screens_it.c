@@ -807,7 +807,7 @@ static const char *CreditsHeading(void) {
   return HudEs_Active() ? "LA AVENTURA" : "STORIA DELL'AVVENTURA";
 }
 
-int ScreensIt_Bg3LineShift(const Ppu *ppu, int line) {
+static int Bg3LineShift(const Ppu *ppu, int line) {
   if (!ScreensTr() || !HdFx_EndingScene())
     return 0;
   const BgLayer *bg = &ppu->bgLayer[2];
@@ -838,6 +838,36 @@ int ScreensIt_Bg3LineShift(const Ppu *ppu, int line) {
     return 0;
   int len = c1 - c0 + 1;
   return (len & 1) && c0 == (32 - len) / 2 ? 4 : 0;
+}
+
+// Around the drawing of each line. The shift lets the last half tile of the
+// map on the left into the screen: there the row takes its own blank for the
+// line (that map keeps old tiles: two marks in the clouds of the lost old
+// man's scene)
+static int g_line_shift, g_line_adr;
+static uint16 g_line_saved;
+
+void ScreensIt_Bg3LineBegin(Ppu *ppu, int line) {
+  g_line_shift = Bg3LineShift(ppu, line);
+  if (!g_line_shift)
+    return;
+  BgLayer *bg = &ppu->bgLayer[2];
+  bg->hScroll -= g_line_shift;
+  int row = ((line + bg->vScroll) & (bg->tilemapHigher ? 511 : 255)) >> 3;
+  int col = (bg->hScroll & (bg->tilemapWider ? 511 : 255)) >> 3;
+  const uint16 *map = Bg3Row(ppu, row);
+  g_line_adr = (int)(map - ppu->vram) + (col & 31) + (col & 32 ? 0x400 : 0);
+  g_line_adr &= 0x7fff;
+  g_line_saved = ppu->vram[g_line_adr];
+  ppu->vram[g_line_adr] = map[0];
+}
+
+void ScreensIt_Bg3LineEnd(Ppu *ppu) {
+  if (!g_line_shift)
+    return;
+  ppu->vram[g_line_adr] = g_line_saved;
+  ppu->bgLayer[2].hScroll += g_line_shift;
+  g_line_shift = 0;
 }
 
 // The history at the end of the credits (rows of kEnding_Credits_Offs), in

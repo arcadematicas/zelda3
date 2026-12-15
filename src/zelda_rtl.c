@@ -1529,10 +1529,9 @@ static void ZeldaDrawPpuFrameWith(uint8 *pixel_buffer, size_t pitch, uint32 rend
       }
     }
     HdFx_AreaEdgeLine(i, true);
-    int bg3_shift = ScreensIt_Bg3LineShift(g_zenv.ppu, i);
-    g_zenv.ppu->bgLayer[2].hScroll -= bg3_shift;
+    ScreensIt_Bg3LineBegin(g_zenv.ppu, i);
     ppu_runLine(g_zenv.ppu, i);
-    g_zenv.ppu->bgLayer[2].hScroll += bg3_shift;
+    ScreensIt_Bg3LineEnd(g_zenv.ppu);
     HdFx_AreaEdgeLine(i, false);
     SimpleHdma_DoLine(&hdma_chans[0]);
     SimpleHdma_DoLine(&hdma_chans[1]);
