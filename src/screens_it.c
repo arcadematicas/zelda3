@@ -565,11 +565,12 @@ bool ScreensIt_EndingScene(int scene, const uint8 *orig, const uint8 *orig_end,
   if (tr && strchr(scenes[scene][0], '\n'))
     green = true;
   // The title on the same row in every scene (the SNES has the lost old man's
-  // one row higher than the others): 19 as on the SNES, two rows lower, closer
-  // to the place, as on the GBA
+  // one row higher than the others): 19 as on the SNES with the miscellaneous
+  // fixes, two rows lower, closer to the place, as on the GBA with the GBA ones
+  bool align = gba || (enhanced_features0 & kFeatures0_MiscBugFixes) != 0;
   int title_row = gba ? 21 : 19, title_shift = 0;
   for (const uint8 *q = orig; q < orig_end; q += 4 + (q[3] >> 1) + 1)
-    if (q[4] < 56 && q[3] > 1) {
+    if (align && q[4] < 56 && q[3] > 1) {
       title_shift = (title_row - ((q[0] << 8 | q[1]) & 0x3ff) / 32) * 32;
       break;
     }
