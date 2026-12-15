@@ -228,8 +228,8 @@ static bool RoomScrollActive(void) {
 static void RoomScrollBands(int *left, int *right, int *bottom) {
   int qm = quadrant_fullsize_x >> 1, qy = quadrant_fullsize_y >> 1;
   int vx = BG2HOFS_copy2 + g_render_bias_x, vy = BG2VOFS_copy2 + g_render_bias_y;
-  int lo = room_bounds_x.v[qm], hi = room_bounds_x.v[qm + 2];
-  int ly = room_bounds_y.v[qy], hy = room_bounds_y.v[qy + 2];
+  int lo = (int16)room_bounds_x.v[qm], hi = (int16)room_bounds_x.v[qm + 2];
+  int ly = (int16)room_bounds_y.v[qy], hy = (int16)room_bounds_y.v[qy + 2];
   int old_lo = g_seam_prev_x0, old_hi = g_seam_prev_x1 - 256, old_hy = g_seam_prev_y1;
   // Towards the new part the band opens as the view leaves the old part's
   // edge; with the view pushed inside the old part (UpdateEdgeLock) the band
@@ -564,7 +564,9 @@ static int EdgeRoomTarget(int axis, int g) {
   if (axis == 0)
     return 0;
   int qy = quadrant_fullsize_y >> 1;
-  return EdgeLockTarget(1, g, room_bounds_y.v[qy], room_bounds_y.v[qy + 2]);
+  // signed: after Ganon dies his room's top bound is -64; read as 65472 the
+  // view went 32728 rows away and Link and the sprites were not drawn
+  return EdgeLockTarget(1, g, (int16)room_bounds_y.v[qy], (int16)room_bounds_y.v[qy + 2]);
 }
 
 // Fast transitions: the progress of the view (HdTrans_ViewProgress) only goes
