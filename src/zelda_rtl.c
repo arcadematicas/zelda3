@@ -2522,11 +2522,18 @@ static const uint8 kSnesLag_Load[17] = {
 
 enum { kSnesLag_SongBankFrames = 45 };
 
+// The credits after the scenes of the Palace of the Four Swords, which only the
+// GBA version has (hd_fsending.c): its load, the screen black, takes 131 frames
+// (measured in mGBA from the last fade of Ganon's room to the Triforce pieces)
+enum { kSnesLag_FsCreditsKey = kSnesLag_Ending | kFsEnding_CreditsStep, kSnesLag_FsCreditsFrames = 131 };
+
 static uint8 SnesLag_Key(void) {
   if (main_module_index == 25 && subsubmodule_index >= 9 && subsubmodule_index <= 14)
     return kSnesLag_Room | subsubmodule_index;
   if (main_module_index == 26 && submodule_index <= 0x20)
     return kSnesLag_Ending | submodule_index;
+  if (main_module_index == 26 && submodule_index == kFsEnding_CreditsStep)
+    return kSnesLag_FsCreditsKey;
   return 0;
 }
 
@@ -2555,6 +2562,7 @@ static bool SnesLag_Hold(void) {
   if (key != g_snes_lag_key) {
     g_snes_lag_key = key;
     g_snes_lag_hold = (key == (kSnesLag_Room | 13) || key == (kSnesLag_Room | 14)) ? 1 :
+        key == kSnesLag_FsCreditsKey ? kSnesLag_FsCreditsFrames :
         (key & 0x81) == kSnesLag_Ending ? kSnesLag_Load[(key & 0x3f) >> 1] : 0;
   }
   if (!g_snes_lag_hold)

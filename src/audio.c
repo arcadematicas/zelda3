@@ -107,6 +107,9 @@ static const uint8 kMsuDeluxe_Entrance_Songs[] = {
 
 // Remap an track number into a potentially different track number (used for msu deluxe)
 static uint8 RemapMsuDeluxeTrack(MsuPlayer *mp, uint8 track) {
+  // not a song of the SNES game: in the MSU packs its number is another song
+  if (track == kMusic_QuestLog)
+    return 0;
   if (!(mp->enabled & kMsuEnabled_MsuDeluxe) || track >= sizeof(kIsMusicOwOrDungeon))
     return track;
   switch (kIsMusicOwOrDungeon[track]) {
@@ -740,6 +743,12 @@ static int SongBankWord(const uint8 *p, int addr) {
       return p[addr - target] | p[addr - target + 1] << 8;
     p += n;
   }
+}
+
+// Whether the credits' song bank has the song of the quest log (0x23, added by
+// compile_music.py): an assets file made before it does not
+bool Audio_HasQuestLogSong(void) {
+  return SongBankWord(kSoundBank_ending, 0xd000 + (kMusic_QuestLog - 1) * 2) > 0;
 }
 
 // The songs compile_music.py lengthens (kExtraSongs): the song list entry

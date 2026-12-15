@@ -303,7 +303,8 @@ static float HumAt(double t, int freq) {
     double p = kTwoPi * g_hum_phase[i];
     v += (float)(sin(p) + 0.03 * sin(2 * p) + 0.09 * sin(3 * p) + 0.012 * sin(5 * p) + 0.013 * sin(6 * p));
   }
-  return 0.2f * env * v;
+  // after the fall the GBA plays it 2.5 dB lower
+  return (n < 12 ? 0.2f : 0.15f) * env * v;
 }
 
 static float FinaleSwordsAt(double t) {

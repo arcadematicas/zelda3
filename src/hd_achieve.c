@@ -487,7 +487,7 @@ static const Achievement kAch[] = {
     { "Vier Links ohne Kratzer", "Besiege die vier Links ohne Schaden zu nehmen. Ohne Magischen Umhang und Byrna-Stab." } } },
   { "boots", 2, kAch_Range, 0x355, 1, 0xFF, NULL, {
     { "Corsa di Pegaso", "Ottieni i Calzari di Pegaso." },
-    { "Pegasus Dash", "Get the Pegasus Boots." },
+    { "Pegasus Dash", "Get the Pegasus Shoes." },
     { "Carrera de Pegaso", "Consigue los Zapatos de Pegaso." },
     { "Course de P\xc3\xa9gase", "Obtiens les Bottes de P\xc3\xa9gase." },
     { "Pegasus-Sprint", "Erhalte die Pegasus-Stiefel." } } },
@@ -504,7 +504,7 @@ static const Achievement kAch[] = {
     { "Premier flacon", "Trouve un Flacon." },
     { "Erste Flasche", "Finde eine Flasche." } } },
   { "bug_net", 2, kAch_Range, 0x34D, 1, 0xFF, NULL, {
-    { "Retino per farfalle", "Ottieni il Retino per farfalle." },
+    { "Retino per Farfalle", "Ottieni il Retino per Farfalle." },
     { "Bug Catcher", "Get the Bug-Catching Net." },
     { "Cazabichos", "Consigue la Red." },
     { "Chasseur de papillons", "Obtiens le Filet \xc3\xa0 Papillons." },
@@ -612,19 +612,19 @@ static const Achievement kAch[] = {
     { "Canne de Byrna", "Obtiens la Canne de Byrna." },
     { "Byrna-Stab", "Erhalte den Byrna-Stab." } } },
   { "ether", 2, kAch_Range, 0x348, 1, 0xFF, NULL, {
-    { "Medaglione Etere", "Ottieni il medaglione Etere." },
+    { "Medaglione dell'Etere", "Ottieni il Medaglione dell'Etere." },
     { "Ether Medallion", "Get the Ether Medallion." },
     { "Medall\xc3\xb3n de la Helada", "Consigue el Medall\xc3\xb3n de la Helada." },
     { "M\xc3\xa9" "daillon d'Ether", "Obtiens le M\xc3\xa9" "daillon d'Ether." },
     { "Luft-Medaillon", "Erhalte das Luft-Medaillon." } } },
   { "bombos", 2, kAch_Range, 0x347, 1, 0xFF, NULL, {
-    { "Medaglione Fiamma", "Ottieni il medaglione Fiamma." },
+    { "Medaglione della Fiamma", "Ottieni il Medaglione della Fiamma." },
     { "Bombos Medallion", "Get the Bombos Medallion." },
     { "Medall\xc3\xb3n de la Llamarada", "Consigue el Medall\xc3\xb3n de la Llamarada." },
     { "M\xc3\xa9" "daillon des Flammes", "Obtiens le M\xc3\xa9" "daillon des Flammes." },
     { "Feuer-Medaillon", "Erhalte das Feuer-Medaillon." } } },
   { "quake", 2, kAch_Range, 0x349, 1, 0xFF, NULL, {
-    { "Medaglione Sisma", "Ottieni il medaglione Sisma." },
+    { "Medaglione Sisma", "Ottieni il Medaglione Sisma." },
     { "Quake Medallion", "Get the Quake Medallion." },
     { "Medall\xc3\xb3n del Temblor", "Consigue el Medall\xc3\xb3n del Temblor." },
     { "M\xc3\xa9" "daillon des Secousses", "Obtiens le M\xc3\xa9" "daillon des Secousses." },
@@ -684,8 +684,8 @@ static const Achievement kAch[] = {
     { "F\xc3\xa9" "e en flacon", "Attrape une f\xc3\xa9" "e dans un Flacon." },
     { "Fee in der Flasche", "Fange eine Fee in einer Flasche." } } },
   { "good_bee", 2, kAch_AnyBottle, 8, 0, 0, NULL, {
-    { "Ape d'oro", "Cattura l'Ape d'oro." },
-    { "Good Bee", "Catch the Good Bee." },
+    { "Ape Dorata", "Cattura l'Ape Dorata." },
+    { "Golden Bee", "Catch the Golden Bee." },
     { "Abeja dorada", "Atrapa la Abeja dorada." },
     { "Abeille d'or", "Attrape l'Abeille d'or." },
     { "Goldene Biene", "Fange die Goldene Biene." } } },
@@ -888,8 +888,8 @@ static const Achievement kAch[] = {
     { "Salle secr\xc3\xa8te", "Trouve la salle cach\xc3\xa9" "e o\xc3\xb9 ne m\xc3\xa8ne aucune porte." },
     { "Geheimer Raum", "Finde den versteckten Raum, zu dem keine T\xc3\xbcr f\xc3\xbchrt." } } },
   { "gba_shop", 3, kAch_Range, 0x4F4, 1, 0xFF, "DarkWorldShopsGba", {
-    { "Cliente di fiducia", "Mostra un'Ape d'oro al negoziante del Villaggio dei Reietti." },
-    { "Trusted Customer", "Show a Good Bee to the shopkeeper in the Village of Outcasts." },
+    { "Cliente di fiducia", "Mostra un'Ape Dorata al negoziante del Villaggio dei Reietti." },
+    { "Trusted Customer", "Show a Golden Bee to the shopkeeper in the Village of Outcasts." },
     { "Cliente de confianza", "Ense\xc3\xb1" "a una Abeja dorada al tendero del Pueblo de los Desterrados." },
     { "Client de confiance", "Montre une Abeille d'or au marchand du village des Bandits." },
     { "Stammkunde", "Zeige dem H\xc3\xa4ndler im Dorf der Verbannten eine Goldene Biene." } } },

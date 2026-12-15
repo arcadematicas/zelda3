@@ -1,9 +1,11 @@
 // Scritte italiane disegnate con le lettere del gioco fuori dal menu Start
 // (quelle del menu sono in hud_it.c). Nomi dei luoghi come nella nostra
 // traduzione (Calbarico, Santuario, Castello di Sabbia, Prigione del castello...).
+#include <assert.h>
 #include <string.h>
 #include "screens_it.h"
 #include "hud_it.h"
+#include "hud.h"
 #include "hd_fx.h"
 #include "zelda_rtl.h"
 #include "variables.h"
@@ -13,6 +15,8 @@
 #include "assets.h"
 #include "select_file.h"
 #include "hd_fsending.h"
+#include "hd_stats.h"
+#include "load_gfx.h"
 
 // ---------------------------------------------------------------------------
 // Selezione dei giochi. Le scritte sono strisce di lettere alte due caselle
@@ -1126,6 +1130,225 @@ const uint8 *ScreensIt_CreditsRow(int row) {
   buf[0] = col;
   buf[1] = len * 2 - 1;
   return buf;
+}
+
+// ---------------------------------------------------------------------------
+// The credits after the Palace of the Four Swords: as on the GBA, not the
+// staff but the quest log, the counters of the game file (hd_stats.c): each
+// item in a box with its name and its number, then the saves, the fairies, the
+// rupees, the enemies and the play time, which stays on the screen with "Fine".
+// Names, rows and columns of the GBA version in each language. The icons are the
+// ones of our item menu, with their colours: their tiles go where the font of
+// the credits leaves room, the palettes of the menu in those of the staff.
+// The Gold Medicine, which the GBA does not have, comes after the other ones,
+// only if it was used: without it the log is the one of the GBA
+typedef struct QuestLogLang {
+  uint8 title_col, head_col, name_col;  // name_col: the lines without a box
+  const char *title, *head;
+  const char *name[34];
+} QuestLogLang;
+
+static const QuestLogLang kQuestLog[5] = {
+  { 5, 26, 4, "INFORMAZIONI AVVENTURA", "DATI", {
+    "ARCO E FRECCE", "BOOMERANG", "ARPIONE", "BOMBA", "POLVERE MAGICA", "BACCHETTA FUOCO",
+    "BACCHETTA GHIACCIO", "FIAMMA", "ETERE", "SISMA", "LANTERNA", "MARTELLO MAGICO", "OCARINA",
+    "RETINO FARFALLE", "LIBRO DI MUDORA", "PALA", "BASTONE DI SOMARIA", "BASTONE DI BYRNA",
+    "MANTELLO MAGICO", "SPECCHIO MAGICO", "POZIONE VITA", "POZIONE MAGICA", "POZIONE CURATUTTO",
+    "POZIONE D'ORO",
+    "SUPER BOMBA", "GUANTI FORZA", "CALZARI DI PEGASO", "PINNE DI ZORA", "SPADA",
+    "NUMERO SALVATAGGI", "AIUTO DELLE FATE", "RUPIE OTTENUTE", "NEMICI SCONFITTI", "TEMPO DI GIOCO",
+  } },
+  { 12, 25, 4, "QUEST LOG", "TIMES", {
+    "BOW AND ARROWS", "BOOMERANG", "HOOKSHOT", "BOMB", "MAGIC POWDER", "FIRE ROD", "ICE ROD",
+    "BOMBOS", "ETHER", "QUAKE", "LAMP", "MAGIC HAMMER", "FLUTE", "BUG-CATCHING NET",
+    "BOOK OF MUDORA", "SHOVEL", "CANE OF SOMARIA", "CANE OF BYRNA", "MAGIC CAPE", "MAGIC MIRROR",
+    "LIFE MEDICINE", "MAGIC MEDICINE", "CURE-ALL MEDICINE", "GOLD MEDICINE", "SUPER BOMB", "GLOVE", "PEGASUS SHOES",
+    "ZORA'S FLIPPERS", "SWORD", "TIMES SAVED", "FAIRIES USED", "RUPEES FOUND", "ENEMIES SLAIN",
+    "PLAY TIME",
+  } },
+  { 11, 19, 2, "LA AVENTURA", "TUS N\xdaMEROS", {
+    "ARCO Y FLECHAS", "BUMER\xc1N", "GANCHO", "BOMBA", "POLVOS M\xc1GICOS", "CETRO DE FUEGO",
+    "CETRO DE HIELO", "LLAMARADA", "HELADA", "TEMBLOR", "LINTERNA", "MARTILLO M\xc1GICO", "OCARINA",
+    "RED", "LIBRO DE MUDORA", "PALA", "VARA DE SOMARIA", "VARA DE BYRNA", "CAPA M\xc1GICA",
+    "ESPEJO M\xc1GICO", "POCI\xd3N ROJA", "POCI\xd3N VERDE", "POCI\xd3N AZUL", "POCI\xd3N DORADA", "SUPERBOMBA",
+    "GUANTE DE FUERZA", "ZAPATOS PEGASO", "ALETAS DE ZORA", "ESPADA", "VECES QUE HAS GUARDADO",
+    "HADAS QUE HAS USADO", "RUPIAS ENCONTRADAS", "ENEMIGOS ELIMINADOS", "TIEMPO DE JUEGO",
+  } },
+  { 12, 22, 2, "TA QUETE", "CHIFFRES", {
+    "ARC ET FLECHES", "BOOMERANG", "GRAPPIN", "BOMBE", "POUDRE MAGIQUE", "BAGUETTE DE FEU",
+    "BAGUETTE DE GLACE", "FLAMMES", "ETHER", "SECOUSSES", "LANTERNE", "MARTEAU MAGIQUE", "FLUTE",
+    "FILET A PAPILLONS", "LIVRE DE MUDORA", "PELLE", "CANNE DE SOMARIA", "CANNE DE BYRNA",
+    "CAPE MAGIQUE", "MIROIR MAGIQUE", "POTION ROUGE", "POTION VERTE", "POTION BLEUE", "POTION DOREE", "SUPER BOMBE",
+    "GANT", "CHAUSSURES PEGASE", "PALMES DE ZORA", "EXCALIBUR", "SAUVEGARDES EFFECTUEES",
+    "FEES UTILISEES", "RUBIS TROUVES", "PERTES ENNEMIES", "TEMPS JOUE",
+  } },
+  { 11, 22, 2, "SPIELSTATUS", "VERSUCHE", {
+    "PFEILE UND BOGEN", "BUMERANG", "ENTERHAKEN", "BOMBEN", "MAGISCHER PUDER", "FEUERSTAB",
+    "EISSTAB", "FEUER-MEDAILLON", "LUFT-MEDAILLON", "ERDE-MEDAILLON", "LAMPE", "HAMMER", "FL\xd6TE",
+    "SCHMETTERLINGSNETZ", "BUCH MUDORA", "SCHAUFEL", "SOMARIA STAB", "BYRNA STAB",
+    "MAGISCHER UMHANG", "ZAUBERSPIEGEL", "LEBENSELIXIER", "ZAUBERELIXIER", "SUPERELIXIER",
+    "GOLD-ELIXIER",
+    "SUPERBOMBE", "HANDSCHUH", "PEGASUS-STIEFEL", "ZORAS FLOSSEN", "SCHWERT", "GESPEICHERT",
+    "HILFE VON FEEN", "GEFUNDENE RUBINE", "BESIEGTE GEGNER", "SPIELZEIT",
+  } },
+};
+
+enum {
+  kLogIcons = 29, kLogRows = 256, kLogDigitsCol = 26, kLogTimeCol = 21,
+  kLogFirstTile = 0x100, kLogMaxTiles = 0x80,
+  // the colon of the play time, in the last two
+  kLogColonTop = kLogFirstTile + kLogMaxTiles - 2, kLogColonBottom,
+  // the green of the item menu, its palette 7, which here has the letters
+  kLogGreen = 4 << 10, kLogWhite = 7 << 10, kLogPrio = 0x2000,
+};
+
+// The counter (hd_stats.h) of name k of the log: the gold potion after the blue
+enum { kLogGold = kStat_BluePotion + 1 };
+static int LogStat(int k) {
+  return k <= kStat_BluePotion ? k : k == kLogGold ? kStat_GoldPotion : k - 1;
+}
+
+// Map entry e of the item menu as it is in the log: the tile and the palette
+// where the log has them
+static int LogTile(int t);
+static uint16 LogIconEntry(uint16 e) {
+  return (e & 0xc000) | kLogPrio | ((e & 0x1c00) == 7 << 10 ? kLogGreen : e & 0x1c00) | LogTile(e & 0x3ff);
+}
+
+// Corner, horizontal and vertical side of a box, and the empty tile in it
+static const uint16 kLogBox[4] = { 0x0fb, 0x0f9, 0x0fc, 0x0f5 };
+
+// Tile i of all those the log uses, -1 after the last one: the box, then the icons
+enum { kLogTileRefs = 4 + kLogIcons * 4 * 4 };
+static int LogTileRef(int i) {
+  if (i < 4)
+    return kLogBox[i];
+  const uint16 *icon = Hud_GetStatIcon(LogStat((i - 4) >> 4), (i - 4) >> 2 & 3);
+  return icon ? icon[i & 3] & 0x3ff : -1;
+}
+
+// Where tile t of the item menu is in VRAM for the log, always in the same
+// order: the tiles of the box, then those of the icons as they come
+static int LogTile(int t) {
+  static uint8 slot[0x180];
+  static int n;
+  if (!n) {
+    for (int i = 0; i < kLogTileRefs; i++) {
+      int c = LogTileRef(i);
+      if (c >= 0 && !slot[c])
+        slot[c] = ++n;
+    }
+    assert(n + 2 <= kLogMaxTiles);
+  }
+  return kLogFirstTile + slot[t] - 1;
+}
+
+void ScreensIt_QuestLogLoad(void) {
+  static const uint8 kPacks[3] = { 0x6a, 0x6b, 0x69 };
+  static const uint8 kPals[6] = { 0, 1, 2, 3, 7, 5 };  // of the item menu
+  // not where the game unpacks them: the background still waits there for the NMI
+  static uint8 chr[0x1000];
+  uint16 *vram = &g_zenv.vram[0x7000];
+  for (int p = 0; p < 3; p++) {
+    Decomp_spr(chr, kPacks[p]);
+    for (int i = 0; i < kLogTileRefs; i++) {
+      int t = LogTileRef(i);
+      if (t >= 0 && t >> 7 == p)
+        memcpy(&vram[LogTile(t) * 8], &chr[(t & 0x7f) * 16], 16);
+    }
+  }
+  // the dots of the colon: outline, the inside is colour 2
+  static const uint8 kDot[4] = { 0x78, 0x48, 0x48, 0x78 };
+  memset(&vram[kLogColonTop * 8], 0, 32);
+  for (int i = 0; i < 4; i++) {
+    uint16 w = kDot[i] | (~kDot[i] & 0x78) << 8;
+    vram[kLogColonTop * 8 + 4 + i] = w;
+    vram[kLogColonBottom * 8 + 2 + i] = w;
+  }
+  for (int i = 0; i < 6; i++)
+    for (int j = 1; j < 4; j++)
+      main_palette_buffer[i * 4 + j] = aux_palette_buffer[i * 4 + j] = kHudPalData[kPals[i] * 4 + j];
+  flag_update_cgram_in_nmi++;
+}
+
+static void LogPutText(uint16 *dst, const char *s, int font, bool marks) {
+  for (; *s; s++, dst++) {
+    uint8 c = marks ? EndingMarkCode(*s, font) : EndingCode(*s, font);
+    if (c || !marks)  // 0: no mark, but also the red A
+      *dst = ScreensIt_EndingMapEntry(c);
+  }
+}
+
+static void LogPutDigit(uint16 *dst, int d, bool bottom) {
+  *dst = (bottom ? 0x3cf6 : 0x3ce6) + d;
+}
+
+void ScreensIt_QuestLogRow(int row, uint16 *dst) {
+  const QuestLogLang *l = &kQuestLog[HudIt_Active() ? 0 : HudEs_Active() ? 2 : HudFr_Active() ? 3 : HudDe_Active() ? 4 : 1];
+  for (int i = 0; i < 32; i++)
+    dst[i] = kEnding_MapData[159];
+  if (row < 2)
+    LogPutText(dst + l->title_col, l->title, row ? kFontBigBottom : kFontBigTop, false);
+  else if (row == 4 || row == 5)  // row 4: its accent
+    LogPutText(dst + l->head_col, l->head, kFontRed, row == 4);
+  if (row < 8 || row >= kLogRows)
+    return;
+  // the line the row belongs to, and which of its rows (0 that of the marks
+  // over the letters, 1 and 2 the letters). With the gold potion the last ones
+  // are a little closer: the log lasts the same, as long as its song
+  static const uint8 kLastRows[2][5] = { { 209, 218, 227, 236, 253 }, { 214, 222, 230, 238, 253 } };
+  bool gold = HdStats_Get(kStat_GoldPotion) != 0;
+  const uint8 *last = kLastRows[gold];
+  int k = (row - 8) / 7, y = (row - 8) % 7, col = l->name_col;
+  if (!gold && k >= kLogGold)
+    k++;  // its name is skipped
+  if (k >= kLogIcons) {
+    for (k = 0; k < 5 && !(row >= last[k] && row <= last[k] + 2); k++) {}
+    if (k == 5)
+      return;
+    y = row - last[k];
+    k += kLogIcons;
+  } else if (y > 3) {
+    return;
+  } else {
+    int w = 2;
+    while (Hud_GetStatIcon(LogStat(k), w >> 1))
+      w += 2;
+    uint16 box = kLogGreen | kLogPrio;
+    uint16 side = box | LogTile(y == 0 || y == 3 ? kLogBox[0] : kLogBox[2]) | (y == 3 ? 0x8000 : 0);
+    dst[2] = side;
+    dst[3 + w] = side | 0x4000;
+    for (int x = 0; x < w; x++) {
+      uint16 e = y == 0 || y == 3 ? box | LogTile(kLogBox[1]) | (y == 3 ? 0x8000 : 0) : 0;
+      if (!e)
+        e = LogIconEntry(Hud_GetStatIcon(LogStat(k), x >> 1)[(y - 1) * 2 + (x & 1)]);
+      dst[3 + x] = e;
+    }
+    if (y == 3)
+      return;
+    col = 2 + w + 3;
+  }
+  bool bottom = y == 2;
+  LogPutText(dst + col, l->name[k], bottom ? kFontBigBottom : kFontBigTop, y == 0);
+  if (y == 0)
+    return;
+  if (k < kLogIcons + 4) {
+    int v = HdStats_Get(LogStat(k));
+    for (int i = 3; i >= 0; i--, v /= 10)
+      LogPutDigit(dst + kLogDigitsCol + i, v % 10, bottom);
+    return;
+  }
+  // the play time, hhh:mm:ss
+  uint32 t = HdStats_PlaySeconds();
+  int part[3] = { t / 3600, t / 60 % 60, t % 60 };
+  uint16 *d = dst + kLogTimeCol;
+  LogPutDigit(d++, part[0] / 100 % 10, bottom);
+  for (int i = 0; i < 3; i++) {
+    if (i)
+      *d++ = kLogWhite | kLogPrio | (bottom ? kLogColonBottom : kLogColonTop);
+    LogPutDigit(d++, part[i] / 10 % 10, bottom);
+    LogPutDigit(d++, part[i] % 10, bottom);
+  }
 }
 
 // ---------------------------------------------------------------------------

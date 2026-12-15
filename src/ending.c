@@ -21,6 +21,7 @@
 #include "hd_world.h"
 #include "hd_fx.h"
 #include "hd_fsending.h"
+#include "hd_stats.h"
 
 // The ending draws its characters itself, not through Sprite_Main: the OAM
 // entries each one writes are marked here as in Sprite_Main
@@ -1470,15 +1471,52 @@ void Intro_PeriodicSwordAndIntroFlash() {  // 8cfe56
   }
 }
 
+// The credits after the palace follow the GBA times (measured in mGBA from the
+// end of the load): the Triforce pieces light up in 8 steps instead of 15, and
+// the first line of the staff comes in after 488 frames. Here it would come
+// after 187: the text starts 76 pixels lower, and scrolls one every 4 frames.
+// Their text is the quest log of the GBA (ScreensIt_QuestLogRow) instead of the
+// staff; it stops with the play time where the total of the staff credits stops
+enum { kFsCreditsTextDelay = 76, kFsCreditsEnd = 2184 };
+// In ending_which_dung (the line of the next deaths counter, which the log does
+// not have): the credits are those after the palace
+enum { kFsCreditsMark = 0x8000 };
+
+static bool Credits_AfterPalace(void) {
+  return (ending_which_dung & kFsCreditsMark) != 0;
+}
+
+// After the first step of the credits (EndSequence_32), the screen still
+// black: the log in place of the staff, from its first line on
+static void Credits_StartQuestLog(void) {
+  ending_which_dung = kFsCreditsMark;
+  ScreensIt_QuestLogLoad();
+  vram_upload_offset = 0;
+  R16 = 0x6800;
+  R18 = 0;
+  Credits_AddNextAttribution();
+  BG3VOFS_copy2 = -kFsCreditsTextDelay;
+  // its own song, as on GBA, instead of the one of the staff
+  if (Audio_HasQuestLogSong()) {
+    LoadCreditsSongs();  // a savestate of an older version has the bank without it
+    music_control = kMusic_QuestLog;
+  }
+}
+
 void Module1A_Credits() {  // 8e986e
   oam_region_base[0] = 0x30;
   oam_region_base[1] = 0x1d0;
   oam_region_base[2] = 0x0;
 
-  // after the last scene of the palace, the credits of the SNES
-  if (submodule_index == kFsEnding_CreditsStep)
+  // after the last scene of the palace, the credits with the quest log
+  bool after_palace = submodule_index == kFsEnding_CreditsStep;
+  if (after_palace) {
     submodule_index = 0x20;
+    HdStats_Add(kStat_Saves);  // the credits save the game: the GBA counts it
+  }
   kEndSequence_Funcs[submodule_index]();
+  if (after_palace)
+    Credits_StartQuestLog();
 }
 
 void Credits_LoadNextScene_Overworld() {  // 8e9889
@@ -2789,12 +2827,13 @@ void Credits_FadeColorAndBeginAnimating() {  // 8ebd8b
     room_bounds_y.a0 = room_bounds_y.a1 + BG2HOFS_copy2;
     room_bounds_y.b0 = room_bounds_y.a0 >> 1;
     room_bounds_y.b1 = room_bounds_y.a1 >> 1;
-    if (BG3VOFS_copy2 == 3288) {
+    if (BG3VOFS_copy2 == (Credits_AfterPalace() ? kFsCreditsEnd : 3288)) {
       R16 = 0x80;
       submodule_index++;
     } else {
       BG3VOFS_copy2++;
-      if ((BG3VOFS_copy2 & 7) == 0) {
+      // (the line at 0 is already there: EndSequence_32)
+      if ((BG3VOFS_copy2 & 7) == 0 && (int16)BG3VOFS_copy2 > 0) {
         R18 = BG3VOFS_copy2 >> 3;
         Credits_AddNextAttribution();
       }
@@ -2818,7 +2857,12 @@ void Credits_AddNextAttribution() {  // 8ebe24
   dst[2] = kEnding_MapData[159];
   dst += 3;
 
-  if (R18 < 394) {
+  if (Credits_AfterPalace()) {
+    dst[0] = swap16(R16);
+    dst[1] = swap16(32 * 2 - 1);
+    ScreensIt_QuestLogRow(R18, dst + 2);
+    dst += 2 + 32;
+  } else if (R18 < 394) {
     const uint8 *src = ScreensIt_CreditsRow(R18);
     if (!src)
       src = &kEnding_Credits_Text[kEnding_Credits_Offs[R18]];
@@ -2891,8 +2935,12 @@ void Credits_AddEndingSequenceText() {  // 8ec303
 }
 
 void Credits_BrightenTriangles() {  // 8ec37c
-  if (!(frame_counter & 15) && ++INIDISP_copy == 15)
-    submodule_index++;
+  if (!(frame_counter & 15)) {
+    if (Credits_AfterPalace() && INIDISP_copy < 14)
+      INIDISP_copy++;  // twice as fast
+    if (++INIDISP_copy == 15)
+      submodule_index++;
+  }
   Credits_AnimateTheTriangles();
 }
 

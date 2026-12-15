@@ -32,6 +32,12 @@ const uint8 *ScreensIt_CreditsRow(int row);
 // Colonna delle cifre delle vite nella storia dell'avventura
 int ScreensIt_CreditsDigitsColumn(void);
 
+// The quest log, the credits after the Palace of the Four Swords: its tiles and
+// palettes (over the font and the palettes of the credits, the screen black)
+void ScreensIt_QuestLogLoad(void);
+// The 32 map entries of row `row` of it (0-255)
+void ScreensIt_QuestLogRow(int row, uint16 *dst);
+
 typedef struct Ppu Ppu;
 // Pixels screen line `line` of BG3 goes right: the ending captions with an
 // odd number of letters, put in the middle to the pixel

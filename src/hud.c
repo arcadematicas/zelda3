@@ -88,6 +88,8 @@ static const ItemBoxGfx kHudItemBombs[2] = {
   {{0x20f5, 0x20f5, 0x20f5, 0x20f5}},
   {{0x2cb2, 0x2cb3, 0x2cc2, 0x6cc2}},
 };
+// The Super Bomb, which the menu does not show: the bomb in yellow
+static const ItemBoxGfx kHudItemSuperBomb = {{0x28b2, 0x28b3, 0x28c2, 0x68c2}};
 static const ItemBoxGfx kHudItemMushroom[3] = {
   {{0x20f5, 0x20f5, 0x20f5, 0x20f5}},
   {{0x2444, 0x2445, 0x2446, 0x2447}},
@@ -2106,6 +2108,24 @@ void Hud_Rebuild() {  // 8dfa70
   flag_update_hud_in_nmi++;
 }
 
+
+const uint16 *Hud_GetStatIcon(int k, int i) {
+  static const ItemBoxGfx *const kIcons[28] = {
+    &kHudItemBow[2], &kHudItemBoomerang[1], &kHudItemHookshot[1], &kHudItemBombs[1],
+    &kHudItemMushroom[2], &kHudItemFireRod[1], &kHudItemIceRod[1], &kHudItemBombos[1],
+    &kHudItemEther[1], &kHudItemQuake[1], &kHudItemTorch[1], &kHudItemHammer[1],
+    &kHudItemFlute[2], &kHudItemBugNet[1], &kHudItemBookMudora[1], &kHudItemFlute[1],
+    &kHudItemCaneSomaria[1], &kHudItemCaneByrna[1], &kHudItemCape[1], &kHudItemMirror[2],
+    &kHudItemBottles[3], &kHudItemBottles[4], &kHudItemBottles[5], &kHudItemSuperBomb,
+    &kHudItemGloves[1], &kHudItemBoots[1], &kHudItemFlippers[1], &kHudItemSword[1],
+  };
+  if (k == kStat_GoldPotion)
+    return i ? NULL : kHudItemBottles[9].v;
+  int n = k == 27 ? 4 : k == 0 || k == 1 || k == 24 ? 2 : 1;
+  if ((unsigned)k >= 28 || i >= n)
+    return NULL;
+  return (k == 0 && i == 1 ? &kHudItemBow[4] : kIcons[k] + i)->v;
+}
 
 const uint16 *Hud_GetItemBoxPtr(int item) {
   return kHudItemBoxGfxPtrs[item]->v;

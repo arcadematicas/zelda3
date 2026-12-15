@@ -388,7 +388,7 @@ static const char *ItemNameEs(int item, int btn_index) {
   // the GBA calls both boomerangs BUMERAN
   case 2: return "BUMER\xc1N";
   case 5: return link_item_mushroom != 1 ? "POLVOS\nM\xc1GICOS" : "SETA";
-  case kHudItem_Flute: return link_item_flute != 1 ? "FLAUTA" : "PALA";
+  case kHudItem_Flute: return link_item_flute != 1 ? "OCARINA" : "PALA";
   case kHudItem_Shovel: return "PALA";
   case 20: return link_item_mirror != 1 ? "ESPEJO\nM\xc1GICO" : "";
   }

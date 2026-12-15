@@ -62,6 +62,11 @@ void Hud_Rebuild();
 bool Hud_CountersPreview(uint16 *saved);
 void Hud_CountersRestore(const uint16 *saved);
 const uint16 *Hud_GetItemBoxPtr(int item);
+// The four tiles of the icon of item counter k (hd_stats.h, 0 to kStat_Sword,
+// and kStat_GoldPotion),
+// for the quest log; i: which one of the items with more than one (the two
+// bows, boomerangs and gloves, the four swords). NULL past the last one
+const uint16 *Hud_GetStatIcon(int k, int i);
 int GetCurrentItemButtonIndex();
 bool Hud_ItemOnX(void);
 bool Hud_ItemOnLR(void);

@@ -11,9 +11,9 @@
 403: Hai la Bacchetta del Ghiaccio![2]Un gelo pungente squarcia[3]l'aria.[Waitkey][Scroll]Attento alla Barra della Magia![Waitkey][Scroll]Tieni premuto il pulsante [Y][Scroll]e ne uscirà un getto di gelo,[Scroll]anche mentre cammini!
 404: Hai la Bacchetta del Fuoco![2]Ne sgorgano fiamme scarlatte.[3]Attento alla Barra della Magia![Waitkey][Scroll]Tieni premuto il pulsante [Y][Scroll]e ne uscirà un getto di[Scroll]fiamme, anche mentre cammini!
 405: Hai preso il Martello Magico![2]Pianta i pioli, bam bam! E[3]dai colpi a tutto il resto,[Waitkey][Scroll]bam bam bam![Waitkey][Scroll]Tieni premuto il pulsante [Y][Scroll]per caricare un colpo che fa[Scroll]tremare la terra! BAAAM!
-406: Questa Ape d'oro è il vanto[2]del mio negozio. Un'ape così[3]rara non la posso vendere!
-407: Oh! La tua ape è identica[2]alla mia Ape d'oro![3]Mmm[...][Waitkey][Scroll]Forse non è così rara come[Scroll]credevo!
-408: Grazie! Quest'Ape d'oro[...][2]non è proprio adorabile?
+406: Questa Ape Dorata è il vanto[2]del mio negozio. Un'ape così[3]rara non la posso vendere!
+407: Oh! La tua ape è identica[2]alla mia Ape Dorata![3]Mmm[...][Waitkey][Scroll]Forse non è così rara come[Scroll]credevo!
+408: Grazie! Quest'Ape Dorata[...][2]non è proprio adorabile?
 409: Grazie! Ecco a te una fata.[2]Trattala con cura!
 410: Unnh[...] [Name], proprio te[2]non volevo coinvolgere[...][3]Ti avevo detto di non uscire[Waitkey][Scroll]di casa[...][Scroll]Zelda[...] T-tu sei, per[Scroll]la principessa[...] [...]
 411: Ehi, tu! Dammi 20 Rupie e[2]ti svelo una storia che vale[3]oro.[Waitkey][Scroll]Affare fatto?[Scroll]    > Ecco le Rupie[Scroll]       Lascia stare[Choose]

@@ -338,7 +338,7 @@ static const char *ItemNameEs(int item) {
   case 10: return "TEMBLOR";
   case 11: return "LINTERNA";
   case 12: return "MARTILLO M\xc1GICO";
-  case 13: return link_item_flute != 1 ? "FLAUTA" : "PALA";
+  case 13: return link_item_flute != 1 ? "OCARINA" : "PALA";
   case 14: return "RED";
   case 15: return "LIBRO DE MUDORA";
   case 16: return "PALA";
@@ -440,7 +440,7 @@ static const char *ItemNameFrDe(int item) {
     if (link_item_flute != 1)
       return de ? "FL\xd6" "TE" : "FL\xdb" "TE";
     return de ? "SCHAUFEL" : "PELLE";
-  case 14: return de ? "SCHMETTERLINGSNETZ" : "FILET \xc0 PAPILLON";
+  case 14: return de ? "SCHMETTERLINGSNETZ" : "FILET \xc0 PAPILLONS";
   case 15: return de ? "BUCH MUDORA" : "LIVRE DE MUDORA";
   case 16: return de ? "SCHAUFEL" : "PELLE";
   case 17: return de ? "SOMARIA-STAB" : "CANNE DE SOMARIA";
@@ -493,8 +493,8 @@ static const char *QuestNameFrDe(int what) {
 
 static const char *BottleNameEn(int b) {
   static const char *const k[9] = {
-    "MUSHROOM", "BOTTLE", "RED POTION", "GREEN POTION", "BLUE POTION",
-    "FAIRY", "BEE", "GOOD BEE", "GOLD POTION",
+    "MUSHROOM", "BOTTLE", "LIFE MEDICINE", "MAGIC MEDICINE", "CURE-ALL MEDICINE",
+    "FAIRY", "BEE", "GOLDEN BEE", "GOLD MEDICINE",
   };
   return b >= 1 && b <= 9 ? k[b - 1] : "";
 }
@@ -511,7 +511,7 @@ static const char *ItemNameEn(int item) {
   case 1: return link_item_bow == 2 ? "BOW AND ARROWS" : link_item_bow == 4 ? "BOW AND SILVER ARROWS" : "BOW";
   case 2: return link_item_boomerang == 2 ? "MAGICAL BOOMERANG" : "BOOMERANG";
   case 3: return "HOOKSHOT";
-  case 4: return "BOMBS";
+  case 4: return "BOMB";
   case 5: return link_item_mushroom != 1 ? "MAGIC POWDER" : "MUSHROOM";
   case 6: return "FIRE ROD";
   case 7: return "ICE ROD";
@@ -588,7 +588,7 @@ static const char *QuestName(int what) {
     static const char *const kEn[3] = { "GREEN CLOTHES", "BLUE MAIL", "RED MAIL" };
     return (it ? kIt : kEn)[link_armor <= 2 ? link_armor : 0];
   }
-  case kHudQuest_Boots: return !link_item_boots ? "" : it ? "CALZARI DI PEGASO" : "PEGASUS BOOTS";
+  case kHudQuest_Boots: return !link_item_boots ? "" : it ? "CALZARI DI PEGASO" : "PEGASUS SHOES";
   case kHudQuest_Gloves:
     if (!link_item_gloves) return "";
     return link_item_gloves >= 2 ? (it ? "BRACCIALI DEL TITANO" : "TITAN'S MITT") : (it ? "GUANTI DELLA FORZA" : "POWER GLOVE");
