@@ -916,6 +916,27 @@ static uint8 *PutCreditsTextEs(uint8 *p, const char *s, int font) {
   return p;
 }
 
+// A dungeon in the history, big letters: n = row from the first one (4 rows a
+// dungeon, the first two drawn). The level word from the left of the block,
+// the digit right after it; put writes the text of the language; in *col the
+// column where the row starts
+static uint8 *PutDungeonLine(uint8 *p, int n, int left, int lang, const char *const *names,
+                             uint8 *(*put)(uint8 *p, const char *s, int font), int *col) {
+  int i = n / 4;
+  bool top = n % 4 == 0;
+  const char *lv = LevelWord(lang);
+  if (top) {
+    *col = left + (int)strlen(lv);
+    *p++ = 84 + i;
+  } else {
+    *col = left;
+    p = put(p, lv, kFontRed);
+    *p++ = 122 + i;
+  }
+  *p++ = 159;
+  return put(p, names[i], top ? kFontBigTop : kFontBigBottom);
+}
+
 static const uint8 *CreditsRowEs(int row) {
   static uint8 buf[64];
   uint8 *p = buf + 2;
@@ -949,20 +970,7 @@ static const uint8 *CreditsRowEs(int row) {
       p = PutCreditsTextEs(p, s, font);
     }
   } else if (row >= 349 && row <= 378 && ((row - 349) % 4 == 0 || (row - 349) % 4 == 1)) {
-    int i = (row - 349) / 4;
-    bool top = (row - 349) % 4 == 0;
-    // the level word from the left of the block, the digit right after it
-    const char *lv = LevelWord(2);
-    if (top) {
-      col = left + (int)strlen(lv);
-      *p++ = 84 + i;
-    } else {
-      col = left;
-      p = PutCreditsText(p, lv, kFontRed);
-      *p++ = 122 + i;
-    }
-    *p++ = 159;
-    p = PutCreditsTextEs(p, kDungeonLinesEs[i], top ? kFontBigTop : kFontBigBottom);
+    p = PutDungeonLine(p, row - 349, left, 2, kDungeonLinesEs, PutCreditsTextEs, &col);
   } else {
     return NULL;
   }
@@ -1056,20 +1064,7 @@ static const uint8 *CreditsRowLang(int row, const CreditsLang *l) {
       p = PutCreditsCodes(p, s, font);
     }
   } else if (row >= 349 && row <= 378 && (row - 349) % 4 <= 1) {
-    int i = (row - 349) / 4;
-    bool top = (row - 349) % 4 == 0;
-    // the level word from the left of the block, the digit right after it
-    const char *lv = LevelWord(l->lang);
-    if (top) {
-      col = left + (int)strlen(lv);
-      *p++ = 84 + i;
-    } else {
-      col = left;
-      p = PutCreditsCodes(p, lv, kFontRed);
-      *p++ = 122 + i;
-    }
-    *p++ = 159;
-    p = PutCreditsCodes(p, l->dungeon[i], top ? kFontBigTop : kFontBigBottom);
+    p = PutDungeonLine(p, row - 349, left, l->lang, l->dungeon, PutCreditsCodes, &col);
   } else if (row == 392 || row == 393) {
     col = left + 1;
     p = PutCreditsCodes(p, l->total, row == 392 ? kFontBigTop : kFontBigBottom);
@@ -1137,20 +1132,7 @@ const uint8 *ScreensIt_CreditsRow(int row) {
     col = left + 1;
     p = PutCreditsText(p, kCastleLines[i], i & 1 ? kFontGreen : kFontYellow);
   } else if (row >= 349 && row <= 378 && ((row - 349) % 4 == 0 || (row - 349) % 4 == 1)) {
-    int i = (row - 349) / 4;
-    bool top = (row - 349) % 4 == 0;
-    // the level word from the left of the block, the digit right after it
-    const char *lv = LevelWord(0);
-    if (top) {
-      col = left + (int)strlen(lv);
-      *p++ = 84 + i;
-    } else {
-      col = left;
-      p = PutCreditsText(p, lv, kFontRed);
-      *p++ = 122 + i;
-    }
-    *p++ = 159;
-    p = PutCreditsText(p, kDungeonLines[i], top ? kFontBigTop : kFontBigBottom);
+    p = PutDungeonLine(p, row - 349, left, 0, kDungeonLines, PutCreditsText, &col);
   } else if (row == 392 || row == 393) {
     col = left + 1;
     p = PutCreditsText(p, kTotalIt, row == 392 ? kFontBigTop : kFontBigBottom);

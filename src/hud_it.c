@@ -323,6 +323,16 @@ void HudIt_DrawFsSwordsLabel(uint16 *dst) {
     dst[i] = kTileAttr | (kTileFsSwords + i);
 }
 
+int HudIt_ItemBottle(int item) {
+  if (item >= kHudItem_Bottle1 && item <= kHudItem_Bottle4)
+    return link_bottle_info[item - kHudItem_Bottle1];
+  if (item == kHudItem_BottleOld && !Hud_ExtendedInventory()) {
+    int i = link_item_bottle_index;
+    return i >= 1 && i <= 4 ? link_bottle_info[i - 1] : 0;
+  }
+  return -1;
+}
+
 // Nome italiano dell'oggetto, con '\n' dove va a capo (righe al massimo di
 // 64 pixel); stessa scelta di Hud_DrawSelectedYButtonItem
 static const char *ItemName(int item, int btn_index) {
@@ -337,17 +347,9 @@ static const char *ItemName(int item, int btn_index) {
     "LANTERNA", "MARTELLO\nMAGICO", "", "RETINO PER\nFARFALLE", "LIBRO DI\nMUDORA",
     "", "BASTONE DI\nSOMARIA", "BASTONE DI\nBYRNA", "MANTELLO\nMAGICO", "",
   };
-  // inventario esteso: quattro bottiglie, la 16 e' la pala; in quello
-  // originale la 16 e' la bottiglia scelta
-  if (item >= kHudItem_Bottle1 && item <= kHudItem_Bottle4) {
-    int bottle = link_bottle_info[item - kHudItem_Bottle1];
+  int bottle = HudIt_ItemBottle(item);
+  if (bottle >= 0)
     return bottle >= 1 && bottle <= 9 ? kBottles[bottle - 1] : "";
-  }
-  if (item == kHudItem_BottleOld && !Hud_ExtendedInventory()) {
-    int i = link_item_bottle_index;
-    int bottle = i >= 1 && i <= 4 ? link_bottle_info[i - 1] : 0;
-    return bottle >= 1 && bottle <= 9 ? kBottles[bottle - 1] : "";
-  }
   switch (item) {
   case 0: return btn_index ? "NON\nASSEGNATO" : "";
   case 1: return link_item_bow == 2 ? "ARCO E FRECCE" : link_item_bow == 4 ? "ARCO E FRECCE\nD'ARGENTO" : "ARCO";
@@ -373,15 +375,9 @@ static const char *ItemNameEs(int item, int btn_index) {
     "LINTERNA", "MARTILLO\nM\xc1GICO", "", "RED", "LIBRO DE\nMUDORA",
     "", "VARA DE\nSOMARIA", "VARA DE\nBYRNA", "CAPA\nM\xc1GICA", "",
   };
-  if (item >= kHudItem_Bottle1 && item <= kHudItem_Bottle4) {
-    int bottle = link_bottle_info[item - kHudItem_Bottle1];
+  int bottle = HudIt_ItemBottle(item);
+  if (bottle >= 0)
     return bottle >= 1 && bottle <= 9 ? kBottles[bottle - 1] : "";
-  }
-  if (item == kHudItem_BottleOld && !Hud_ExtendedInventory()) {
-    int i = link_item_bottle_index;
-    int bottle = i >= 1 && i <= 4 ? link_bottle_info[i - 1] : 0;
-    return bottle >= 1 && bottle <= 9 ? kBottles[bottle - 1] : "";
-  }
   switch (item) {
   case 0: return btn_index ? "SIN\nASIGNAR" : "";
   case 1: return link_item_bow == 2 ? "ARCO Y\nFLECHAS" : link_item_bow == 4 ? "FLECHAS\nDE PLATA" : "ARCO";

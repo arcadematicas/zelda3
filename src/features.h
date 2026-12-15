@@ -31,8 +31,8 @@ enum {
   // i vasi (quelle d'argento tutti quelli sul percorso), il martello rompe
   // cespugli e rocce piccole chiare; la Lanterna ferisce i nemici davanti a
   // Link; la super bomba si gonfia e si sgonfia (hd_fx.c,
-  // HdFx_SuperBombBeforeRender). Danni dei nemici e immersione con le pinne
-  // sono opzioni a parte (g_config.gba_damage, g_config.flipper_dive)
+  // HdFx_SuperBombBeforeRender). The damage of the enemies is an option of its
+  // own (g_config.gba_damage)
   kFeatures0_SwordAndItems = 16,
   // Punto di volo 9 dell'uccello: in cima al Monte della Morte a est, sulla
   // piattaforma dei pioli della Roccia della Tartaruga

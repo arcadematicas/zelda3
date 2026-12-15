@@ -250,15 +250,20 @@ static uint32 *s_old_pix;
 static void OldLayersApply(Ppu *p);
 static int s_old_w, s_old_h;
 
-void HdTrans_OwAreaLeaving(void) {
-  Ppu *ppu = g_zenv.ppu;
-  s_old.area = BYTE(overworld_screen_index);
-  s_old.room = -1;
+// Tiles and colours of the area or room being left
+static void KeepOldVideo(const Ppu *ppu) {
   memcpy(s_old.vram, ppu->vram, sizeof(s_old.vram));
   memcpy(s_old.cgram, ppu->cgram, sizeof(s_old.cgram));
   memcpy(s_old.pal, main_palette_buffer, sizeof(s_old.pal));
   memcpy(s_old.aux, aux_palette_buffer, sizeof(s_old.aux));
   s_old.kept = true;
+}
+
+void HdTrans_OwAreaLeaving(void) {
+  Ppu *ppu = g_zenv.ppu;
+  s_old.area = BYTE(overworld_screen_index);
+  s_old.room = -1;
+  KeepOldVideo(ppu);
 }
 
 // Rectangle of the old area on the frame (columns x0..x1, rows y0..y1, the
@@ -391,11 +396,7 @@ void HdTrans_RoomLeaving(int room) {
   s_old.room = room & 0xff;
   OLD_LAYERS_COPY(ppu, &s_old.layers);
   memcpy(s_old.layers.bg, ppu->bgLayer, sizeof(s_old.layers.bg));
-  memcpy(s_old.vram, ppu->vram, sizeof(s_old.vram));
-  memcpy(s_old.cgram, ppu->cgram, sizeof(s_old.cgram));
-  memcpy(s_old.pal, main_palette_buffer, sizeof(s_old.pal));
-  memcpy(s_old.aux, aux_palette_buffer, sizeof(s_old.aux));
-  s_old.kept = true;
+  KeepOldVideo(ppu);
 }
 
 int HdTrans_OldRoomSquare(void) {

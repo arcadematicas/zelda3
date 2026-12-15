@@ -305,26 +305,24 @@ static int QuestFirst(void) {
 // ---------------------------------------------------------------------------
 // Names
 
+// Name of what is in a bottle (HudIt_ItemBottle), from the nine of a language
+static const char *BottleName(const char *const *names, int b) {
+  return b >= 1 && b <= 9 ? names[b - 1] : "";
+}
+
 // Spanish: the names of the GBA version (its item menu, its dialogues and the
 // list of its ending), the others as in the Spanish translation of pull
 // request #2.
 // Capitals without accents: the fonts have no accented capitals
-static const char *BottleNameEs(int b) {
-  static const char *const k[9] = {
-    "SETA", "BOTELLA", "POCI\xd3N ROJA", "POCI\xd3N VERDE", "POCI\xd3N AZUL",
-    "HADA", "ABEJA", "ABEJA DORADA", "POCI\xd3N DORADA",
-  };
-  return b >= 1 && b <= 9 ? k[b - 1] : "";
-}
+static const char *const kBottlesEs[9] = {
+  "SETA", "BOTELLA", "POCI\xd3N ROJA", "POCI\xd3N VERDE", "POCI\xd3N AZUL",
+  "HADA", "ABEJA", "ABEJA DORADA", "POCI\xd3N DORADA",
+};
 
 static const char *ItemNameEs(int item) {
-  bool ext = Hud_ExtendedInventory();
-  if (ext && item >= kHudItem_Bottle1 && item <= kHudItem_Bottle4)
-    return BottleNameEs(link_bottle_info[item - kHudItem_Bottle1]);
-  if (!ext && item == kHudItem_BottleOld) {
-    int i = link_item_bottle_index;
-    return i >= 1 && i <= 4 ? BottleNameEs(link_bottle_info[i - 1]) : "";
-  }
+  int bottle = HudIt_ItemBottle(item);
+  if (bottle >= 0)
+    return BottleName(kBottlesEs, bottle);
   switch (item) {
   case 1: return link_item_bow == 2 ? "ARCO Y FLECHAS" : link_item_bow == 4 ? "FLECHAS DE PLATA" : "ARCO";
   case 2: return "BUMER\xc1N";  // the GBA calls both boomerangs so
@@ -388,32 +386,21 @@ static const char *QuestNameEs(int what) {
 // the others from their dialogues (where neither has one, a name in their
 // style). Latin-1 capitals: French accents and German umlauts are drawn
 // above the capitals (TextMark); German capitals write the sharp s as SS
-static const char *BottleNameFr(int b) {
-  static const char *const k[9] = {
-    "CHAMPIGNON", "FLACON", "POTION ROUGE", "POTION VERTE", "POTION BLEUE",
-    "F\xc9" "E", "ABEILLE", "ABEILLE D'OR", "POTION DOR\xc9" "E",
-  };
-  return b >= 1 && b <= 9 ? k[b - 1] : "";
-}
+static const char *const kBottlesFr[9] = {
+  "CHAMPIGNON", "FLACON", "POTION ROUGE", "POTION VERTE", "POTION BLEUE",
+  "F\xc9" "E", "ABEILLE", "ABEILLE D'OR", "POTION DOR\xc9" "E",
+};
 
-static const char *BottleNameDe(int b) {
-  static const char *const k[9] = {
-    "FLIEGENPILZ", "FLASCHE", "LEBENSELIXIER", "ZAUBERELIXIER", "SUPERELIXIER",
-    "FEE", "BIENE", "GOLDENE BIENE", "GOLD-ELIXIER",
-  };
-  return b >= 1 && b <= 9 ? k[b - 1] : "";
-}
+static const char *const kBottlesDe[9] = {
+  "FLIEGENPILZ", "FLASCHE", "LEBENSELIXIER", "ZAUBERELIXIER", "SUPERELIXIER",
+  "FEE", "BIENE", "GOLDENE BIENE", "GOLD-ELIXIER",
+};
 
 static const char *ItemNameFrDe(int item) {
   bool de = HudDe_Active();
-  bool ext = Hud_ExtendedInventory();
-  const char *(*bottle)(int) = de ? BottleNameDe : BottleNameFr;
-  if (ext && item >= kHudItem_Bottle1 && item <= kHudItem_Bottle4)
-    return bottle(link_bottle_info[item - kHudItem_Bottle1]);
-  if (!ext && item == kHudItem_BottleOld) {
-    int i = link_item_bottle_index;
-    return i >= 1 && i <= 4 ? bottle(link_bottle_info[i - 1]) : "";
-  }
+  int bottle = HudIt_ItemBottle(item);
+  if (bottle >= 0)
+    return BottleName(de ? kBottlesDe : kBottlesFr, bottle);
   switch (item) {
   case 1:
     if (de)
@@ -491,22 +478,15 @@ static const char *QuestNameFrDe(int what) {
   return "";
 }
 
-static const char *BottleNameEn(int b) {
-  static const char *const k[9] = {
-    "MUSHROOM", "BOTTLE", "LIFE MEDICINE", "MAGIC MEDICINE", "CURE-ALL MEDICINE",
-    "FAIRY", "BEE", "GOLDEN BEE", "GOLD MEDICINE",
-  };
-  return b >= 1 && b <= 9 ? k[b - 1] : "";
-}
+static const char *const kBottlesEn[9] = {
+  "MUSHROOM", "BOTTLE", "LIFE MEDICINE", "MAGIC MEDICINE", "CURE-ALL MEDICINE",
+  "FAIRY", "BEE", "GOLDEN BEE", "GOLD MEDICINE",
+};
 
 static const char *ItemNameEn(int item) {
-  bool ext = Hud_ExtendedInventory();
-  if (ext && item >= kHudItem_Bottle1 && item <= kHudItem_Bottle4)
-    return BottleNameEn(link_bottle_info[item - kHudItem_Bottle1]);
-  if (!ext && item == kHudItem_BottleOld) {
-    int i = link_item_bottle_index;
-    return i >= 1 && i <= 4 ? BottleNameEn(link_bottle_info[i - 1]) : "";
-  }
+  int bottle = HudIt_ItemBottle(item);
+  if (bottle >= 0)
+    return BottleName(kBottlesEn, bottle);
   switch (item) {
   case 1: return link_item_bow == 2 ? "BOW AND ARROWS" : link_item_bow == 4 ? "BOW AND SILVER ARROWS" : "BOW";
   case 2: return link_item_boomerang == 2 ? "MAGICAL BOOMERANG" : "BOOMERANG";

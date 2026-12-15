@@ -11,7 +11,6 @@ bool ZeldaMsuHasTrack(uint8 track);
 bool ZeldaMsuHasTrackFile(uint8 track);
 int ZeldaMsuTrackPosMs(uint8 track);
 void ZeldaMsuSetStart(uint8 track, uint32 ms);
-void ZeldaSpcSkipFrames(int n);
 bool ZeldaIsMusicPlaying();
 
 void ZeldaEnableMsu(uint8 enable);

@@ -668,7 +668,6 @@ static bool ParseOneConfigFile(const char *filename, int depth) {
 
 void Config_ApplySwordAndItems(void) {
   bool on = (g_config.features0 & kFeatures0_SwordAndItems) != 0;
-  g_config.flipper_dive = on;
   g_config.features0 = g_config.features0 & ~kFeatures0_CancelBirdTravel | (on ? kFeatures0_CancelBirdTravel : 0);
 }
 

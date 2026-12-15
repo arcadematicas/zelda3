@@ -3314,7 +3314,6 @@ void HdFx_Fog(uint8 *pixels, int pitch, int width, int height, int bias_x, int b
 // entrano nella media, cosi' i riquadri non "sbavano" sul gioco.
 
 bool HdMenu_IsOpen();
-int HdMenu_DimSteps(void);
 bool Host_PauseDimmed();
 bool Host_Paused();
 

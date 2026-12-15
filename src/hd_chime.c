@@ -430,6 +430,14 @@ static float SignCutAt(double t, int freq) {
   return v;
 }
 
+// Adds x to every channel of one frame of the audio buffer, clamped
+static void AddSample(int16 *frame, int channels, int x) {
+  for (int c = 0; c < channels; c++) {
+    int s = frame[c] + x;
+    frame[c] = (int16)(s > 32767 ? 32767 : s < -32768 ? -32768 : s);
+  }
+}
+
 static void MixSign(int16 *buf, int samples, int channels, int freq) {
   double dt = 1.0 / freq;
   int req = g_sign_requests;
@@ -443,10 +451,7 @@ static void MixSign(int16 *buf, int samples, int channels, int freq) {
     g_sign_pos += dt;
     if (g_sign_pos >= kSignCutLength)
       g_sign_pos = -1;
-    for (int c = 0; c < channels; c++) {
-      int s = buf[i * channels + c] + x;
-      buf[i * channels + c] = (int16)(s > 32767 ? 32767 : s < -32768 ? -32768 : s);
-    }
+    AddSample(buf + i * channels, channels, x);
   }
 }
 
@@ -495,10 +500,7 @@ static void MixFinale(int16 *buf, int samples, int channels, int freq) {
         g_flash_pos = -1;
     }
     int x = (int)(v * 32767.0f);
-    for (int c = 0; c < channels; c++) {
-      int s = buf[i * channels + c] + x;
-      buf[i * channels + c] = (int16)(s > 32767 ? 32767 : s < -32768 ? -32768 : s);
-    }
+    AddSample(buf + i * channels, channels, x);
   }
 }
 
@@ -541,10 +543,7 @@ static void MixSwords(int16 *buf, int samples, int channels, int freq) {
       }
     }
     int x = (int)(v * 32767.0f);
-    for (int c = 0; c < channels; c++) {
-      int s = buf[i * channels + c] + x;
-      buf[i * channels + c] = (int16)(s > 32767 ? 32767 : s < -32768 ? -32768 : s);
-    }
+    AddSample(buf + i * channels, channels, x);
   }
 }
 
@@ -673,10 +672,7 @@ static void MixGbaTones(int16 *buf, int samples, int channels, int freq) {
       g_tone_pos[w] += dt;
       if (g_tone_pos[w] >= s->length)
         g_tone_pos[w] = -1;
-      for (int c = 0; c < channels; c++) {
-        int v = buf[i * channels + c] + x;
-        buf[i * channels + c] = (int16)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
-      }
+      AddSample(buf + i * channels, channels, x);
     }
   }
 }
@@ -707,10 +703,9 @@ void HdChime_Mix(int16 *buf, int samples, int channels, int freq) {
       // the game's sound under it: silent, then back smoothly
       float g = s->duck <= 0 || t >= s->length ? 1.0f :
                 t < s->duck ? 0.0f : (float)((t - s->duck) / (s->length - s->duck));
-      for (int c = 0; c < channels; c++) {
-        int v = (int)(buf[i * channels + c] * g * g) + x;
-        buf[i * channels + c] = (int16)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
-      }
+      for (int c = 0; c < channels; c++)
+        buf[i * channels + c] = (int16)(buf[i * channels + c] * g * g);
+      AddSample(buf + i * channels, channels, x);
     }
   }
 }

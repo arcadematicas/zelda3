@@ -655,18 +655,26 @@ static void ComputeAnimMask(void) {
   }
 }
 
-// Il pixel (x, y) dello schermo e' un pixel che cambia di una casella animata?
-static bool AnimWaterPixel(int x, int y, int cam_x, int cam_y, int ext) {
-  int wx = x - ext + cam_x, wy = y + cam_y;
+// The animated cell (g_cell_anim) under the pixel (x, y) of the screen, -1 if
+// none; in px, py the pixel of its tile, flips included
+static inline int AnimCellAt(int x, int y, int cam_x, int cam_y, int ext, int *px, int *py) {
   int cy, cx = CellXY(x, y, cam_x, cam_y, ext, &cy);
   if (cx < 0 || cy < 0 || cx >= kMaxCellsX || cy >= kMaxCellsY)
-    return false;
+    return -1;
   int a = g_cell_anim[cy][cx];
   if (a < 0)
+    return -1;
+  *px = (x - ext + cam_x) & 7, *py = (y + cam_y) & 7;
+  if (a & 0x100) *px = 7 - *px;
+  if (a & 0x200) *py = 7 - *py;
+  return a;
+}
+
+// Il pixel (x, y) dello schermo e' un pixel che cambia di una casella animata?
+static bool AnimWaterPixel(int x, int y, int cam_x, int cam_y, int ext) {
+  int px, py, a = AnimCellAt(x, y, cam_x, cam_y, ext, &px, &py);
+  if (a < 0)
     return false;
-  int px = wx & 7, py = wy & 7;
-  if (a & 0x100) px = 7 - px;
-  if (a & 0x200) py = 7 - py;
   return (g_anim_var[a & 0x1f][py] >> (7 - px) & 1) != 0;
 }
 
@@ -1543,16 +1551,9 @@ static void ClassifyRows(void *ctx, int part, int y0, int y1) {
 // il pixel e' nero (molto piu' scuro dell'acqua, non dei suoi colori e non
 // azzurro) e' riva: prima diventava acqua e la riva si staccava dai sassi
 static bool AnimPixelWaterish(int x, int y, int cam_x, int cam_y, int ext) {
-  int wx = x - ext + cam_x, wy = y + cam_y;
-  int cy, cx = CellXY(x, y, cam_x, cam_y, ext, &cy);
-  if (cx < 0 || cy < 0 || cx >= kMaxCellsX || cy >= kMaxCellsY)
-    return true;
-  int a = g_cell_anim[cy][cx];
+  int px, py, a = AnimCellAt(x, y, cam_x, cam_y, ext, &px, &py);
   if (a < 0)
     return true;
-  int px = wx & 7, py = wy & 7;
-  if (a & 0x100) px = 7 - px;
-  if (a & 0x200) py = 7 - py;
   int tile = a & 0x1f, pal = (a >> 10) & 7, s = 7 - px;
   for (int ph = 0; ph < 3; ph++) {
     int v = AnimTilePixel(ph, tile, py, s);

@@ -122,10 +122,9 @@ typedef struct Config {
   // (HeroMode_EnemyDamage); falls and the like keep their damage
   bool hero_mode;
   // divise da SwordAndItemsInteraction: danni dei nemici come su GBA (si
-  // applicano a inizio partita); flipper_dive follows SwordAndItemsInteraction
-  // again (ApplyConfigRules); divisa da
+  // applicano a inizio partita); divisa da
   // BurnAndFreezeInteraction: frecce che restano piantate nei muri
-  bool gba_damage, flipper_dive, stuck_arrows;
+  bool gba_damage, stuck_arrows;
   // Giravolta Tornado come su GBA, sbloccata dal Retino per Farfalle
   bool hurricane_spin;
   // Items as in Four Swords Adventures, holding the button: the boomerang

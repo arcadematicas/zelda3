@@ -4678,7 +4678,12 @@ label_a:
     Overworld_DrawMap16(pos, a);
 
     dung_bg2[(pos >> 1) + 1] = 0xDB5;
-    Overworld_Memorize_Map16_Change(pos, 0xDB5);  // wtf
+    // Misc bug fixes (SNES bug): the right half of the hole was remembered in
+    // the place of the left one, and putting the list back (mirror with no room
+    // to land) drew two right halves. The continuous world puts the list back
+    // at every visit: there it is always remembered in its own place
+    bool own_place = (enhanced_features0 & kFeatures0_MiscBugFixes) || HdWorld_Active();
+    Overworld_Memorize_Map16_Change(own_place ? pos + 2 : pos, 0xDB5);
     Overworld_DrawMap16(pos + 2, 0xDB5);
     nmi_load_bg_from_vram = 1;
     save_ow_event_info[overworld_screen_index] |= 2;

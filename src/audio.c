@@ -710,17 +710,6 @@ void ZeldaRenderAudio(int16 *audio_buffer, int samples, int channels) {
   ZeldaApuUnlock();
 }
 
-// Runs the SPC music forward by n frames without playing them.
-void ZeldaSpcSkipFrames(int n) {
-  int16 tmp[735 * 2];
-  ZeldaApuLock();
-  for (int i = 0; i < n; i++) {
-    SpcPlayer_GenerateSamples(g_zenv.player);
-    dsp_getSamples(g_zenv.player->dsp, tmp, 735, 2);
-  }
-  ZeldaApuUnlock();
-}
-
 bool ZeldaIsMusicPlaying() {
   if (g_msu_player.state != kMsuState_Idle) {
     return g_msu_player.state != kMsuState_FinishedPlaying;

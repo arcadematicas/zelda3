@@ -2516,11 +2516,8 @@ static bool WorldMapOn(void) {
          InDeathOverWorld() || InEndingOverWorld();
 }
 
-int HdWorld_WorldTile(int px, int py) {
-  if (!WorldMapOn() || px < 0 || py < 0 || px >= 4096 || py >= 4096)
-    return -1;
-  if (HdWorld_InsideCurrentArea(px, py))
-    return -1;  // area corrente: vale la mappa del gioco
+// The map16 tile at a point of the world, from the map of its area (-1: none)
+static int AreaTileAt(int px, int py) {
   int head = HeadAt(px, py);
   if (head < 0)
     return -1;
@@ -2532,18 +2529,18 @@ int HdWorld_WorldTile(int px, int py) {
   return m->tiles[((py - ay) >> 4) * 64 + ((px - ax) >> 4)];
 }
 
+int HdWorld_WorldTile(int px, int py) {
+  if (!WorldMapOn() || px < 0 || py < 0 || px >= 4096 || py >= 4096)
+    return -1;
+  if (HdWorld_InsideCurrentArea(px, py))
+    return -1;  // area corrente: vale la mappa del gioco
+  return AreaTileAt(px, py);
+}
+
 int HdWorld_AnyAreaTile(int px, int py) {
   if (player_is_indoors || overworld_screen_index >= 0x80)
     return -1;
-  int head = HeadAt(px, py);
-  if (head < 0)
-    return -1;
-  AreaMap *m = GetMap(head);
-  if (!m)
-    return -1;
-  int ax, ay, as;
-  AreaRect(head, &ax, &ay, &as);
-  return m->tiles[((py - ay) >> 4) * 64 + ((px - ax) >> 4)];
+  return AreaTileAt(px, py);
 }
 
 bool HdWorld_SeamlessOn(void) {

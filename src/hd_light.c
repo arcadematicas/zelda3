@@ -1231,6 +1231,32 @@ static void CollectRevivalFairy(int width, int bias_x, int bias_y) {
   g_fairy_m[g_num_fairies++] = FlamePulse(g_fx_frames * 0.21f * 0.5f, 0.0f);
 }
 
+// How much the glow of the fairies and the anti-fairies (g_fairy_*) lights a
+// sprite pixel in the dark, 0-1. They carry the light, so they are seen in
+// their own colours: full light over the sprite itself, then down to 0 at the
+// edge of the glow, for what is beside them. The glow alone (ApplyFairyGlow)
+// only brightens the background: they were black shapes inside it. The
+// lantern of the Poe lights only its flame
+static float FairyLightOnSprite(int x, int y) {
+  float best = 0.0f;
+  for (int i = 0; i < g_num_fairies; i++) {
+    if (g_fairy_lantern[i])
+      continue;
+    float core = g_fairy_box[i] + 3.0f;
+    float edge = g_fairy_r[i] > core + 1.0f ? g_fairy_r[i] : core + 1.0f;
+    float dx = x - g_fairy_x[i], dy = y - g_fairy_y[i];
+    float d2 = dx * dx + dy * dy;
+    if (d2 <= core * core)
+      return 1.0f;
+    if (d2 >= edge * edge)
+      continue;
+    float a = (edge - sqrtf(d2)) / (edge - core);
+    if (a * a > best)
+      best = a * a;
+  }
+  return best;
+}
+
 void HdLight_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, int bias_y) {
   int mod;
   // game frames since the last draw (HdFx_GameSteps: turbo)
@@ -1480,6 +1506,11 @@ void HdLight_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
           int sub = (int)g_lamp_sub[y * width + x];
           r = IntMax(r, (int)(c >> 16 & 0xff) - sub), g = IntMax(g, (int)(c >> 8 & 0xff) - sub);
           b = IntMax(b, (int)(c & 0xff) - sub);
+        }
+        float own = FairyLightOnSprite(x, y);
+        if (own > 0.0f) {
+          r = IntMax(r, (int)((c >> 16 & 0xff) * own)), g = IntMax(g, (int)((c >> 8 & 0xff) * own));
+          b = IntMax(b, (int)((c & 0xff) * own));
         }
         row[x] = (c & 0xff000000) | r << 16 | g << 8 | b;
         continue;

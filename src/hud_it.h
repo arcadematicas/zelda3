@@ -47,6 +47,10 @@ void HudLang_Put(uint16 *dst, const uint16 *src, int n, int tile);
 // Name of an item the official tables don't have (gold potion, not
 // assigned), drawn like HudIt_DrawItemName; false if the official one is used
 bool HudLang_DrawModItemName(uint16 *dst, int item, int btn_index);
+// What is in the bottle the item stands for (link_bottle_info, 0: no bottle),
+// -1 if the item is not a bottle. The only rule for the names of the bottles:
+// four items with the extended inventory, else item 16 is the chosen one
+int HudIt_ItemBottle(int item);
 
 // Intestazioni dei riquadri
 enum {

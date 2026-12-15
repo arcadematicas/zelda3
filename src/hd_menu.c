@@ -3591,10 +3591,6 @@ static int RowH(int i) {
 
 static int g_menu_dim;  // 0-8: fade of darkening and blur under the options menu
 
-int HdMenu_DimSteps(void) {
-  return g_menu_dim;
-}
-
 void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
   Canvas cv = { pixels, pitch, width / scale, height / scale, scale };
   HdText_Draw(pixels, pitch, width, height, scale);
