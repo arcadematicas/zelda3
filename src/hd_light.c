@@ -414,8 +414,8 @@ static bool InRoomView(int wx, int wy) {
   static bool kept;
   if (main_module_index != 15 || !kept) {
     int qx = quadrant_fullsize_x >> 1, qy = quadrant_fullsize_y >> 1;
-    x0 = room_bounds_x.v[qx], x1 = room_bounds_x.v[qx + 2] + 256;
-    y0 = room_bounds_y.v[qy], y1 = room_bounds_y.v[qy + 2] + 240;
+    x0 = (int16)room_bounds_x.v[qx], x1 = (int16)room_bounds_x.v[qx + 2] + 256;
+    y0 = (int16)room_bounds_y.v[qy], y1 = (int16)room_bounds_y.v[qy + 2] + 240;  // (Ganon's room: -64)
     kept = main_module_index != 15;
   }
   return wx >= x0 && wx < x1 && wy >= y0 && wy < y1;
