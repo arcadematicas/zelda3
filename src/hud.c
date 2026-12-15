@@ -758,6 +758,28 @@ uint8 *GetCurrentItemButtonPtr(int i) {
          (i == 2) ? &hud_cur_item_l : &hud_cur_item_r;
 }
 
+// The item is assigned to X, L or R
+bool Hud_ItemOnSpecialButton(uint8 item) {
+  for (int i = 1; i < 4; i++) {
+    if (Hud_ButtonTakesItems(i) && *GetCurrentItemButtonPtr(i) == item)
+      return true;
+  }
+  return false;
+}
+
+// Unique rule for who waits for an item of Link (plaques and tablets for the
+// Book, the witch for the Mushroom, the flute boy and his father): true while
+// the button of the item is held, or with pressed only as it goes down. The
+// game looked at Y alone, and on X, L or R the item did nothing. Y comes
+// first, as in Link_HandleYItem
+bool Hud_ItemButtonDown(uint8 item, bool pressed) {
+  static const uint8 kKeys[4] = { 0, kJoypadL_X, kJoypadL_L, kJoypadL_R };
+  if (joypad1H_last & kJoypadH_Y)
+    return hud_cur_item == item && (!pressed || (filtered_joypad_H & kJoypadH_Y));
+  int i = GetCurrentItemButtonIndex();
+  return i != 0 && *GetCurrentItemButtonPtr(i) == item && (!pressed || (filtered_joypad_L & kKeys[i]));
+}
+
 // The item menu closes with Start; with GbaMinorFixes also with A and B, as
 // the GBA item menu (opened there with Select, closed with Select, A or B).
 // A on a side arrow of the modern menu still changes page; the map page of
@@ -795,6 +817,7 @@ void Hud_NormalMenu() {  // 8ddf15
   // allora durante il gioco SELECT e' il tasto della mappa e il salvataggio
   // si raggiunge da qui. Senza oggetto su X qui SELECT non fa niente
   if (hud_cur_item_x != 0 && (joypad1H_last & kJoypadH_Select) && sram_progress_indicator) {
+    Hud_UpdateEquippedItem();  // the item just chosen, as when the menu closes
     BG3VOFS_copy2 = -8;
     Hud_CloseMenu();
     DisplaySelectMenu();

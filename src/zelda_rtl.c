@@ -735,8 +735,12 @@ static void UpdateEdgeLock(int gx, int gy, bool trans) {
                EdgeLockTarget(1, gy, ow_scroll_vars0.ystart, ow_scroll_vars0.yend) };
   if (main_module_index != 9 && main_module_index != 11) {
     // circle opening or closing on the area: right away; menus, dialogues
-    // and potions over the area: the view stays where it is
-    if (main_module_index == 15 || main_module_index == 16 || g_edge_snap)
+    // and potions over the area: the view stays where it is. The flute brings
+    // Link to another area, which fades in from black (step 7 on): its own
+    // shift right away. The one of the area left was kept for the whole fade,
+    // with a black band at the edge (71 px on the Death Mountain)
+    bool flute_arrival = main_module_index == 14 && submodule_index == 10 && overworld_map_state >= 7;
+    if (main_module_index == 15 || main_module_index == 16 || flute_arrival || g_edge_snap)
       g_edge_d[0] = t[0], g_edge_d[1] = t[1], g_edge_snap = false, g_edge_settle = false;
     return;
   }

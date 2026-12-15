@@ -1783,6 +1783,11 @@ void HandleDungeonLandingFromPit() {  // 879520
     link_speed_setting = 0;
   } else {
     link_player_handler_state = (tiledetect_pit_tile & 0xf) ? kPlayerState_FallingIntoHole : kPlayerState_Ground;
+    // Bug fix: in the Dark World without the Moon Pearl the bunny landed from
+    // a hole with Link's state: still a bunny, but with the sword and the items
+    if ((enhanced_features0 & kFeatures0_MiscBugFixes) && link_player_handler_state == kPlayerState_Ground &&
+        link_is_bunny_mirror && !link_item_moon_pearl && savegame_is_darkworld)
+      link_player_handler_state = kPlayerState_PermaBunny;
   }
 }
 
@@ -2200,8 +2205,15 @@ void Link_HandleYItem() {  // 879b0e
         static const uint8 kButtonIndexKeys[4] = { 0, kJoypadL_X, kJoypadL_L, kJoypadL_R };
         filtered_joypad_H = old_pressed | ((filtered_joypad_L & kButtonIndexKeys[btn_index]) ? kJoypadH_Y : 0);
       }
+    } else if (link_cape_mode && current_item_active == 19 && Hud_ItemOnSpecialButton(kHudItem_Cape)) {
+      // the cape on X, L or R stays on once the button is let go, as on Y
+      item = 19;
     }
   }
+  // The wait before the cape can be worn again was counted only while its
+  // button was held: on X, L or R the press always came too early
+  if (item != 19 && !link_cape_mode && (int8)link_bunny_transform_timer > 0 && Hud_ItemOnSpecialButton(kHudItem_Cape))
+    link_bunny_transform_timer--;
 
   if (item != current_item_active) {
     if (current_item_active == 8 && (link_item_flute & 2))
@@ -2360,7 +2372,7 @@ void Link_CheckForSwordSwing() {  // 879cd9
       if ((R14 & 0x30) == 0x30)
         return;
     }
-    // the stick turned around just before (g_stick_circle, as in the modern
+    // the directions turned around just before (g_stick_circle, as in the modern
     // games): the spin attack at once, as at the end of a full charge
     if (g_stick_circle && link_sword_type != 0 && link_sword_type != 0xff) {
       g_stick_circle = false;
@@ -4206,7 +4218,7 @@ void Link_HandleCape_passive_LiftCheck() {  // 87ae88
 
 void Player_CheckHandleCapeStuff() {  // 87ae8f
   if (link_cape_mode && current_item_active == 19) {
-    if (current_item_active == current_item_y) {
+    if (current_item_active == current_item_y || Hud_ItemOnSpecialButton(kHudItem_Cape)) {
       if (--cape_decrement_counter)
         return;
       cape_decrement_counter = kCapeDepletionTimers[link_magic_consumption];

@@ -970,7 +970,10 @@ void Death_Func15(bool count_as_death) {  // 89f50f
     if (!player_is_indoors)
       goto outdoors;
 
-    if (follower_indicator != 1 && BYTE(cur_palace_index_x2) != 255) {
+    if (follower_indicator == 1) {
+      // With Zelda nothing of this: the port took Link for outdoors, with no
+      // song playing
+    } else if (BYTE(cur_palace_index_x2) != 255) {
       death_var4 = 0;
     } else {
       queued_music_control = 0;

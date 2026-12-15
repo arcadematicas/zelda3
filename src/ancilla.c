@@ -3123,6 +3123,14 @@ OamEnt *AncillaDraw_Explosion(OamEnt *oam, int frame, int idx, int idx_end, uint
 void Ancilla15_JumpSplash(int k) {  // 88a80f
   static const uint8 kAncilla_JumpSplash_Char[2] = {0xac, 0xae};
 
+  // Bug fix: Link in deep water who cannot swim (no flippers, or a bunny) is
+  // safe until CheckAbilityToSwim takes him back to land. The landing cleared
+  // this flag, and killed there he was revived swimming with no flippers.
+  // RecoverPositionAfterDrowning clears it
+  if ((enhanced_features0 & kFeatures0_MiscBugFixes) && link_is_in_deep_water &&
+      (link_is_bunny_mirror || link_player_handler_state == kPlayerState_Swimming && !link_item_flippers))
+    link_disable_sprite_damage = 1;
+
   if (!submodule_index) {
     if (sign8(--ancilla_aux_timer[k])) {
       ancilla_aux_timer[k] = 0;
@@ -5604,7 +5612,8 @@ void Ancilla31_ByrnaSpark(int k) {  // 88dc70
 
   uint8 flags = 2;
   if (submodule_index == 0) {
-    if (current_item_y != 13) {
+    // the cane can be on X, L or R too: there the sparks went out at once
+    if (current_item_y != 13 && !Hud_ItemOnSpecialButton(kHudItem_CaneOfByrna)) {
 kill_me:
       link_disable_sprite_damage = 0;
       ancilla_type[k] = 0;
@@ -5622,7 +5631,7 @@ kill_me:
         ancilla_G[k] = 0x17;
         link_magic_power = r0;
       }
-      if (filtered_joypad_H & 0x40)
+      if (Hud_ItemButtonDown(kHudItem_CaneOfByrna, true))
         goto kill_me;
     }
     if (ancilla_step[k] != 3) {

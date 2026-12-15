@@ -298,7 +298,7 @@ static bool GlslPass_Compile(GlslPass *p, uint type, const uint8 *data, size_t s
   static const char kVertexPrefix[] =   "#define VERTEX\n#define PARAMETER_UNIFORM\n";
   static const char kFragmentPrefixCore[] = "#define FRAGMENT\n#define PARAMETER_UNIFORM\n";
   static const char kFragmentPrefixEs[] = "#define FRAGMENT\n#define PARAMETER_UNIFORM\n" \
-					"precision mediump float;";
+					"precision mediump float;\n";
   const GLchar *strings[3];
   GLint lengths[3];
   char buffer[256];
@@ -480,7 +480,10 @@ GlslShader *GlslShader_CreateFromFile(const char *filename, bool opengl_es) {
     if (t->filename) {
       char *new_filename = ReplaceFilenameWithNewPath(filename, t->filename);
       int imw, imh, imn;
-      unsigned char *data = stbi_load(new_filename, &imw, &imh, &imn, 0);
+      // OpenGL ES does not turn RGB pictures into GL_RGBA textures by itself
+      unsigned char *data = stbi_load(new_filename, &imw, &imh, &imn, opengl_es ? 4 : 0);
+      if (opengl_es)
+        imn = 4;
       if (!data) {
         fprintf(stderr, "Unable to read PNG '%s'\n", new_filename);
       } else {
@@ -712,13 +715,15 @@ void GlslShader_Render(GlslShader *gs, GlTextureWithSize *tex, int viewport_x, i
     if (!last_pass) {
       // output to a texture
       glBindTexture(GL_TEXTURE_2D, p->gl_texture);
+      // (no pixels are sent: GL_UNSIGNED_BYTE because OpenGL ES refuses
+      // GL_UNSIGNED_INT_8_8_8_8, and the picture stayed black)
       if (p->srgb_framebuffer) {
         glEnable(GL_FRAMEBUFFER_SRGB);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, p->width, p->height, 0, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, NULL);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, p->width, p->height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
       } else {
         glTexImage2D(GL_TEXTURE_2D, 0, p->float_framebuffer ? GL_RGBA32F : GL_RGBA,
                      p->width, p->height, 0, GL_RGBA,
-                     p->float_framebuffer ? GL_FLOAT : GL_UNSIGNED_INT_8_8_8_8, NULL);
+                     p->float_framebuffer ? GL_FLOAT : GL_UNSIGNED_BYTE, NULL);
       }
       glViewport(0, 0, p->width, p->height);
       glBindFramebuffer(GL_FRAMEBUFFER, p->gl_fbo);

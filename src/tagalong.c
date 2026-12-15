@@ -206,7 +206,10 @@ void Follower_Initialize() {  // 899efc
   link_speed_setting = 0;
 
   if (enhanced_features0 & kFeatures0_TurnWhileDashing) {
-    link_player_handler_state = kPlayerState_Ground;
+    // only the dash ends here: in any other state (a bunny taken back to land
+    // after falling in deep water) Link got the sword and the items back
+    if (link_player_handler_state == kPlayerState_StartDash)
+      link_player_handler_state = kPlayerState_Ground;
     link_is_running = false;
   }
 

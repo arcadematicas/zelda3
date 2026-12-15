@@ -11,6 +11,8 @@ enum kHudItems {
   kHudItem_BottleOld = 16,
   
   kHudItem_Shovel = 16,
+  kHudItem_CaneOfByrna = 18,
+  kHudItem_Cape = 19,
   kHudItem_Bottle1 = 21,
   kHudItem_Bottle2 = 22,
   kHudItem_Bottle3 = 23,
@@ -71,6 +73,8 @@ int GetCurrentItemButtonIndex();
 bool Hud_ItemOnX(void);
 bool Hud_ItemOnLR(void);
 uint8 *GetCurrentItemButtonPtr(int i);
+bool Hud_ItemOnSpecialButton(uint8 item);
+bool Hud_ItemButtonDown(uint8 item, bool pressed);
 
 void Hud_HandleItemSwitchInputs();
 

@@ -116,6 +116,36 @@ static void StickCircle_Track(int angle) {
   }
   last = (uint8)angle;
 }
+
+// The same turn made with the D-pad or the keyboard: dirs = bits 4..7 of
+// g_input1_state (up, down, left, right), called when they change. They go
+// round in steps of 45 or 90 degrees; going from one key to the next all of
+// them can be up for a moment, and that does not break the turn. The time
+// starts from the first step, not from how long the first direction was held
+static void DpadCircle_Track(int dirs) {
+  static const int8 kDirs[3][3] = { { 7, 0, 1 }, { 6, -1, 2 }, { 5, 4, 3 } };  // clockwise from up
+  static int last = -1, turn;
+  static uint32 start;
+  uint32 now = SDL_GetTicks();
+  int x = (dirs >> 7 & 1) - (dirs >> 6 & 1), y = (dirs >> 5 & 1) - (dirs >> 4 & 1);
+  int dir = kDirs[y + 1][x + 1];
+  if (dir < 0 || dir == last)
+    return;
+  int d = last < 0 ? 0 : (int8)((dir - last) * 32);
+  last = dir;
+  if (d > 64 || d < -64) {
+    turn = 0, start = now;  // not a step of a turn: turned back
+    return;
+  }
+  if (turn == 0 || (d > 0) != (turn > 0) || now - start > kStickCircleMs)
+    turn = 0, start = now;
+  turn += d;
+  if (turn >= kStickCircleTurn || turn <= -kStickCircleTurn) {
+    g_stick_circle = true;
+    g_stick_circle_at = now;
+    turn = 0;
+  }
+}
 static int g_input1_state;
 static bool g_display_perf;
 static int g_curr_fps;
@@ -679,6 +709,12 @@ int main(int argc, char** argv) {
   if (g_config.audio_samples <= 0 || ((g_config.audio_samples & (g_config.audio_samples - 1)) != 0))
     g_config.audio_samples = kDefaultSamples;
 
+#ifdef SDL_HINT_WINDOWS_DPI_AWARENESS
+  // With the Windows display scale above 100% the picture is drawn in the real
+  // pixels of the screen, not drawn smaller and then stretched by Windows
+  SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
+#endif
+
   // set up SDL
   if(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
     printf("Failed to init SDL: %s\n", SDL_GetError());
@@ -703,6 +739,9 @@ int main(int argc, char** argv) {
     return 1;
   }
   g_window = window;
+  // started in fullscreen: no mouse pointer, as when switching to it
+  g_cursor = !(g_win_flags & SDL_WINDOW_FULLSCREEN);
+  SDL_ShowCursor(g_cursor);
   SDL_SetWindowHitTest(window, HitTestCallback, NULL);
   UpdateDisplayRefresh();
 
@@ -1092,10 +1131,13 @@ static void HandleCommand_Locked(uint32 j, bool pressed);
 static void HandleCommand(uint32 j, bool pressed) {
   if (j <= kKeys_Controls_Last) {
     static const uint8 kKbdRemap[] = { 0, 4, 5, 6, 7, 2, 3, 8, 0, 9, 1, 10, 11 };
+    int old_dirs = g_input1_state & 0xf0;
     if (pressed)
       g_input1_state |= 1 << kKbdRemap[j];
     else
       g_input1_state &= ~(1 << kKbdRemap[j]);
+    if ((g_input1_state & 0xf0) != old_dirs)
+      DpadCircle_Track(g_input1_state & 0xf0);
     return;
   }
 

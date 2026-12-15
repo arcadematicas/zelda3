@@ -105,8 +105,9 @@ enum {
   kJoypadH_AnyDir = 0xf,
 };
 
-// As in the modern games: the analog stick of a controller has just turned
-// around (main.c HandleGamepadAxisInput); a sword press now is a spin attack
+// As in the modern games: the analog stick, the D-pad or the arrow keys have
+// just turned around (main.c StickCircle_Track, DpadCircle_Track); a sword
+// press now is a spin attack
 // at once (player.c Link_CheckForSwordSwing), which then clears it
 extern bool g_stick_circle;
 

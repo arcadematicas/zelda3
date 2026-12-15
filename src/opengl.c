@@ -39,6 +39,28 @@ static void GL_APIENTRY MessageCallback(GLenum source,
     Die("OpenGL error!\n");
 }
 
+// The pictures are BGRA in memory. OpenGL ES has no such format (only an
+// extension, with its own rules: some drivers refused it and the screen stayed
+// black), so there they are sent as RGBA and the texture swaps red and blue
+// when it is read. The alpha stays: it is the layer of each pixel (shaders)
+#ifndef GL_TEXTURE_SWIZZLE_R
+#define GL_TEXTURE_SWIZZLE_R 0x8E42
+#define GL_TEXTURE_SWIZZLE_B 0x8E44
+#endif
+static void TexImageBgra(int width, int height, const void *pixels, bool same_size) {
+  uint format = g_opengl_es ? GL_RGBA : GL_BGRA;
+  uint type = g_opengl_es ? GL_UNSIGNED_BYTE : GL_UNSIGNED_INT_8_8_8_8_REV;
+  if (same_size) {
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, format, type, pixels);
+    return;
+  }
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, format, type, pixels);
+  if (g_opengl_es) {
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_BLUE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED);
+  }
+}
+
 static bool OpenGLRenderer_Init(SDL_Window *window) {
   g_window = window;
   SDL_GLContext context = SDL_GL_CreateContext(window);
@@ -57,6 +79,10 @@ static bool OpenGLRenderer_Init(SDL_Window *window) {
     SDL_GL_GetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, &minorVersion);
     if (majorVersion < 3)
       DieCode("opengl", NULL, "You need OpenGL ES 3.0");
+    // OpenGL ES converts to sRGB by itself when the window is of that kind, and
+    // the picture came out washed out: its colors are already sRGB
+    if (SDL_GL_ExtensionSupported("GL_EXT_sRGB_write_control"))
+      glDisable(GL_FRAMEBUFFER_SRGB);
 
   }
 
@@ -507,8 +533,7 @@ static void DrawOverlay(unsigned int *tex, const uint32 *pixels, int rx, int ry,
   if (!*tex)
     glGenTextures(1, tex);
   glBindTexture(GL_TEXTURE_2D, *tex);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, rw * scale, rh * scale, 0, GL_BGRA,
-               g_opengl_es ? GL_UNSIGNED_BYTE : GL_UNSIGNED_INT_8_8_8_8_REV, pixels);
+  TexImageBgra(rw * scale, rh * scale, pixels, false);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -559,17 +584,11 @@ static void OpenGLRenderer_EndDraw() {
 
   glBindTexture(GL_TEXTURE_2D, g_texture.gl_texture);
   if (g_draw_width == g_texture.width && g_draw_height == g_texture.height) {
-    if (!g_opengl_es)
-      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, g_draw_width, g_draw_height, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, g_screen_buffer);
-    else
-      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, g_draw_width, g_draw_height, GL_BGRA, GL_UNSIGNED_BYTE, g_screen_buffer);
+    TexImageBgra(g_draw_width, g_draw_height, g_screen_buffer, true);
   } else {
     g_texture.width = g_draw_width;
     g_texture.height = g_draw_height;
-    if (!g_opengl_es)
-      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, g_draw_width, g_draw_height, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, g_screen_buffer);
-    else
-      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, g_draw_width, g_draw_height, 0, GL_BGRA, GL_UNSIGNED_BYTE, g_screen_buffer);
+    TexImageBgra(g_draw_width, g_draw_height, g_screen_buffer, false);
   }
 
   glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
@@ -594,7 +613,11 @@ static void OpenGLRenderer_EndDraw() {
       glBlendColor(0, 0, 0, plain);
       glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
     }
+    // the alpha (the layer of the pixel) stays out of the window: some systems
+    // would show what is behind it
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
     DrawQuad();
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDisable(GL_BLEND);
   }
 
