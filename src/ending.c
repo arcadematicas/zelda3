@@ -2845,6 +2845,13 @@ void Credits_FadeColorAndBeginAnimating() {  // 8ebd8b
   BG1VOFS_copy = BG1VOFS_copy2;
 }
 
+// The quest log writes the two halves of the play time half a second apart:
+// the time waits in between, or its last digit could change halfway
+bool Credits_PlayTimeHalfDrawn(void) {
+  return main_module_index == 0x1a && submodule_index == 34 && Credits_AfterPalace() &&
+         ScreensIt_QuestLogTimeHalfDrawn(R18);
+}
+
 void Credits_AddNextAttribution() {  // 8ebe24
   static const uint8 kEnding_Func9_Tab2[14] = { 1, 0, 2, 3, 10, 6, 5, 8, 11, 9, 7, 12, 13, 15 };
   static const uint16 kEnding_Digits_ScrollY[14] = { 0x290, 0x298, 0x2a0, 0x2a8, 0x2b0, 0x2ba, 0x2c2, 0x2ca, 0x2d2, 0x2da, 0x2e2, 0x2ea, 0x2f2, 0x310 };

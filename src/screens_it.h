@@ -37,6 +37,8 @@ int ScreensIt_CreditsDigitsColumn(void);
 void ScreensIt_QuestLogLoad(void);
 // The 32 map entries of row `row` of it (0-255)
 void ScreensIt_QuestLogRow(int row, uint16 *dst);
+// Whether row `row`, the last one written, is the top half of the play time
+bool ScreensIt_QuestLogTimeHalfDrawn(int row);
 
 typedef struct Ppu Ppu;
 // Pixels screen line `line` of BG3 goes right: the ending captions with an

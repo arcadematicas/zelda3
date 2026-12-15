@@ -17,6 +17,7 @@
 #include "variables.h"
 #include "config.h"
 #include "hd_fx.h"
+#include "ending.h"
 
 enum {
   kStatsBase = 0xF492,  // in g_ram, as 0x7EF492
@@ -63,7 +64,7 @@ void HdStats_Frame(void) {
   // a rewind or a jump in the game: the rupees of then are not a gain
   if (!HdFx_GameLoaded() || step != 1)
     g_rupees_seen = false;
-  if (!HdFx_GameLoaded())
+  if (!HdFx_GameLoaded() || Credits_PlayTimeHalfDrawn())
     return;
   if (++g_time_frames < 60)
     return;

@@ -553,7 +553,7 @@ bool ScreensIt_EndingScene(int scene, const uint8 *orig, const uint8 *orig_end,
                            const uint8 **cur, const uint8 **end) {
   static uint8 buf[256];
   bool tr = ScreensTr(), gba = (enhanced_features0 & kFeatures0_GbaMinorFixes) != 0;
-  if (!(tr || gba) || scene < 0 || scene >= 16)
+  if (scene < 0 || scene >= 16)
     return false;
   const char *const (*scenes)[3] = HudEs_Active() ? kEndingScenesEs : HudFr_Active() ? kEndingScenesFr :
                                    HudDe_Active() ? kEndingScenesDe : kEndingScenes;
@@ -564,21 +564,21 @@ bool ScreensIt_EndingScene(int scene, const uint8 *orig, const uint8 *orig_end,
   // a title on two rows (French) takes the place of the GBA spacing too
   if (tr && strchr(scenes[scene][0], '\n'))
     green = true;
-  // GBA: the title is two rows above the place in every scene (the SNES
-  // has the lost old man's one row higher than the others)
-  int title_shift = 2 * 32;
+  // The title on the same row in every scene (the SNES has the lost old man's
+  // one row higher than the others): 19 as on the SNES, two rows lower, closer
+  // to the place, as on the GBA
+  int title_row = gba ? 21 : 19, title_shift = 0;
   for (const uint8 *q = orig; q < orig_end; q += 4 + (q[3] >> 1) + 1)
     if (q[4] < 56 && q[3] > 1) {
-      title_shift = (21 - ((q[0] << 8 | q[1]) & 0x3ff) / 32) * 32;
+      title_shift = (title_row - ((q[0] << 8 | q[1]) & 0x3ff) / 32) * 32;
       break;
     }
   // righe e caratteri dalle voci originali: si cambia solo il testo
   while (orig < orig_end) {
     int adr = orig[0] << 8 | orig[1], len = (orig[3] >> 1) + 1;
     int c = orig[4];
-    // GBA: the title is closer to the place (two rows lower); the last scene,
-    // with a green line, keeps the spacing of the SNES there
-    if (gba && c < 56 && !green)
+    // the last scene, with a green line, keeps the spacing of the SNES
+    if (c < 56 && !green)
       adr += title_shift;
     if (!tr) {  // English: the same text
       *p++ = adr >> 8, *p++ = adr & 0xff, *p++ = orig[2], *p++ = orig[3];
@@ -856,9 +856,9 @@ int ScreensIt_CreditsDigitsColumn(void) {
 // The level, in small red letters, in the palace captions and in the history
 // of the credits (languages 0 Italian, 1 English, 2 Spanish, 3 French,
 // 4 German): with the GBA fixes as the GBA writes it, without them the whole
-// word, as our dungeon map writes it (hud_it.c)
+// word (German: LEVEL, the word of its official version)
 static const char *const kLevelShort[5] = { "L", "LEVEL", "N", "NIV", "L" };
-static const char *const kLevelLong[5] = { "LIVELLO", "LEVEL", "NIVEL", "NIVEAU", "STUFE" };
+static const char *const kLevelLong[5] = { "LIVELLO", "LEVEL", "NIVEL", "NIVEAU", "LEVEL" };
 
 static const char *LevelWord(int lang) {
   return (enhanced_features0 & kFeatures0_GbaMinorFixes ? kLevelShort : kLevelLong)[lang];
@@ -1195,6 +1195,7 @@ static const QuestLogLang kQuestLog[5] = {
 
 enum {
   kLogIcons = 29, kLogRows = 256, kLogDigitsCol = 26, kLogTimeCol = 21,
+  kLogTimeRow = 253,  // the play time: its marks, then the two halves
   kLogFirstTile = 0x100, kLogMaxTiles = 0x80,
   // the colon of the play time, in the last two
   kLogColonTop = kLogFirstTile + kLogMaxTiles - 2, kLogColonBottom,
@@ -1283,6 +1284,10 @@ static void LogPutDigit(uint16 *dst, int d, bool bottom) {
   *dst = (bottom ? 0x3cf6 : 0x3ce6) + d;
 }
 
+bool ScreensIt_QuestLogTimeHalfDrawn(int row) {
+  return row == kLogTimeRow + 1;
+}
+
 void ScreensIt_QuestLogRow(int row, uint16 *dst) {
   const QuestLogLang *l = &kQuestLog[HudIt_Active() ? 0 : HudEs_Active() ? 2 : HudFr_Active() ? 3 : HudDe_Active() ? 4 : 1];
   for (int i = 0; i < 32; i++)
@@ -1296,7 +1301,9 @@ void ScreensIt_QuestLogRow(int row, uint16 *dst) {
   // the line the row belongs to, and which of its rows (0 that of the marks
   // over the letters, 1 and 2 the letters). With the gold potion the last ones
   // are a little closer: the log lasts the same, as long as its song
-  static const uint8 kLastRows[2][5] = { { 209, 218, 227, 236, 253 }, { 214, 222, 230, 238, 253 } };
+  static const uint8 kLastRows[2][5] = {
+    { 209, 218, 227, 236, kLogTimeRow }, { 214, 222, 230, 238, kLogTimeRow },
+  };
   bool gold = HdStats_Get(kStat_GoldPotion) != 0;
   const uint8 *last = kLastRows[gold];
   int k = (row - 8) / 7, y = (row - 8) % 7, col = l->name_col;
@@ -1356,7 +1363,10 @@ void ScreensIt_QuestLogRow(int row, uint16 *dst) {
 // 0x00-0x07 and 0x10-0x17 of the second sprite table, 64 x 16 pixels). As
 // the other captions, the VRAM changes only while the PPU draws.
 
-enum { kEndW = 64, kEndH = 16, kEndTheEndHash = 0x60223b15 };
+enum { kEndW = 64, kEndH = 16, kEndSheet = 45 };
+// The logo as the sheets have it: "The End", the official French "Fin" and
+// German "Ende" (Fnv1a of the pixels)
+static const uint32 kEndHashes[3] = { 0x60223b15, 0x06009385, 0x89116765 };
 
 static uint16 g_end_saved[16][16];
 static uint8 g_end_moved;  // logo sprites moved right (bit i: OAM entry i)
@@ -1397,6 +1407,19 @@ static void ReadEnd(Ppu *ppu, uint8 img[kEndH][kEndW]) {
   for (int y = 0; y < kEndH; y++)
     for (int x = 0; x < kEndW; x++)
       img[y][x] = ObjTilePixel(&ppu->vram[ObjTileAdr(ppu, (y >> 3) * 16 + (x >> 3))], x & 7, y & 7);
+}
+
+// The logo of the sheet of the current language (3bpp): the official one in
+// French and German, else "The End"
+static void ReadEndSheet(uint8 img[kEndH][kEndW]) {
+  static uint8 sheet[0x1000];
+  Decomp_spr(sheet, kEndSheet);
+  for (int y = 0; y < kEndH; y++)
+    for (int x = 0; x < kEndW; x++) {
+      const uint8 *t = &sheet[((y >> 3) * 16 + (x >> 3)) * 24];
+      int r = y & 7, b = 7 - (x & 7);
+      img[y][x] = (t[r * 2] >> b & 1) | (t[r * 2 + 1] >> b & 1) << 1 | (t[16 + r] >> b & 1) << 2;
+    }
 }
 
 static void WriteEnd(Ppu *ppu, uint8 img[kEndH][kEndW]) {
@@ -2211,26 +2234,28 @@ void ScreensIt_BeforeRender(Ppu *ppu) {
     LogoToPresenta(ppu);
   if (main_module_index != 0x1a)
     return;
-  static uint8 src[kEndH][kEndW], out[kEndH][kEndW];
-  ReadEnd(ppu, src);
-  bool the_end = Fnv1a(&src[0][0], kEndH * kEndW) == kEndTheEndHash;
-  if (!HudIt_MenuActive()) {
-    // English "The End" and the official French "Fin" and German "Ende":
-    // their last letter where the last letter of "Fine" is, in every format
-    int right = EndRight(src);
-    if ((the_end || HudFr_Active() || HudDe_Active()) && right >= 0)
-      MoveEndLogo(ppu, kEndRightIt - right + ppu->extraRightCur);
+  // The logo in VRAM is the one of the language the credits were loaded with:
+  // another one after a change of language or with a saved state of then
+  static uint8 vram_img[kEndH][kEndW], src[kEndH][kEndW], out[kEndH][kEndW];
+  ReadEnd(ppu, vram_img);
+  uint32 hash = Fnv1a(&vram_img[0][0], kEndH * kEndW);
+  if (hash != kEndHashes[0] && hash != kEndHashes[1] && hash != kEndHashes[2])
     return;
-  }
-  if (!the_end)
-    return;
+  ReadEndSheet(src);
   for (int k = 0; k < 16; k++)
     memcpy(g_end_saved[k], &ppu->vram[ObjTileAdr(ppu, (k >> 3) * 16 + (k & 7))], 16 * sizeof(uint16));
   g_end_adr = ppu->objTileAdr2;
+  g_end_changed = true;
+  if (!HudIt_MenuActive()) {
+    // English "The End" and the official French "Fin" and German "Ende":
+    // their last letter where the last letter of "Fine" is, in every format
+    WriteEnd(ppu, src);
+    MoveEndLogo(ppu, kEndRightIt - EndRight(src) + ppu->extraRightCur);
+    return;
+  }
   MakeFine(src, out);
   FineAlignRight(src, out);
   WriteEnd(ppu, out);
-  g_end_changed = true;
   // the four sprites of the logo move right as much as the deaths digits.
   // On a wide screen also as much as the band on the right: the same distance
   // from the right edge as in 4:3 (the texts stay in the middle)

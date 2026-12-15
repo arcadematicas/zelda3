@@ -85,6 +85,7 @@ void EndSequence_32();
 void Credits_FadeOutFixedCol();
 void Credits_FadeColorAndBeginAnimating();
 void Credits_AddNextAttribution();
+bool Credits_PlayTimeHalfDrawn(void);
 void Credits_AddEndingSequenceText();
 void Credits_BrightenTriangles();
 void Credits_StopCreditsScroll();
