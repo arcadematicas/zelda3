@@ -583,8 +583,22 @@ static float EdgeTransProgress(float prog) {
   return g_edge_prog = prog;
 }
 
+// The map of a dungeon is open (steps 1-5, classic or modern): the scroll is
+// the map's, not the room's
+static bool DungeonMapScrolls(void) {
+  return main_module_index == 14 && submodule_index == 3 && player_is_indoors &&
+         overworld_map_state >= 1 && overworld_map_state <= 5;
+}
+
+// State of UpdateEdgeLock between two game frames (explained there)
+static int s_kind;
+static bool s_warp, s_follow_x, s_follow_y;
+static int s_pass_gy = -1;
+static int s_scroll;  // 0 none, 1 start seen, 2 scrolling (target known)
+static int s_held_area = -1;  // area at the start of a passage held below
+static int s_scroll_axis, s_scroll_cam0, s_scroll_end, s_scroll_to[2], s_scroll_from[2];
+
 static void UpdateEdgeLock(int gx, int gy, bool trans) {
-  static int s_kind;
   int prev_g[2] = { g_edge_prev_g[0], g_edge_prev_g[1] };
   g_edge_prev_g[0] = gx, g_edge_prev_g[1] = gy;
   int mod = HdFx_SceneModule();
@@ -604,12 +618,20 @@ static void UpdateEdgeLock(int gx, int gy, bool trans) {
     g_edge_in_trans = false;
     return;
   }
+  // The map of a dungeon scrolls from 0: the room's scroll is back at step 6.
+  // A state loaded with the map open has its shift still to take (snap): taken
+  // from the map's scroll it was wrong, and the room came back 16 pixels off
+  // until the map had closed
+  if (DungeonMapScrolls()) {
+    if (g_edge_snap)
+      g_edge_d[0] = g_edge_d[1] = 0;
+    return;
+  }
   if (kind == 2) {
     // Warp tile: Link stays where he is on the screen, as in the 4:3 view
     // (on GBA too): the shift is held through the warp and after it, then
     // taken only while the game camera moves (it used to slide sideways once
     // the new room showed, or Link jumped across the black screen)
-    static bool s_warp, s_follow_x;
     if (main_module_index == 7 && submodule_index == 0x15)
       s_warp = true;
     int g[2] = { gx, gy };
@@ -620,8 +642,6 @@ static void UpdateEdgeLock(int gx, int gy, bool trans) {
     // up from a room with two parts into one with the upper part only), and
     // the view drifted up or down in a sideways scroll. The rest is taken
     // later, only while the game camera moves along y (EdgeFollow)
-    static int s_pass_gy = -1;
-    static bool s_follow_y;
     bool passage = trans || (main_module_index == 7 && submodule_index != 0 && !g_edge_snap);
     if (passage && s_pass_gy < 0)
       s_pass_gy = gy;
@@ -756,9 +776,6 @@ static void UpdateEdgeLock(int gx, int gy, bool trans) {
   // The start of the scroll gives the camera's start and the shift to leave;
   // its first step the camera's target (kept: the ease off at the end changes
   // the game's one), followed up to the end of the ease off
-  static int s_scroll;  // 0 none, 1 start seen, 2 scrolling (target known)
-  static int s_held_area = -1;  // area at the start of a passage held below
-  static int s_scroll_axis, s_scroll_cam0, s_scroll_end, s_scroll_to[2], s_scroll_from[2];
   int sm = submodule_index;
   bool start = sm == 5 || sm == 0x13, run = sm == 6 || sm == 0x14, ease = sm == 7 || sm == 0x15;
   if (start && !g_edge_snap) {
@@ -912,11 +929,10 @@ static void OwSeamPatch(Ppu *ppu, int width, int height) {
   }
 }
 
-// The classic dungeon map is on the screen (steps 1-5, from its drawing to
-// its fade to black): a screen of its own, without the room's view
+// The classic dungeon map is on the screen (from its drawing to its fade to
+// black): a screen of its own, without the room's view
 static bool ClassicDungeonMapShown(void) {
-  return main_module_index == 14 && submodule_index == 3 && player_is_indoors && !HdInv_MapScreen() &&
-         overworld_map_state >= 1 && overworld_map_state <= 5;
+  return DungeonMapScrolls() && !HdInv_MapScreen();
 }
 
 // Displays above 60 Hz: where each owner of sprite pieces was at the last two
@@ -1409,6 +1425,7 @@ static void ZeldaDrawPpuFrameWith(uint8 *pixel_buffer, size_t pitch, uint32 rend
   // Lampi della pioggia come su GBA: fusione al posto della somma a meta'
   g_zenv.ppu->gbaBlend = GbaFlash_RainBlend();
   g_zenv.ppu->gbaTint = GbaFlash_NightTint();
+  GbaFlash_NightWeights(&g_zenv.ppu->gbaTintA, &g_zenv.ppu->gbaTintB);
   // Screen brightness (INIDISP fades), one rule for everything: the PPU and
   // every HD effect draw at full brightness and the whole picture is dimmed
   // at the end of this function, so rain, rays, embers, flames... fade
@@ -1503,6 +1520,10 @@ static void ZeldaDrawPpuFrameWith(uint8 *pixel_buffer, size_t pitch, uint32 rend
   HdFx_SuperBombBeforeRender(g_zenv.ppu);
   HdFx_FogBeforeRender(g_zenv.ppu);
   HdFx_RainBeforeRender(g_zenv.ppu);
+  // the sprites it draws apart (an enemy over the edge of the area or out of
+  // its own area) need the grey marks of this frame; its colours go into the
+  // copy of the PPU that draws them (RenderApart)
+  HdFx_GreyMarks(g_zenv.ppu, g_link_oam_mask, g_zenv.ppu->objGrey, g_zenv.ppu->objShake);
   HdWorld_BeforeRender(frame_w, height);
   // specchio: la PPU disegna senza onda e con i colori veri (vedi hd_world.c)
   HdWorld_WarpBeforeRender();
@@ -1521,6 +1542,9 @@ static void ZeldaDrawPpuFrameWith(uint8 *pixel_buffer, size_t pitch, uint32 rend
   if (g_zenv.ppu->bg3MaxDigits)
     g_zenv.ppu->cgram[0x10] = kHdMaxDigitBgr15;
   HdFx_GreyBeforeRender(g_zenv.ppu);
+  // GBA night: over the finished picture (the old renderer mixes it itself)
+  HdFx_VeilBeforeRender(g_zenv.ppu, frame_w, height, (render_flags & kPpuRenderFlags_NewRenderer) &&
+                        PpuGetCurrentRenderScale(g_zenv.ppu, render_flags) == 1);
   HdTrans_OldAreaRender(frame_w, height);
   HdWorld_WarpLine(0);
   for (int i = 0; i <= height; i++) {
@@ -1545,6 +1569,7 @@ static void ZeldaDrawPpuFrameWith(uint8 *pixel_buffer, size_t pitch, uint32 rend
   }
   HdTrans_OldAreaComposite(pixel_buffer, (int)pitch, frame_w, height);
   HdFx_GreyAfterRender(g_zenv.ppu);
+  HdFx_VeilAfterRender(g_zenv.ppu);
   HdTri_AfterRender(g_zenv.ppu);
   HdView_AfterRender(g_zenv.ppu, bri_post ? screen_bri : 15);
   HdWorld_WarpAfterRender();
@@ -1621,6 +1646,7 @@ static void ZeldaDrawPpuFrameWith(uint8 *pixel_buffer, size_t pitch, uint32 rend
   if (map_keep)
     g_zenv.ppu->forcedBlank = map_fb, g_zenv.ppu->brightness = map_bri;
   SpriteInterpRestore(g_zenv.ppu);
+  HdFx_VeilReady(pixel_buffer, (int)pitch, frame_w, height, screen_bri);
   ClearHiddenBands(g_zenv.ppu, pixel_buffer, pitch, frame_w, height);
   RoomSeamRestore(g_zenv.ppu);
 }
@@ -2311,6 +2337,10 @@ typedef struct RewindRec {
   // the key log at that frame (the replays stay right after a rewind)
   uint32 log_size, total_frames, frames_since_last;
   uint16 last_inputs;
+  // the room loaded at that frame (HdFx_LoadedRoom): while Link falls or takes
+  // the stairs it is not the current one, and going back through a fall the
+  // pits lost the room below until Link was out of them
+  int loaded_room;
 } RewindRec;
 
 static RewindRec g_rw[kRewindFrames];
@@ -2321,6 +2351,7 @@ static RewindRec g_rw_cur_log;      // key log fields of g_rw_cur
 static bool g_rw_have_cur, g_rw_loaded;
 // Where HdAnim_DrawIO is in a frame, and its copy taken at a step (Rewind_Step)
 static size_t g_rw_anim_at, g_rw_anim_end;
+static size_t g_rw_draw_size;       // Rewind_DrawIO, at the end of a frame
 static ByteArray g_rw_anim;
 bool g_rewind_frame;
 
@@ -2396,6 +2427,32 @@ static void Rewind_KeyLog(RewindRec *r) {
   r->total_frames = state_recorder.total_frames;
   r->frames_since_last = state_recorder.frames_since_last;
   r->last_inputs = state_recorder.last_inputs;
+  r->loaded_room = g_hd_loaded_room;
+}
+
+// More state that goes back only with the rewind: passages in progress, which a
+// quick save does without (its size stays the same). What moves with each game
+// frame, as HdAnim_FrameIO: the fast transitions, the shift of the view at the
+// edges, the tiles kept of the room or area being left, the places sprites
+// are interpolated between
+static void Rewind_FrameIO(SaveLoadFunc *func, void *ctx) {
+#define F(v) func(ctx, &v, sizeof(v));
+  HdTrans_RewindIO(func, ctx);
+  F(g_view_shift_x) F(g_view_shift_y) F(g_view_extra_top) F(g_view_extra_bottom)
+  F(g_edge_d) F(g_edge_from) F(g_edge_snap) F(g_edge_settle) F(g_edge_in_trans) F(g_edge_prog) F(g_edge_prev_g)
+  F(s_kind) F(s_warp) F(s_follow_x) F(s_follow_y) F(s_pass_gy) F(s_held_area)
+  F(s_scroll) F(s_scroll_axis) F(s_scroll_cam0) F(s_scroll_end) F(s_scroll_to) F(s_scroll_from)
+  F(g_seam_prev_room) F(g_seam_prev_x0) F(g_seam_prev_x1) F(g_seam_prev_y1) F(g_seam_snap_valid) F(g_seam_snap)
+  F(g_ow_snap) F(g_ow_snap_area)
+  F(g_interp_place) F(g_interp_place_frame)
+#undef F
+}
+
+// And what moves when a new game frame is drawn, as HdAnim_DrawIO
+static void Rewind_DrawIO(SaveLoadFunc *func, void *ctx) {
+  HdView_RewindIO(func, ctx);
+  HdLight_RewindKeptIO(func, ctx);
+  HdWorld_RewindWarpIO(func, ctx);
 }
 
 // After every game frame (only with a rewind key or button)
@@ -2414,6 +2471,10 @@ void Rewind_Record(void) {
   HdAnim_DrawIO(&saveFunc, &g_rw_new);
   g_rw_anim_end = g_rw_new.size;
   HdWorld_LiveIO(&saveFunc, &g_rw_new, false);
+  Rewind_FrameIO(&saveFunc, &g_rw_new);
+  size_t draw_at = g_rw_new.size;
+  Rewind_DrawIO(&saveFunc, &g_rw_new);
+  g_rw_draw_size = g_rw_new.size - draw_at;
   if (g_rw_have_cur) {
     size_t common = g_rw_cur.size < g_rw_new.size ? g_rw_cur.size : g_rw_new.size;
     Rewind_MakePatch(&g_rw_patch, g_rw_cur.data, g_rw_new.data, common);
@@ -2464,6 +2525,7 @@ bool Rewind_Step(void) {
   // effects of the frame before they stayed a step behind the game)
   g_rw_anim.size = 0;
   ByteArray_AppendData(&g_rw_anim, g_rw_cur.data + g_rw_anim_at, g_rw_anim_end - g_rw_anim_at);
+  ByteArray_AppendData(&g_rw_anim, g_rw_cur.data + g_rw_cur.size - g_rw_draw_size, g_rw_draw_size);
   size_t common = g_rw_cur.size < r->prev_size ? g_rw_cur.size : r->prev_size;
   Rewind_ApplyPatch(g_rw_cur.data, common, r->data, r->patch_size);
   ByteArray_Resize(&g_rw_cur, r->prev_size);
@@ -2499,8 +2561,11 @@ bool Rewind_Step(void) {
     HdWorld_MemoryLoaded(false);
     HdAnim_IO(&loadFunc, &st, true);
   }
+  Rewind_FrameIO(&loadFunc, &st);
+  g_hd_loaded_room = g_rw_cur_log.loaded_room;
   LoadFuncState anim = { g_rw_anim.data, g_rw_anim.data + g_rw_anim.size };
   HdAnim_DrawIO(&loadFunc, &anim);
+  Rewind_DrawIO(&loadFunc, &anim);
   g_rw_loaded = true;
   g_rewind_frame = true;  // no rumble from a frame played again
   ZeldaRunFrame(inputs);

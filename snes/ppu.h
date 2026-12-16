@@ -137,6 +137,13 @@ struct Ppu {
   uint8_t *floorCoverOut;
   int floorCoverStride;
   struct Ppu *floorCoverOwner;
+  // GBA night (gbaTint) laid over the finished picture instead (HdFx_Veil*):
+  // the pixels it covers keep their colour and are set to 1 here (rows of
+  // gbaTintStride bytes). NULL: mixed here. Only the PPU gbaTintOwner sets
+  // the bytes, a copy of it leaves them
+  uint8_t *gbaTintMask;
+  int gbaTintStride;
+  struct Ppu *gbaTintOwner;
   // 3:2 and 16:10 (hd_view.c): BG3 stays out of the frame and the lines
   // with it are drawn here too (packed rows). Only for the PPU bg3OutOwner, as
   // above. bg3OutHide: the line is being drawn without BG3
@@ -312,6 +319,8 @@ struct Ppu {
   // colore fisso, il colore gbaTint (BGR555, 0 = spento) a 11/16 piu' la
   // scena a 10/16 (BLDALPHA 0x0a0b)
   uint16_t gbaTint;
+  // 11 and 10 at first (sixteenths), then they change as it fades
+  uint8_t gbaTintA, gbaTintB;
   uint8_t brightnessMultBlend[32 * 2];
   uint16_t cgram[0x100];
   uint8_t mosaicModulo[kPpuXPixels];

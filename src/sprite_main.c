@@ -20651,7 +20651,12 @@ void Sprite_AA_Pikit(int k) {  // 9e8bbf
 void Sprite_A8_GreenZirro(int k) {  // 9e8dd2
   static const uint8 kBomber_Gfx[4] = {9, 10, 8, 7};
 
-  sprite_obj_prio[k] = 0x30;
+  // Fewer flashes (GBA): the GBA version keeps the other bits, so a hit Zirro
+  // turns grey as every enemy; the SNES clears them and it never flashes
+  if (enhanced_features0 & kFeatures0_DimFlashesGba)
+    sprite_obj_prio[k] |= 0x30;
+  else
+    sprite_obj_prio[k] = 0x30;
   if (sprite_A[k]) {
     switch (sprite_ai_state[k]) {
     case 0: // bomberpellet falling

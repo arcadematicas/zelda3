@@ -31,6 +31,7 @@
 #include "sprite.h"
 #include "sprite_main.h"
 #include "hd_world.h"
+#include "hd_trans.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -76,44 +77,45 @@ static inline int ScreenBright(const Ppu *ppu) {
   return ppu->brightness > 15 ? 15 : ppu->brightness;
 }
 
+// How the game shows the upper layer (BG1) of a room over its floor (BG2), from
+// the layer property of its header (Dungeon_ResetTorchBackgroundAndPlayer and
+// Dungeon_HandleTranslucencyAndPalette)
+enum { kBg1_Hidden, kBg1_Under, kBg1_Half, kBg1_Over, kBg1_Add };
+static const uint8 kBg1Mode[8] = {
+  kBg1_Hidden, kBg1_Under, kBg1_Under, kBg1_Over, kBg1_Half, kBg1_Under, kBg1_Under, kBg1_Add,
+};
+
+// Pixel (col, row) of a tile of the room's tile maps: palette * 16 + index,
+// 0 = transparent
+static inline int RoomTilePixel(const uint16 *chr, uint16 e, int col, int row) {
+  const uint16 *t = &chr[(e & 0x3ff) * 16 + ((e & 0x8000) ? 7 - row : row)];
+  int v = HdFx_Pixel4bpp(t[0], t[8], (e & 0x4000) ? col : 7 - col);
+  return v ? (e >> 10 & 7) * 16 + v : 0;
+}
+
 // Disegna gli strati della stanza caricata in questo momento (dung_bg2 e
 // dung_bg1, 64x64 caselle 8x8) con la grafica della VRAM e i colori pal
 static void DrawLoadedRoom(uint32 *dst, const uint16 *pal, int bg2_prop) {
   Ppu *ppu = g_zenv.ppu;
-  uint16 chr_base = ppu->bgLayer[1].tileAdr;
-  uint32 back = HdFx_Bgr15ToRgb(pal[0]);
-  // BG1 sopra BG2: opaco quando sta sullo schermo principale, a meta' quando
-  // il gioco lo somma in trasparenza (come kSpiralTab1 in dungeon.c)
-  bool bg1_half = bg2_prop == 1 || bg2_prop == 2 || bg2_prop >= 4;
-  for (int layer = 0; layer < 2; layer++) {
-    const uint16 *map = layer == 0 ? dung_bg2 : dung_bg1;
-    for (int ty = 0; ty < 64; ty++) {
-      for (int tx = 0; tx < 64; tx++) {
-        uint16 e = map[ty * 64 + tx];
-        int pl = e >> 10 & 7;
-        bool hf = (e & 0x4000) != 0, vf = (e & 0x8000) != 0;
-        const uint16 *t = &ppu->vram[(chr_base + (e & 0x3ff) * 16) & 0x7fff];
-        for (int row = 0; row < 8; row++) {
-          int rr = vf ? 7 - row : row;
-          uint16 p01 = t[rr], p23 = t[rr + 8];
-          uint32 *d = dst + (ty * 8 + row) * kRoomPx + tx * 8;
-          for (int col = 0; col < 8; col++) {
-            int v = HdFx_Pixel4bpp(p01, p23, hf ? col : 7 - col);
-            if (layer == 0) {
-              d[col] = v ? HdFx_Bgr15ToRgb(pal[pl * 16 + v]) : back;
-            } else if (v) {
-              uint32 c = HdFx_Bgr15ToRgb(pal[pl * 16 + v]);
-              if (bg1_half) {
-                uint32 o = d[col];
-                c = Pack((((c >> 16) & 0xff) + ((o >> 16) & 0xff)) >> 1,
-                         (((c >> 8) & 0xff) + ((o >> 8) & 0xff)) >> 1,
-                         ((c & 0xff) + (o & 0xff)) >> 1);
-              }
-              d[col] = c;
-            }
-          }
+  const uint16 *chr = &ppu->vram[ppu->bgLayer[1].tileAdr & 0x7fff];
+  int mode = kBg1Mode[bg2_prop & 7];
+  for (int y = 0; y < kRoomPx; y++) {
+    for (int x = 0; x < kRoomPx; x++) {
+      int cell = (y >> 3) * 64 + (x >> 3);
+      uint16 e2 = dung_bg2[cell], e1 = dung_bg1[cell];
+      int floor = RoomTilePixel(chr, e2, x & 7, y & 7);
+      int upper = mode == kBg1_Hidden ? 0 : RoomTilePixel(chr, e1, x & 7, y & 7);
+      uint32 c = HdFx_Bgr15ToRgb(pal[floor]);
+      if (upper) {
+        uint32 u = HdFx_Bgr15ToRgb(pal[upper]);
+        if (!floor || (mode == kBg1_Over && ((e1 & 0x2000) || !(e2 & 0x2000)))) {
+          c = u;
+        } else if (mode == kBg1_Half || mode == kBg1_Add) {
+          int r = (c >> 16 & 0xff) + (u >> 16 & 0xff), g = (c >> 8 & 0xff) + (u >> 8 & 0xff), b = (c & 0xff) + (u & 0xff);
+          c = mode == kBg1_Half ? Pack(r >> 1, g >> 1, b >> 1) : Pack(IntMin(r, 255), IntMin(g, 255), IntMin(b, 255));
         }
       }
+      dst[y * kRoomPx + x] = c;
     }
   }
 }
@@ -201,16 +203,15 @@ static void DrawStillObjects(uint32 *dst, const uint16 *pal, int room) {
   memcpy(g_oam_real_f0, real_f0, sizeof(real_f0));
 }
 
-// Lontananza: piu' scura e un po' piu' fredda (aria in ombra)
+// Farther down: in the shade, with the colours of the room itself (they were
+// also turned towards a cold grey: the floor did not look like the one Link
+// lands on)
 static void Darken(uint32 *img) {
   for (int i = 0; i < kRoomPx * kRoomPx; i++) {
     uint32 c = img[i];
-    int r = c >> 16 & 0xff, g = c >> 8 & 0xff, b = c & 0xff;
-    int l = (r * 77 + g * 150 + b * 29) >> 8;
-    // un quarto verso il grigio, poi circa tre quarti della luce (a bit
-    // lighter than the first two thirds, asked by the user)
-    r = (r * 3 + l) >> 2, g = (g * 3 + l) >> 2, b = (b * 3 + l) >> 2;
-    img[i] = Pack(r * 74 / 100, g * 76 / 100, b * 84 / 100 + 4);
+    // about three quarters of the light (a bit lighter than the first two
+    // thirds, asked by the user)
+    img[i] = Pack((c >> 16 & 0xff) * 77 / 100, (c >> 8 & 0xff) * 77 / 100, (c & 0xff) * 77 / 100);
   }
 }
 
@@ -250,16 +251,17 @@ static void BuildImage(uint32 *img, int dest) {
 }
 
 // Stanza di sotto delle buche della stanza attuale, -1 se le buche non
-// portano a un'altra stanza (o fanno solo danno)
-static int PitDestination(void) {
-  int dest = dung_hdr_travel_destinations[0];
-  if (dest == 0 || dest == (dungeon_room_index & 0xff) || Dungeon_IsPitThatHurtsPlayer())
+// portano a un'altra stanza (o fanno solo danno). For the other rooms (not
+// loaded, or still on screen while Link falls) from their header in the ROM
+static int PitDestination(int room) {
+  bool here = room == dungeon_room_index;
+  int dest = here ? dung_hdr_travel_destinations[0] : GetRoomHeaderPtr(room)[9];
+  if (dest == 0 || dest == (room & 0xff) ||
+      (here ? Dungeon_IsPitThatHurtsPlayer() : Dungeon_PitsHurtPlayerIn(room)))
     return -1;
   return dest;
 }
 
-// The same for any room, from its header in the ROM (also for a room that is
-// not loaded, such as the one next to it during a passage)
 static bool RoomHasRoomBelow(int room) {
   int dest = GetRoomHeaderPtr(room)[9];
   return dest != 0 && dest != (room & 0xff) && !Dungeon_PitsHurtPlayerIn(room);
@@ -271,9 +273,9 @@ static bool RoomHasRoomBelow(int room) {
 // fotogramma (Dungeon_LoadAttribute_Selectable) e per un po' contiene ancora
 // la stanza di prima: allora la si ricava dalle caselle, come fa il gioco
 // (Dungeon_LoadBasicAttribute_full), quando sono gia' della stanza nuova
-static bool ReadPitMap(uint8 *pit, bool *ok) {
+static bool ReadPitMap(int room, uint8 *pit, bool *ok) {
   bool any = false, stable = submodule_index == 0;
-  *ok = HdFx_LoadedRoom() == dungeon_room_index;
+  *ok = HdFx_LoadedRoom() == room;
   if (!*ok)
     return false;
   for (int i = 0; i < 64 * 64; i++) {
@@ -451,6 +453,59 @@ static bool SceneOn(void) {
           HdFx_SceneModule() == 7);
 }
 
+// Entry for a room: the one not used for longest
+static PitRoom *NewRoom(int room) {
+  PitRoom *pr = &g_rooms[0];
+  for (int i = 1; i < kEntries; i++)
+    if (g_rooms[i].last_use < pr->last_use)
+      pr = &g_rooms[i];
+  pr->room = room, pr->dest = -1, pr->holes_known = pr->black = false;
+  return pr;
+}
+
+// The room below of an entry whose pits are known
+static void SetRoomBelow(PitRoom *pr, int dest) {
+  pr->dest = -1;
+  if (dest < 0)
+    return;
+  if (!pr->img)
+    pr->img = malloc(kRoomPx * kRoomPx * sizeof(uint32));
+  if (pr->img) {
+    BuildImage(pr->img, dest);
+    pr->dest = dest;
+  }
+}
+
+// The room being left in a scroll, when Link was not in it before: the rewind
+// goes back into the scroll from the room after it. It is loaded aside, as the
+// room below, only to know its pits
+static void PrepareOldRoom(void) {
+  int sq = HdTrans_OldRoomSquare();
+  int room = sq | (dungeon_room_index & 0x100);
+  if (sq < 0 || room == dungeon_room_index || FindRoom(room))
+    return;
+  int dest = PitDestination(room);
+  if (dest < 0)
+    return;
+  PitRoom *pr = NewRoom(room);
+  HdWorld_SaveRamVram();
+  int loaded = g_hd_loaded_room;
+  dungeon_room_index = room;
+  Dungeon_LoadRoom();
+  InitializeTilesets();
+  Dungeon_LoadCustomTileAttr();
+  overworld_palette_aux_or_main = 0;
+  Palette_Load_DungeonSet();
+  bool ok;
+  if (ReadPitMap(room, pr->pit, &ok) && ok)
+    ComputeHoles(pr);
+  else
+    dest = -1;
+  g_hd_loaded_room = loaded;
+  HdWorld_RestoreRamVram();
+  SetRoomBelow(pr, pr->black ? -1 : dest);
+}
+
 void HdPit_BeforeRender(void) {
   if (!g_config.fx_pit || !RoomIndoors()) {
     ForgetAll();
@@ -464,22 +519,22 @@ void HdPit_BeforeRender(void) {
   if (g_zenv.ppu->mode != 1 || !HdFx_DungeonRoomRuns())
     return;
   SkyViewBeforeRender();
-  int room = dungeon_room_index, dest = PitDestination();
-  PitRoom *pr = FindRoom(room);
-  // stanza nuova non ancora caricata: si aspetta (niente voce a meta')
-  if (!pr && HdFx_LoadedRoom() != room)
+  // New room not loaded yet (falling, stairs): the old one is still on screen,
+  // ready since Link was in it. Not when the rewind comes back to it from the
+  // room below: it is made here, or its pits were the game's until Link was
+  // out of them
+  int room = HdFx_LoadedRoom();
+  if (room != dungeon_room_index && FindRoom(room))
     return;
-  if (!pr) {
-    pr = &g_rooms[0];
-    for (int i = 1; i < kEntries; i++)
-      if (g_rooms[i].last_use < pr->last_use)
-        pr = &g_rooms[i];
-    pr->room = room, pr->dest = -1, pr->holes_known = false;
-  }
+  int dest = PitDestination(room);
+  PitRoom *pr = FindRoom(room);
+  if (!pr)
+    pr = NewRoom(room);
   pr->last_use = ++g_use;
+  PrepareOldRoom();
   // le buche possono cambiare (pavimenti che crollano): mappa a ogni fotogramma
   bool ok;
-  if (!ReadPitMap(pr->pit, &ok))
+  if (!ReadPitMap(room, pr->pit, &ok))
     dest = -1;
   if (!ok)
     return;
@@ -488,17 +543,8 @@ void HdPit_BeforeRender(void) {
     ComputeHoles(pr);
   if (pr->black)
     dest = -1;  // buche nere: niente stanza di sotto (e niente immagine)
-  if (dest == pr->dest)
-    return;
-  pr->dest = -1;
-  if (dest < 0)
-    return;
-  if (!pr->img)
-    pr->img = malloc(kRoomPx * kRoomPx * sizeof(uint32));
-  if (pr->img) {
-    BuildImage(pr->img, dest);
-    pr->dest = dest;
-  }
+  if (dest != pr->dest)
+    SetRoomBelow(pr, dest);
 }
 
 // ---------------------------------------------------------------------------

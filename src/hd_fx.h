@@ -248,6 +248,19 @@ uint16 HdFx_RealBg(const uint16 *pal, int i);
 int HdFx_OwShownEntry(int wx, int wy);
 void HdFx_FadeMask(uint8 *pixels, int pitch, int width, int height);
 void HdFx_FadePost(uint8 *pixels, int pitch, int width, int height);
+// Violet night of the GBA (Ppu.gbaTint) over the finished picture, the paint of
+// the shader included, under the HUD and the texts. BeforeRender and AfterRender
+// around the PPU's frame, Ready when its effects are done; Dark: the menus
+// darkened the game by keep (0-1). Overlay: the veil for the picture about to be
+// shown, cut to the part x, y, w, h, premultiplied (NULL = none); Apply: the
+// same put in the pixels, for the output without OpenGL; Pixel: in one, c, at x, y
+void HdFx_VeilBeforeRender(Ppu *ppu, int width, int height, bool later);
+void HdFx_VeilAfterRender(Ppu *ppu);
+void HdFx_VeilReady(const uint8 *pixels, int pitch, int width, int height, int bri);
+void HdFx_VeilDark(float keep);
+const uint32 *HdFx_VeilOverlay(const uint8 *pixels, int pitch, int x, int y, int w, int h);
+void HdFx_VeilApply(uint8 *pixels, int pitch);
+uint32 HdFx_VeilPixel(uint32 c, int x, int y);
 // White the game added to the whole scene (0-1): shadows go under it
 void HdFx_MeasureWhite(const uint8 *pixels, int pitch, int width, int height);
 float HdFx_WhiteFloor(void);
@@ -277,6 +290,11 @@ void HdFx_IceBeforeRender(Ppu *ppu);
 // palettes, AfterRender puts them back)
 void HdFx_GreyBeforeRender(Ppu *ppu);
 void HdFx_GreyAfterRender(Ppu *ppu);
+// The same for the sprites drawn by a copy of the PPU (hd_world.c): the marks
+// alone, and the colours of the grey in its palettes (after loading them)
+bool HdFx_GreyMarks(const Ppu *ppu, const uint8 *link, uint8 *grey, uint8 *shake);
+void HdFx_GreyColors(Ppu *ppu, uint16 saved[4]);
+void HdFx_GreyColorsBack(Ppu *ppu, const uint16 saved[4]);
 // Link sott'acqua al chiuso: la PPU lo mescola con l'acqua come su GBA
 void HdFx_DiveBeforeRender(Ppu *ppu);
 // Super bomba che si gonfia e si sgonfia come su GBA (scala della sua voce OAM)

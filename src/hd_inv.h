@@ -19,7 +19,7 @@ bool HdInv_OnSideArrow(void);
 // The modern menu shows its map page
 bool HdInv_OnMapPage(void);
 // Pixels of BG3VOFS per frame while the menu opens and closes (the scroll of
-// the original menu only times the opening)
+// the original menu only times the opening); 8 with the original menu
 int HdInv_MenuStep(void);
 // From Hud_NormalMenu: page change and the Quest page; true = keys used
 bool HdInv_HandleInput(void);

@@ -571,19 +571,19 @@ void Hud_Init() {  // 8dddab
 
 void Hud_BringMenuDown() {  // 8dde59
   // modern item menu: the original menu is not drawn and the scroll only
-  // times the opening, shorter (HdInv_MenuStep frames instead of 29)
-  if (HdInv_Enabled()) {
-    int v = (int16)BG3VOFS_copy2 - HdInv_MenuStep();
-    BG3VOFS_copy2 = v < -232 ? 0xff18 : (uint16)v;
-  } else {
-    BG3VOFS_copy2 -= 8;
-  }
+  // times the opening, shorter (12 frames instead of 29). It stops at the end
+  // with any step: switched to the original menu halfway (options menu), the
+  // scroll is not a multiple of 8 and would go past the end, forever
+  int v = (int16)BG3VOFS_copy2 - HdInv_MenuStep();
+  BG3VOFS_copy2 = v < -232 ? 0xff18 : (uint16)v;
   if (BG3VOFS_copy2 == 0xff18)
     overworld_map_state++;
 }
 
 void Hud_ChooseNextMode() {  // 8dde6e
-  if (Hud_HaveAnyItems()) {
+  // without items any button closes the original menu: the modern one has
+  // other pages to look at (HdInv_HandleInput)
+  if (Hud_HaveAnyItems() || HdInv_Enabled()) {
     nmi_subroutine_index = 1;
     BYTE(nmi_load_target_addr) = 0x22;
 
@@ -824,6 +824,12 @@ void Hud_NormalMenu() {  // 8ddf15
     return;
   }
 
+  // changed to the original menu (options menu) without items: see above
+  if (!Hud_HaveAnyItems() && !HdInv_Enabled()) {
+    overworld_map_state = 3;
+    return;
+  }
+
   // modern item menu: page change and the Quest page take the arrows
   if (HdInv_HandleInput()) {
     BYTE(hud_tmp1) = filtered_joypad_H;
@@ -967,12 +973,8 @@ void Hud_UpdateEquippedItem() {  // 8ddfaf
 }
 
 void Hud_CloseMenu() {  // 8ddfba
-  if (HdInv_Enabled()) {
-    int v = (int16)BG3VOFS_copy2 + HdInv_MenuStep();
-    BG3VOFS_copy2 = v > 0 ? 0 : (uint16)v;
-  } else {
-    BG3VOFS_copy2 += 8;
-  }
+  int v = (int16)BG3VOFS_copy2 + HdInv_MenuStep();  // as in Hud_BringMenuDown
+  BG3VOFS_copy2 = v > 0 ? 0 : (uint16)v;
   if (BG3VOFS_copy2)
     return;
   Hud_Rebuild();

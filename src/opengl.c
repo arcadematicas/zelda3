@@ -21,7 +21,7 @@ static unsigned int g_program, g_VAO, g_VBO;
 static GlTextureWithSize g_texture;
 static GlslShader *g_glsl_shader;
 static bool g_opengl_es;
-static unsigned int g_overlay_texture, g_tri_texture, g_ui_texture;
+static unsigned int g_overlay_texture, g_tri_texture, g_ui_texture, g_veil_texture;
 
 static void GL_APIENTRY MessageCallback(GLenum source,
                 GLenum type,
@@ -634,6 +634,12 @@ static void OpenGLRenderer_EndDraw() {
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDisable(GL_BLEND);
   }
+
+  // GBA night: its violet veil over the scene, the paint of the shader too
+  const uint32 *veil = HdFx_VeilOverlay(g_screen_buffer, g_draw_width * 4, part_x, part_y, part_w, part_h);
+  if (veil)
+    DrawOverlay(&g_veil_texture, veil, 0, 0, part_w, part_h, 1, part_w, part_h, GL_NEAREST,
+                viewport_x, viewport_y, viewport_width, viewport_height);
 
   // Sharp Triforce (hd_triforce.c): drawn at about one pixel per screen pixel
   int rx, ry, rw, rh;

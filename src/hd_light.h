@@ -46,6 +46,8 @@ void HdLight_AfterStateLoad(void);
 // saved and loaded with the game
 #include "snes/saveload.h"
 void HdLight_RewindIO(SaveLoadFunc *func, void *ctx);
+// The lights kept of the room being left, only in the rewind
+void HdLight_RewindKeptIO(SaveLoadFunc *func, void *ctx);
 // Dark room without the Lantern and with no torch lit: the game shows it all
 // black, so the HD scenery effects (water, pits, ice, fog...) are not drawn
 bool HdLight_PitchBlack(void);

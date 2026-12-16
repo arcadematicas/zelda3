@@ -347,9 +347,10 @@ void DungeonMap_SyncFloor(void) {
       dung_cur_floor = (uint8)(i / 25 - (kDungMap_Tab5[kDungMap_FsPalace] & 0xf));
 }
 
-// The palace has its map from the start: the GBA has no map chest in it
+// The palace has no map to find (the GBA has no map chest in it): only the
+// rooms visited show, as in every dungeon without its map
 static bool DungeonMap_HaveMap(int dung) {
-  return dung == kDungMap_FsPalace || (link_dungeon_map & kUpperBitmasks[dung]);
+  return dung != kDungMap_FsPalace && (link_dungeon_map & kUpperBitmasks[dung]);
 }
 
 const uint8 *GetDungmapFloorLayout() {

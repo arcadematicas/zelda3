@@ -376,6 +376,14 @@ enum { kAncilla_LinkSlots = 15, kAncilla_Slots = 20 };
 #define door_debris_y ((uint16*)(g_ram+0x1F4F0))
 #define door_debris_direction ((uint8*)(g_ram+0x1F4B4))
 
+typedef struct RoomView {
+  uint8 link_y;   // Link's row in the view when it starts moving up, 0 = not set
+  uint8 cached_link_y;  // both as they were where Link comes back after a fall
+  uint16 y;       // top of the view
+  uint16 cached_y;
+  uint16 snes_y;  // the SNES camera y goes with
+} RoomView;
+
 // State of our GBA/HD additions in free RAM (0x1F590-0x1F5EF), so that it
 // ends up in quick saves like the rest of the game (see also g_gba_rock)
 #define g_gold_potion_timer (*(uint16*)(g_ram+0x1F590))  // gold potion effect frames
@@ -393,6 +401,7 @@ enum { kAncilla_LinkSlots = 15, kAncilla_Slots = 20 };
 #define g_snes_lag_poly (*(uint8*)(g_ram+0x1F59E))       // the 3D Triforce drawn every second frame
 #define g_gold_potion_receipt (*(uint8*)(g_ram+0x1F59F)) // the item being received is the gold potion (bottle, colours, message)
 #define g_world_sprite_pal ((uint8*)(g_ram+0x1F5A0))     // 4 bytes: sp5l+1, sp6l+1 of the Light, then Dark World (0 = none)
+#define g_room_view (*(RoomView *)(g_ram+0x1F5B4))       // 8 bytes: where the GBA keeps its view in a room (hd_view.c)
 #define g_sprite_hop_age ((uint8*)(g_ram+0x1F5C0))       // 16 bytes: sprite type + 1 of each enemy that has ever been in the air, 0 none (HdFx_SpriteHopStep)
 #define g_bomb_frozen ((uint8*)(g_ram+0x1F5D0))          // kAncilla_Slots (20) bytes: Link's bomb in that slot frozen by the Ice Rod (Bombs_Freeze)
 #define g_gba_shop (*(uint8*)(g_ram+0x1F5E4))            // Link went in by the door of the GBA shop (hd_gbashop.c)

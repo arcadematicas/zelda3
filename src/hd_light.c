@@ -1550,3 +1550,11 @@ void HdLight_RewindIO(SaveLoadFunc *func, void *ctx) {
   F(g_ambient) F(g_ambient_sub) F(g_ambient_place) F(g_fade_dark) F(g_dark_hold) F(g_snap_pending)
 #undef F
 }
+
+void HdLight_RewindKeptIO(SaveLoadFunc *func, void *ctx) {
+#define F(v) func(ctx, &v, sizeof(v));
+  F(g_kept) F(g_kept_fire) F(g_num_kept) F(g_num_kept_fire) F(g_kept_room)
+  F(g_old_room_tiles) F(g_keep_from) F(g_keep_fire_from)
+  F(g_lit_dark_room)
+#undef F
+}

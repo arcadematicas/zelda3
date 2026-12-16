@@ -2438,10 +2438,21 @@ uint8 GbaFlash_RainBlend(void) {
 // (0x8070f6c) lays a violet layer (colour 0x580c) over it at 11/16 with the
 // scene at 10/16 (BLDCNT 0x3c42, BLDALPHA 0x0a0b): violet pink
 uint16 GbaFlash_NightTint(void) {
-  if (!(enhanced_features0 & kFeatures0_DimFlashesGba) || !player_is_indoors || sram_progress_indicator ||
+  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes) || !player_is_indoors || sram_progress_indicator ||
       (sram_progress_flags & 0x10) || CGWSEL_copy != 2 || CGADSUB_copy != 0xb3)
     return 0;
   return 0x580c;
+}
+
+// Its weights in sixteenths, of the violet and of the scene: 11 and 10, then,
+// as Link wakes up, one less and one more every 4 frames down to none and up
+// to the whole scene. Seen on the GBA: the same 16 steps the SNES takes the
+// fixed colour away with (Uncle_AtHouse, 0x30 to 0x20)
+void GbaFlash_NightWeights(uint8 *violet, uint8 *scene) {
+  int step = 0x30 - COLDATA_copy0;
+  step = step < 0 ? 0 : step > 16 ? 16 : step;
+  *violet = step < 11 ? 11 - step : 0;
+  *scene = step < 6 ? 10 + step : 16;
 }
 
 uint8 GbaFlash_RainLevel(void) {

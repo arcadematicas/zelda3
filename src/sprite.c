@@ -1196,6 +1196,20 @@ void Sprite_SpawnSecret(int k) {  // 868264
 
 // Nemico (0-15) che ha scritto ogni voce OAM nell'ultimo frame, 0xff = nessuno
 uint8 g_sprite_oam_owner[128];
+// Palette bits (0xe) of sprite_obj_prio each of those entries was drawn with
+// (HdFx_GreyBeforeRender): Ganon and Vitreous clear them after their body, to
+// draw the shadow. Sprite_PrepOamCoordOrDoubleRet, called before every
+// drawing, gives the entries written so far the bits of the drawing before
+uint8 g_sprite_oam_bits[128];
+static uint8 g_oam_bits[128];  // of the enemy making its step, 0xff = not written
+static uint8 g_draw_bits;
+
+static void Sprite_MarkOamBits(void) {
+  for (int j = 0; j < 128; j++)
+    if (g_oam_bits[j] == 0xff && WORD(oam_buf[j].charnum) != 0xffff)
+      g_oam_bits[j] = g_draw_bits;
+}
+
 // Entries written by an enemy of the room being left (UncacheAndExecuteSprite)
 // and where it was (x, y minus height); cleared with the owners each frame
 bool g_cached_oam_ref[128];
@@ -1268,8 +1282,13 @@ void Sprite_Main() {  // 868328
     uint8 sfx1 = sound_effect_1, sfx2 = sound_effect_2;
     HdWorld_SpriteBegin(i);  // vede Link solo da vicino, resta vicino a casa
     g_hd_spawner = i;  // chi chiede un posto (HdWorld_FreeSlot)
+    memset(g_oam_bits, 0xff, sizeof(g_oam_bits));
+    g_draw_bits = 0xff;
     Sprite_ExecuteSingle(i);
     HdFx_SpriteHopStep(i);  // hopping enemies keep the game's shadow
+    if (g_draw_bits == 0xff)
+      g_draw_bits = sprite_obj_prio[i] & 0xe;
+    Sprite_MarkOamBits();
     g_hd_spawner = -1;
     HdWorld_SpriteEnd(i, g_sprite_offscreen[i] != 0);
     // fuori dalla vista: niente pezzi sullo schermo e niente suoni
@@ -1285,8 +1304,10 @@ void Sprite_Main() {  // 868328
         WORD(oam_buf[j].charnum) = saved[j];
       else if (hide)  // le voci tornano com'erano prima di lui
         oam_buf[j] = full[j], g_ram[0xa20 + j] = ext[j], g_oam_real_f0[j] = real_f0[j];
-      else
+      else {
         g_sprite_oam_owner[j] = i;
+        g_sprite_oam_bits[j] = g_oam_bits[j] & 0xe;
+      }
     }
   }
   if (!player_is_indoors)
@@ -2059,6 +2080,12 @@ uint16 g_sprite_drawn_frame[16], g_sprite_drawn_x[16], g_sprite_drawn_y[16];
 bool Sprite_PrepOamCoordOrDoubleRet(int k, PrepOamCoordsRet *ret) {  // 86e41e
   g_sprite_drawn_frame[k] = frame_counter | 0x100;
   g_sprite_drawn_x[k] = cur_sprite_x, g_sprite_drawn_y[k] = cur_sprite_y - sprite_z[k];
+  // not for the enemies of the room being left
+  if (g_hd_spawner == k && g_draw_bits != (sprite_obj_prio[k] & 0xe)) {
+    if (g_draw_bits != 0xff)
+      Sprite_MarkOamBits();
+    g_draw_bits = sprite_obj_prio[k] & 0xe;
+  }
   sprite_pause[k] = 0;
   uint16 x = cur_sprite_x - BG2HOFS_copy2;
   uint16 y = cur_sprite_y - BG2VOFS_copy2;

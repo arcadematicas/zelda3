@@ -41,6 +41,7 @@
 #include "assets.h"
 #include "hd_menu.h"
 #include "hd_fspalace.h"
+#include "hd_view.h"
 
 // ---------------------------------------------------------------------------
 // State
@@ -118,7 +119,7 @@ bool HdInv_MapScreen(void) {
 }
 
 int HdInv_MenuStep(void) {
-  return (232 + kOpenFrames - 1) / kOpenFrames;
+  return HdInv_Enabled() ? (232 + kOpenFrames - 1) / kOpenFrames : 8;
 }
 
 // 0 = closed, 1 = open (the scroll of the original menu)
@@ -1950,6 +1951,18 @@ static float MapOpenAmount(void) {
   return 0;
 }
 
+// Darkens a picture of the game (keep: 256 = as it is)
+static void DarkenGame(uint8 *pixels, int pitch, int width, int height, int keep) {
+  for (int y = 0; y < height; y++) {
+    uint32 *row = (uint32 *)(pixels + y * pitch);
+    for (int x = 0; x < width; x++) {
+      uint32 c = row[x];
+      row[x] = (c & 0xff000000) | ((c >> 16 & 0xff) * keep >> 8) << 16 |
+               ((c >> 8 & 0xff) * keep >> 8) << 8 | ((c & 0xff) * keep >> 8);
+    }
+  }
+}
+
 static void DrawMenu(uint8 *pixels, int pitch, int width, int height, int scale, float open, bool map_screen) {
   // the page slide and the arrow push go on one step per game frame
   // (HdFx_GameSteps: also the game frames of the turbo)
@@ -1962,13 +1975,17 @@ static void DrawMenu(uint8 *pixels, int pitch, int width, int height, int scale,
   float e = open * open * (3 - 2 * open);
   // the game behind gets darker (the menu blur, if on, adds its own)
   int keep = (int)(256 - 92 * e);
-  for (int y = 0; y < height; y++) {
-    uint32 *row = (uint32 *)(pixels + y * pitch);
-    for (int x = 0; x < width; x++) {
-      uint32 c = row[x];
-      row[x] = (c & 0xff000000) | ((c >> 16 & 0xff) * keep >> 8) << 16 |
-               ((c >> 8 & 0xff) * keep >> 8) << 8 | ((c & 0xff) * keep >> 8);
-    }
+  DarkenGame(pixels, pitch, width, height, keep);
+  // 3:2 and 16:10: the same to the game under the interface. Only in the
+  // picture with the menu, the whole screen counted as interface, over the
+  // shader: its paint came back all at once when the menu had closed
+  if (HdView_Active()) {
+    int p;
+    uint8 *base = HdView_Base(&p);
+    DarkenGame(base, p, width, height, keep);
+    uint8 *scene = HdView_Scene(&p);
+    DarkenGame(scene, p, width, height, keep);
+    HdView_UiFade(e);
   }
   g_d = (Dst){ pixels, pitch, width, height, scale, 0, 0, width, height, e };
   float cw = (float)width / scale, ch = (float)height / scale;
@@ -2289,7 +2306,9 @@ void HdInv_BeforeRender(Ppu *ppu) {
       g_icur = 0;
   }
   g_was_open = on;
-  if (!on && !HdInv_MapScreen())
+  // (the modern map closing without a frame kept: the game itself fades in,
+  // with its HUD)
+  if (!on && (!HdInv_MapScreen() || (overworld_map_state == 8 && !HdInv_MapHasGame())))
     return;
   // the original menu (and the classic HUD, in the same layer) is not drawn
   g_saved_tm[0] = ppu->screenEnabled[0];

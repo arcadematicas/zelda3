@@ -816,9 +816,11 @@ static bool Bg3PartlyHidden(Ppu *ppu) {
 void HdHud_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
   Ppu *ppu = g_zenv.ppu;
   int m = ppu->mosaicSize;
-  bool mosaic = m > 1 && (ppu->mosaicEnabled & 4);
+  // modern dungeon map: the screen shows the frame kept, not the PPU's
+  bool kept = HdInv_MapScreen() && HdInv_MapHasGame();
+  bool mosaic = !kept && m > 1 && (ppu->mosaicEnabled & 4);
   bool iris = HdFx_IrisCovering();
-  bool win = ppu->mode != 7 && !ppu->forcedBlank && Bg3PartlyHidden(ppu);
+  bool win = !kept && ppu->mode != 7 && !ppu->forcedBlank && Bg3PartlyHidden(ppu);
   if ((!ModernHudOn() && !HdInv_MiniMapOn()) || (!mosaic && !iris && !win)) {
     HudAndMap(pixels, pitch, width, height, scale);
     return;
@@ -882,6 +884,29 @@ void HdHud_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
   }
 }
 
+// Brightness the HUD and the mini map are drawn with, 0 = not shown. With the
+// modern item menu and the modern dungeon map they go as the panel comes and
+// are back as soon as it has gone: closing the map that is its state 7 (in 6
+// the graphics of the HUD are loaded again), with the game already on the
+// screen while the original map still fades the room in (the frame of the PPU
+// says nothing of it). After loading a state saved with the map open the game
+// does fade in, and they do with it
+static int HudBrightness(Ppu *ppu) {
+  if (HdInv_Enabled())
+    return 0;
+  if (HdInv_MapScreen()) {
+    if (HdInv_MapHasGame())
+      // (the classic HUD, not in the frame kept, comes back with the game:
+      // the mini map with it)
+      return ModernHudOn() && overworld_map_state >= 7 ? 15 : 0;
+    if (overworld_map_state < 8)
+      return 0;
+  }
+  if (!(ppu->screenEnabled[0] & 4) || ppu->mode == 7)
+    return 0;  // il gioco stesso non mostra l'HUD (scene, mappa...)
+  return ppu->forcedBlank ? 0 : ppu->brightness;
+}
+
 static void HudDraw(uint8 *pixels, int pitch, int width, int height, int scale) {
   // A new game starts with no magic: the bar shows from the first magic
   // (a jar or a refill) and then stays, also empty; back to the title or the
@@ -894,13 +919,7 @@ static void HudDraw(uint8 *pixels, int pitch, int width, int height, int scale) 
   bool in_dialog = false, in_menu = InItemMenu();
   if (!ModernHudOn() || (!in_menu && !HudContext(&in_dialog)))
     return;
-  // modern item menu and modern dungeon map: no HUD while they are open
-  if (HdInv_Enabled() || HdInv_MapScreen())
-    return;
-  Ppu *ppu = g_zenv.ppu;
-  if (!(ppu->screenEnabled[0] & 4) || ppu->mode == 7)
-    return;  // il gioco stesso non mostra l'HUD (scene, mappa...)
-  g_hud_bri = ppu->forcedBlank ? 0 : ppu->brightness;
+  g_hud_bri = HudBrightness(g_zenv.ppu);
   if (g_hud_bri == 0)
     return;
   // Come l'HUD originale resta anche nei dialoghi (prima scivolava fuori) e
@@ -1073,17 +1092,15 @@ static void MiniMapDraw(uint8 *pixels, int pitch, int width, int height, int sca
   bool in_dialog = false;
   if (!HdInv_MiniMapOn() || (!InItemMenu() && !HudContext(&in_dialog)))
     return;
-  if (HdInv_Enabled() || HdInv_MapScreen())
-    return;
-  Ppu *ppu = g_zenv.ppu;
-  if (!(ppu->screenEnabled[0] & 4) || ppu->mode == 7 || ppu->forcedBlank)
+  int bri = HudBrightness(g_zenv.ppu);
+  if (!bri)
     return;
   // its white border on the lines of the HUD shown: the modern one has the
   // buttons and the rupees 5 pixels from the right and the bottom, the GBA
   // one 5 pixels from every edge; the classic one has its last heart 16
   // pixels from the right and its top 15 rows down, the same below
   bool five = ModernHudOn() || g_config.gba_hud;
-  HdInv_DrawMiniMap(pixels, pitch, width, height, scale, ppu->brightness,
+  HdInv_DrawMiniMap(pixels, pitch, width, height, scale, bri,
                     five ? kModernEdge : kClassicEdgeRight, five ? kModernEdge : 15, HudPush(height / scale));
 }
 

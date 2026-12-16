@@ -387,7 +387,9 @@ static void Canvas_Pixel(Canvas *cv, int x, int y, uint32 color) {
       row[x * s + xx] = c | 0x02000000;  // alpha 2 = layer HUD: lo shader non lo dipinge
     }
   }
-  if (!HdView_Active())
+  if (HdView_Active())
+    HdView_Cover(x * s, y * s, s);
+  else
     HdTri_MenuCover(x * s, y * s, s);  // the sharp Triforce stays under it
 }
 
@@ -3837,6 +3839,7 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
     if (menu_dim && g_config.fx_menu_blur && menu_dim / 8.0f > blur)
       blur = menu_dim / 8.0f;
     HdTri_MenuDimEnd(tri_frame, tri_pitch, keep, blur);
+    HdFx_VeilDark(keep);
   }
   if (!g_menu_open) {
     // what belongs to the game screen fades in and out with it

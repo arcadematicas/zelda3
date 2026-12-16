@@ -44,6 +44,7 @@
 uint8 Overworld_AreaHead(int square);
 extern int g_cam_dx, g_cam_dy;          // vista rispetto alla telecamera del gioco (zelda_rtl.c)
 extern uint8 g_sprite_oam_owner[128];   // sprite.c
+extern uint8 g_sprite_oam_bits[128];    // sprite.c
 extern uint8 g_link_oam_mask[128];      // player_oam.c
 
 static bool FeatureOn(void) {
@@ -318,6 +319,10 @@ bool HdWorld_WarpShowsOldWorld(void) {
 
 static bool WarpFiltered(int i) {
   return (i >= 0x20 && i < 0xd8) || (i >= 0xe0 && i < 0xf0);
+}
+
+void HdWorld_RewindWarpIO(SaveLoadFunc *func, void *ctx) {
+  func(ctx, g_warp_real_pal, sizeof(g_warp_real_pal));
 }
 
 void HdWorld_WarpBeforeRender(void) {
@@ -3303,7 +3308,11 @@ static bool FlyerGiveUp(int k, int x, int y) {
         sprite_z[k] = 200;  // (sprite_z is 8 bits)
       ProjectSpeedRet pt = Sprite_ProjectSpeedTowardsLink(k, sprite_type[k] == 0x01 ? 32 : 24);
       sprite_x_vel[k] = -pt.x, sprite_y_vel[k] = -pt.y;
-      sprite_oam_flags[k] = sprite_oam_flags[k] & ~0x40 | (sign8(-pt.x) ? 0 : 0x40);
+      // only the bee, a single piece, turns by its flags (Bee_Main); the
+      // vulture is drawn in two mirrored halves (Vulture_Draw): mirrored one by
+      // one in their place, its wings came apart
+      if (sprite_type[k] == 0x79)
+        sprite_oam_flags[k] = sprite_oam_flags[k] & ~0x40 | (sign8(-pt.x) ? 0 : 0x40);
     }
     if (InView(x, y - sprite_z[k], 32) || InView(x, y, 32))
       return false;
@@ -3727,7 +3736,8 @@ static void HideObj(Ppu *p, int i) {
 }
 
 // Per-sprite effects of the game (ice, under water, drawn as background)
-// that do not apply to a separate drawing
+// that do not apply to a separate drawing. The grey and the shaking of a hit
+// enemy do: they are put back after it (RenderApart, LiveRender)
 static void ClearObjEffects(Ppu *p) {
   memset(p->objIce, 0, sizeof(p->objIce));
   memset(p->objRecolor, 0, sizeof(p->objRecolor));
@@ -3786,7 +3796,12 @@ static void RenderApart(const bool *sel, const GuestGfx *gfx, int width, int hei
   if (gfx) {
     LoadGfx(p, gfx);
     ClearObjEffects(p);
+    // a hit enemy out of its area is grey and shakes as the others
+    memcpy(p->objGrey, mp->objGrey, sizeof(p->objGrey));
+    memcpy(p->objShake, mp->objShake, sizeof(p->objShake));
   }
+  uint16 grey_saved[4];
+  HdFx_GreyColors(p, grey_saved);  // (p is a copy: nothing to put back)
   SpritesOnlyBegin(p, g_guest_tmp, width, mp);
   // l'ombra morbida dei suoi pezzi va nella stessa mappa delle ombre del
   // gioco (objShadowOut e objCastShadow copiati da HdFx_ShadowsBeforeRender,
@@ -3986,6 +4001,7 @@ typedef struct LiveArea {
   bool hide_shadow[128], marks_on, shadow_on;
   uint8 *shadow;
   uint8 as_bg[128];  // enemies disguised as the scenery (HdFx_DisguisedMarks)
+  uint8 grey[128], shake[128];  // hit enemies (HdFx_GreyMarks)
 } LiveArea;
 
 // Posizione e stato di Link (quello vero) da dare alle copie
@@ -4385,8 +4401,9 @@ static void LiveTick(LiveArea *la, int vx, int vy, const LiveLink *m) {
     oam_buf[i].y = 0xf0;
   // the copy's enemies mark their own OAM entries (for its soft shadows);
   // the real game's marks are kept for its drawing
-  uint8 game_owner[128];
+  uint8 game_owner[128], game_bits[128];
   memcpy(game_owner, g_sprite_oam_owner, sizeof(game_owner));
+  memcpy(game_bits, g_sprite_oam_bits, sizeof(game_bits));
   memset(g_sprite_oam_owner, 0xff, sizeof(game_owner));
   g_hd_neighbor_tick = true;
   g_live_chase = la->chase;
@@ -4457,7 +4474,10 @@ static void LiveTick(LiveArea *la, int vx, int vy, const LiveLink *m) {
   Ppu *cp = g_zenv.ppu;
   la->marks_on = HdFx_ShadowMarks(cp, cp->renderFlags & kPpuRenderFlags_Height240 ? 240 : 224,
                                   g_sprite_oam_owner, NULL, la->cast, la->hide_shadow);
-  HdFx_DisguisedMarks(g_sprite_oam_owner, NULL, la->as_bg);  memcpy(g_sprite_oam_owner, game_owner, sizeof(game_owner));
+  HdFx_DisguisedMarks(g_sprite_oam_owner, NULL, la->as_bg);
+  HdFx_GreyMarks(cp, NULL, la->grey, la->shake);
+  memcpy(g_sprite_oam_owner, game_owner, sizeof(game_owner));
+  memcpy(g_sprite_oam_bits, game_bits, sizeof(game_bits));
   SnapshotEnemies();
   memcpy(la->ram, g_ram, sizeof(g_saved_ram));
   memcpy(la->ppu, g_zenv.ppu, sizeof(Ppu));
@@ -4636,6 +4656,10 @@ static void LiveRender(LiveArea *la, int width, int height) {
   memset(p->objCastShadow, 0, sizeof(p->objCastShadow));
   ClearObjEffects(p);
   memcpy(p->objAsBg, la->as_bg, sizeof(p->objAsBg));  // painted as in Link's area
+  memcpy(p->objGrey, la->grey, sizeof(p->objGrey));
+  memcpy(p->objShake, la->shake, sizeof(p->objShake));
+  uint16 grey_saved[4];
+  HdFx_GreyColors(p, grey_saved);
   memset(p->objScale, 0, sizeof(p->objScale));
   // soft shadows as in the real game: the enemies on the ground cast theirs
   // (into la->shadow, added to the game's map in DrawLive) and their game
@@ -4660,6 +4684,7 @@ static void LiveRender(LiveArea *la, int width, int height) {
   for (int i = la->pix_y0 + 1; i <= la->pix_y1; i++)
     ppu_runLine(p, i);
   HdFx_ShowHiddenShadows(p, hid_idx, hid_oam, n_hid);
+  HdFx_GreyColorsBack(p, grey_saved);
   p->objShadowOut = NULL;
   la->fresh = false;
   la->drawn = true;

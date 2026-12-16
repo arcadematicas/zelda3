@@ -26,6 +26,7 @@
 #include "hd_fx.h"
 #include "hd_pit.h"
 #include "hd_rumble.h"
+#include "hd_view.h"
 
 // todo: move to config
 static const uint16 kBossRooms[] = {
@@ -7878,6 +7879,7 @@ void Module07_14_00_ScrollCamera() {  // 82952a
     if (BG2VOFS_copy2 != BG2VOFS_copy2_cached)
       BG2VOFS_copy2 += BG2VOFS_copy2 < BG2VOFS_copy2_cached ? 1 : -1;
   }
+  HdView_RoomRecover();
   if (BG2HOFS_copy2 == BG2HOFS_copy2_cached && BG2VOFS_copy2 == BG2VOFS_copy2_cached)
     subsubmodule_index++;
   if (!hdr_dungeon_dark_with_lantern)
@@ -8360,6 +8362,7 @@ void HandleEdgeTransition_AdjustCameraBoundaries(uint8 arg) {  // 82b9dc
     if (link_quadrant_y) t += 1;
     camera_y_coord_scroll_low = kCameraBoundsY[t];
     camera_y_coord_scroll_hi = camera_y_coord_scroll_low + 2;
+    HdView_RoomEdge();
   }
 }
 
@@ -8368,6 +8371,7 @@ void Dungeon_AdjustQuadrant() {  // 82ba27
 }
 
 void Dungeon_HandleCamera() {  // 82ba31
+  uint16 snes_y = BG2VOFS_copy2;
   if (link_y_vel) {
     int z = (allow_scroll_z && link_z_coord != 0xffff) ? link_z_coord : 0;
     int y = ((link_y_coord - z) & 0x1ff) + 12;
@@ -8395,6 +8399,7 @@ void Dungeon_HandleCamera() {  // 82ba31
       camera_y_coord_scroll_hi = camera_y_coord_scroll_low + 2;
     } while (--y_vel_abs);
   }
+  HdView_RoomWalk(snes_y);
   if (link_x_vel) {
     int x = (link_x_coord & 0x1ff) + 8;
     int scrollamt = 1;
@@ -8721,7 +8726,8 @@ void Dungeon_LoadEntrance() {  // 82d8b3
   }
   bg1_y_offset = bg1_x_offset = 0;
   WORD(death_var5) = 0;
-  if (WORD(follower_indicator) == 4 || WORD(death_var4)) {
+  bool start = WORD(follower_indicator) == 4 || WORD(death_var4);
+  if (start) {
     int i = which_starting_point;
     WORD(which_entrance) = kStartingPoint_entrance[i];
     dungeon_room_index = dungeon_room_index2 = kStartingPoint_rooms[i];
@@ -8820,6 +8826,7 @@ void Dungeon_LoadEntrance() {  // 82d8b3
     if (dungeon_room_index >= 0x100)
       dung_cur_floor = 0;
   }
+  HdView_RoomEntrance(start ? which_starting_point : which_entrance, start);
   player_oam_x_offset = player_oam_y_offset = 0x80;
   link_direction_mask_a = link_direction_mask_b = 0xf;
   BYTE(link_z_coord) = link_actual_vel_z = 0xff;

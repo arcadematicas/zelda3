@@ -55,6 +55,8 @@ void HdWorld_MemoryLoaded(bool new_epoch);
 // Rewind and quick saves: the view and the enemies around (fixed size), then
 // the live copies of the areas around (only those in use), see zelda_rtl.c HdAnim_IO
 void HdWorld_RewindIO(SaveLoadFunc *func, void *ctx);
+// The colours of the world left with the mirror, only in the rewind
+void HdWorld_RewindWarpIO(SaveLoadFunc *func, void *ctx);
 void HdWorld_LiveIO(SaveLoadFunc *func, void *ctx, bool load);
 void HdWorld_DropLive(void);
 // Dopo aver decompresso l'area corrente: riscrive le caselle ricordate

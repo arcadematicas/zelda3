@@ -8,6 +8,7 @@
 #define ZELDA3_HD_TRANS_H_
 
 #include "types.h"
+#include "snes/saveload.h"
 
 // Ogni transizione dura questi frame, dal cambio di schermata all'ultimo
 // frame prima che il giocatore riprenda il controllo: i passi di
@@ -47,6 +48,9 @@ bool HdTrans_ViewProgress(int *axis, int *cam_end, float *prog);
 
 // After loading a quick save (zelda_rtl.c LoadSnesState)
 void HdTrans_ResetAfterLoad(void);
+// Rewind (zelda_rtl.c Rewind_FrameIO): the transition in progress and what is
+// kept of the area or room being left; the same calls save and load
+void HdTrans_RewindIO(SaveLoadFunc *func, void *ctx);
 
 // Outdoor scroll passage without the continuous world: the old area, still in
 // sight during the scroll, is drawn with its own graphics and colours.

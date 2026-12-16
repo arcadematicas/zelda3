@@ -625,6 +625,7 @@ static void SdlRenderer_EndDraw() {
         HdText_Scale4x(g_sdl_pixels, g_sdl_pitch, rx, ry, rw, rh);
   bool hd_text = overlay_pixels != NULL;
 
+  HdFx_VeilApply(g_sdl_pixels, g_sdl_pitch);
 //  uint64 before = SDL_GetPerformanceCounter();
   SDL_UnlockTexture(g_texture);
 //  uint64 after = SDL_GetPerformanceCounter();

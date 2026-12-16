@@ -1659,11 +1659,15 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y) {
             color2 = fixed_color, color_map = half_color_map;
           }
           uint32 r2 = (color2 & 0x1f), g2 = ((color2 >> 5) & 0x1f), b2 = ((color2 >> 10) & 0x1f);
-          if ((math_enabled_cur & 0x200) && ppu->gbaTint) {  // GBA night: alpha blend
+          if ((math_enabled_cur & 0x200) && ppu->gbaTint && ppu->gbaTintMask) {  // laid over later
+            color_map = ppu->brightnessMult;
+            if (ppu->gbaTintOwner == ppu)
+              ppu->gbaTintMask[(y - 1) * ppu->gbaTintStride + (uint32)(dst - dst_org)] = 1;
+          } else if ((math_enabled_cur & 0x200) && ppu->gbaTint) {  // GBA night: alpha blend
             uint32 t = ppu->gbaTint;
-            r = (r * 10 + (t & 0x1f) * 11) >> 4;
-            g = (g * 10 + ((t >> 5) & 0x1f) * 11) >> 4;
-            b = (b * 10 + ((t >> 10) & 0x1f) * 11) >> 4;
+            r = (r * ppu->gbaTintB + (t & 0x1f) * ppu->gbaTintA) >> 4;
+            g = (g * ppu->gbaTintB + ((t >> 5) & 0x1f) * ppu->gbaTintA) >> 4;
+            b = (b * ppu->gbaTintB + ((t >> 10) & 0x1f) * ppu->gbaTintA) >> 4;
             if (r > 31) r = 31;
             if (g > 31) g = 31;
             if (b > 31) b = 31;
@@ -1727,9 +1731,9 @@ static void ppu_handlePixel(Ppu* ppu, int x, int y) {
     // TODO: subscreen pixels can be clipped to black as well
     // TODO: math for subscreen pixels (add/sub sub to main)
     if (mathEnabled && ppu->subtractColor && ppu->gbaTint) {  // GBA night (gbaTint)
-      r = (r * 10 + (ppu->gbaTint & 0x1f) * 11) >> 4;
-      g = (g * 10 + ((ppu->gbaTint >> 5) & 0x1f) * 11) >> 4;
-      b = (b * 10 + ((ppu->gbaTint >> 10) & 0x1f) * 11) >> 4;
+      r = (r * ppu->gbaTintB + (ppu->gbaTint & 0x1f) * ppu->gbaTintA) >> 4;
+      g = (g * ppu->gbaTintB + ((ppu->gbaTint >> 5) & 0x1f) * ppu->gbaTintA) >> 4;
+      b = (b * ppu->gbaTintB + ((ppu->gbaTint >> 10) & 0x1f) * ppu->gbaTintA) >> 4;
       if (r > 31) r = 31;
       if (g > 31) g = 31;
       if (b > 31) b = 31;

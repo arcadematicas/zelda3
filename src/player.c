@@ -19,6 +19,7 @@
 #include "hd_rumble.h"
 #include "hd_cheats.h"
 #include "hd_stats.h"
+#include "hd_view.h"
 
 static bool g_ApplyLinksMovementToCamera_called;
 // Pages (link coordinate >> 8) already applied to the quadrant in this frame
@@ -131,6 +132,7 @@ void CacheCameraProperties() {  // 81ff28
   link_is_on_lower_level_mirror_cached = link_is_on_lower_level_mirror;
   is_standing_in_doorway_cahed = is_standing_in_doorway;
   dung_cur_floor_cached = dung_cur_floor;
+  HdView_RoomCache();
 }
 
 void CheckAbilityToSwim() {  // 81ffb6

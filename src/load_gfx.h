@@ -195,6 +195,8 @@ uint8 GbaFlash_RainBlend(void);
 uint8 GbaFlash_RainLevel(void);
 // Notte dell'inizio come il GBA: colore della fusione (Ppu.gbaTint), 0 se no
 uint16 GbaFlash_NightTint(void);
+// and its weights (Ppu.gbaTintA, gbaTintB): it fades as Link wakes up
+void GbaFlash_NightWeights(uint8 *violet, uint8 *scene);
 // Numero scelto nella mappa dell'uccello: attributi dello sprite (palette)
 uint8 GbaFlash_FluteNumberFlags(void);
 

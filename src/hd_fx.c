@@ -3779,6 +3779,131 @@ void HdFx_FadePost(uint8 *pixels, int pitch, int width, int height) {
 }
 
 // ---------------------------------------------------------------------------
+// Violet night of the GBA over the whole scene (GbaFlash_NightTint). Mixed by
+// the PPU, the HD effects and the paint of the shader came over it at full
+// strength; on the GBA it is a layer over everything but the texts. The PPU
+// only says which pixels it covers, and it is laid over the finished picture,
+// with the GBA's weights (GbaFlash_NightWeights).
+static uint8 *g_veil_mask;
+static uint32 *g_veil, *g_veil_ref, *g_veil_out;
+static int g_veil_cap, g_veil_w, g_veil_h;
+static bool g_veil_on;     // for the frame being drawn
+static bool g_veil_ready;  // for the frame to be shown
+static uint16 g_veil_tint;
+static uint8 g_veil_a, g_veil_b;  // sixteenths of its colour and of the scene
+static float g_veil_keep;
+
+void HdFx_VeilBeforeRender(Ppu *ppu, int width, int height, bool later) {
+  g_veil_on = g_veil_ready = false;
+  ppu->gbaTintMask = NULL;
+  if (!ppu->gbaTint || !later || ppu->mode == 7)
+    return;
+  int n = width * height;
+  if (n > g_veil_cap) {
+    free(g_veil_mask), free(g_veil), free(g_veil_ref), free(g_veil_out);
+    g_veil_mask = malloc(n);
+    g_veil = malloc(n * sizeof(uint32));
+    g_veil_ref = malloc(n * sizeof(uint32));
+    g_veil_out = malloc(n * sizeof(uint32));
+    g_veil_cap = g_veil_mask && g_veil && g_veil_ref && g_veil_out ? n : 0;
+    if (!g_veil_cap)
+      return;  // mixed by the PPU
+  }
+  memset(g_veil_mask, 0, n);
+  g_veil_w = width, g_veil_h = height;
+  g_veil_tint = ppu->gbaTint;
+  g_veil_a = ppu->gbaTintA, g_veil_b = ppu->gbaTintB;
+  ppu->gbaTintMask = g_veil_mask;
+  ppu->gbaTintStride = width;
+  ppu->gbaTintOwner = ppu;
+  g_veil_on = true;
+}
+
+void HdFx_VeilAfterRender(Ppu *ppu) {
+  ppu->gbaTintMask = NULL;
+}
+
+void HdFx_VeilReady(const uint8 *pixels, int pitch, int width, int height, int bri) {
+  if (!g_veil_on || width != g_veil_w || height != g_veil_h)
+    return;
+  uint32 c = (uint32)((16 - g_veil_b) * 255 + 8) / 16 << 24;  // what goes of the scene
+  for (int i = 0; i < 3; i++) {
+    int v = g_veil_tint >> (i * 5) & 31;
+    c |= (uint32)((v << 3 | v >> 2) * g_veil_a >> 4) << (16 - i * 8);
+  }
+  for (int i = 0; i < width * height; i++)
+    g_veil[i] = g_veil_mask[i] ? c : 0;
+  // it goes dark with the picture
+  HdFx_SoftIris((uint8 *)g_veil, width * 4, width, height);
+  if (bri < 15)
+    for (int i = 0; i < width * height; i++)
+      g_veil[i] = HdFx_DimRgb(g_veil[i], bri);
+  for (int y = 0; y < height; y++)
+    memcpy(g_veil_ref + y * width, pixels + y * pitch, width * 4);
+  g_veil_keep = 1.0f;
+  g_veil_ready = true;
+}
+
+void HdFx_VeilDark(float keep) {
+  g_veil_keep = keep;
+}
+
+// The part of the veil left under a see-through black over the scene (shadow of
+// the texts), 0 if now is something else
+static uint32 VeilUnderShadow(uint32 now, uint32 was, uint32 veil) {
+  int s0 = HdFx_Luma(now), s1 = HdFx_Luma(was);
+  if (s1 == 0 || s0 >= s1)
+    return 0;
+  for (int s = 0; s < 24; s += 8)
+    if (abs((int)(now >> s & 255) - (int)(was >> s & 255) * s0 / s1) > 3)
+      return 0;
+  // the alpha is what is taken from the scene: it stays whole
+  return HdFx_ScaleRgb(veil, (float)s0 / s1);
+}
+
+// Not over what was drawn in the picture since (HUD, texts, menus)
+static uint32 VeilAt(uint32 now, int i) {
+  uint32 was = g_veil_ref[i];
+  if (now >> 24 == 2 && (was >> 24 != 2 || (g_veil_keep == 1.0f && now != was)))
+    return g_veil[i] ? VeilUnderShadow(now, was, g_veil[i]) : 0;
+  return g_veil_keep < 1.0f ? HdFx_ScaleRgb(g_veil[i], g_veil_keep) : g_veil[i];
+}
+
+static uint32 VeilMix(uint32 c, uint32 v) {
+  if (!v)
+    return c;
+  uint32 out = c & 0xff000000;
+  for (int s = 0; s < 24; s += 8)
+    out |= (uint32)IntMin((int)((c >> s & 255) * g_veil_b >> 4) + (int)(v >> s & 255), 255) << s;
+  return out;
+}
+
+uint32 HdFx_VeilPixel(uint32 c, int x, int y) {
+  return g_veil_ready ? VeilMix(c, VeilAt(c, y * g_veil_w + x)) : c;
+}
+
+const uint32 *HdFx_VeilOverlay(const uint8 *pixels, int pitch, int x, int y, int w, int h) {
+  if (!g_veil_ready || x < 0 || y < 0 || x + w > g_veil_w || y + h > g_veil_h)
+    return NULL;
+  for (int yy = 0; yy < h; yy++) {
+    const uint32 *row = (const uint32 *)(pixels + (y + yy) * pitch) + x;
+    for (int xx = 0; xx < w; xx++)
+      g_veil_out[yy * w + xx] = VeilAt(row[xx], (y + yy) * g_veil_w + x + xx);
+  }
+  return g_veil_out;
+}
+
+void HdFx_VeilApply(uint8 *pixels, int pitch) {
+  if (!g_veil_ready)
+    return;
+  for (int y = 0; y < g_veil_h; y++) {
+    uint32 *row = (uint32 *)(pixels + y * pitch);
+    for (int x = 0; x < g_veil_w; x++)
+      row[x] = VeilMix(row[x], VeilAt(row[x], y * g_veil_w + x));
+  }
+}
+
+// ---------------------------------------------------------------------------
 // White lift of the scene, whatever the game uses for it (palettes going
 // white, fixed color added by color math, palette flashes): every scenery
 // pixel gets at least that much white, so the darkest one on screen tells how
@@ -4431,48 +4556,66 @@ void HdFx_IceBeforeRender(Ppu *ppu) {
 // colour math), and the grey goes into colour 0 of sprite palettes 0/1 and 4/5.
 // The same writer moves every piece (shadow included) of an enemy whose hit
 // timer runs 2 pixels right on the frames the timer is odd: it shakes (objShake)
+extern uint8 g_sprite_oam_bits[128];  // sprite.c
 static const uint8 kGreyCgram[4] = { 0x80, 0x90, 0xc0, 0xd0 };
 static uint16 g_grey_saved[4];
 static bool g_grey_set;
 
-void HdFx_GreyBeforeRender(Ppu *ppu) {
-  memset(ppu->objGrey, 0, sizeof(ppu->objGrey));
-  memset(ppu->objShake, 0, sizeof(ppu->objShake));
-  g_grey_set = false;
+// The one rule for who is grey and shakes, for every drawing of the enemies:
+// the game, those drawn apart and the areas around (hd_world.c). Only marks
+// the entries; link: those of Link, NULL for the copy of an area around.
+// True with a grey one
+bool HdFx_GreyMarks(const Ppu *ppu, const uint8 *link, uint8 *grey, uint8 *shake) {
+  memset(grey, 0, 128);
+  memset(shake, 0, 128);
   if (!(enhanced_features0 & kFeatures0_DimFlashesGba) || ppu->mode == 7)
-    return;
+    return false;
   bool any = false;
   // the hit enchanted rock (Garnish17_GbaRockFlash, palette 6: upper half)
-  if (g_gba_rock_flash_frame == (frame_counter | 0x100) && g_gba_rock_flash_oam < 128) {
-    ppu->objGrey[g_gba_rock_flash_oam] = 2;
+  if (link && g_gba_rock_flash_frame == (frame_counter | 0x100) && g_gba_rock_flash_oam < 128) {
+    grey[g_gba_rock_flash_oam] = 2;
     any = true;
   }
   for (int i = 0; i < 128; i++) {
     int o = g_sprite_oam_owner[i];
-    if (o >= 16 || g_link_oam_mask[i])
+    if (o >= 16 || (link && link[i]))
       continue;
     if (sprite_hit_timer[o])
-      ppu->objShake[i] = (sprite_hit_timer[o] & 1) * 2;
-    if (!(sprite_obj_prio[o] & 0xe))
+      shake[i] = (sprite_hit_timer[o] & 1) * 2;
+    // the bits the piece was drawn with: the enemy may have changed them since
+    if (!(sprite_obj_prio[o] & 0xe) && !sprite_hit_timer[o])
       continue;
-    int pal = (ppu->oam[i * 2 + 1] >> 9 & 7) ^ (sprite_obj_prio[o] >> 1 & 7);
-    ppu->objGrey[i] = pal >= 4 ? 2 : 1;
+    int bits = g_sprite_oam_bits[i];
+    if (!bits)
+      continue;
+    int pal = (ppu->oam[i * 2 + 1] >> 9 & 7) ^ (bits >> 1);
+    grey[i] = pal >= 4 ? 2 : 1;
     any = true;
   }
-  if (!any)
-    return;
+  return any;
+}
+
+void HdFx_GreyColors(Ppu *ppu, uint16 saved[4]) {
   for (int i = 0; i < 4; i++) {
-    g_grey_saved[i] = ppu->cgram[kGreyCgram[i]];
+    saved[i] = ppu->cgram[kGreyCgram[i]];
     ppu->cgram[kGreyCgram[i]] = (i & 1) ? 0x39ce : 0x5ad6;
   }
-  g_grey_set = true;
+}
+
+void HdFx_GreyColorsBack(Ppu *ppu, const uint16 saved[4]) {
+  for (int i = 0; i < 4; i++)
+    ppu->cgram[kGreyCgram[i]] = saved[i];
+}
+
+void HdFx_GreyBeforeRender(Ppu *ppu) {
+  g_grey_set = HdFx_GreyMarks(ppu, g_link_oam_mask, ppu->objGrey, ppu->objShake);
+  if (g_grey_set)
+    HdFx_GreyColors(ppu, g_grey_saved);
 }
 
 void HdFx_GreyAfterRender(Ppu *ppu) {
-  if (!g_grey_set)
-    return;
-  for (int i = 0; i < 4; i++)
-    ppu->cgram[kGreyCgram[i]] = g_grey_saved[i];
+  if (g_grey_set)
+    HdFx_GreyColorsBack(ppu, g_grey_saved);
   g_grey_set = false;
 }
 

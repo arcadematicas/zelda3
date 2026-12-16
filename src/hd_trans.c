@@ -340,6 +340,10 @@ void HdTrans_OldAreaRender(int width, int height) {
       p->cgram[i] = s_old.cgram[i];
   if (s_old.room >= 0)
     OldLayersApply(p);
+  // 3:2 and 16:10: the HUD and the texts are drawn apart (hd_view.c). Left here
+  // they showed twice, once on the frame and once on the part of it shown
+  if (p->bg3Out)
+    p->screenEnabled[0] &= ~4, p->bg3OutHide = true;
   // nothing written outside of its own frame
   p->objShadowOut = NULL;
   p->hdMarkPass1 = p->hdMarkSolid = p->hdMarkFlags = NULL;
@@ -401,6 +405,12 @@ void HdTrans_RoomLeaving(int room) {
 
 int HdTrans_OldRoomSquare(void) {
   return s_old.kept && s_old.room >= 0 ? s_old.room : -1;
+}
+
+void HdTrans_RewindIO(SaveLoadFunc *func, void *ctx) {
+#define F(v) func(ctx, &v, sizeof(v));
+  F(g_trans_link_dx) F(g_trans_link_dy) F(s) F(s_old)
+#undef F
 }
 
 // After loading a quick save: no transition in progress
