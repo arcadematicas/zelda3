@@ -2171,6 +2171,13 @@ static bool Link_ItemButtonReadsOrOpens() {
   return true;
 }
 
+// While a boss dies (its explosions, until the last one is over) the GBA
+// version ignores the item button: no item can be used, as the menu cannot be
+// opened. With the Lanmolas it happens at the death of each one
+static bool Link_ItemsBlockedByBossDeath(void) {
+  return (enhanced_features0 & kFeatures0_GbaMinorFixes) && flag_block_link_menu;
+}
+
 void Link_HandleYItem() {  // 879b0e
   if (Link_ItemButtonReadsOrOpens())
     return;
@@ -2955,7 +2962,7 @@ void LinkItem_Hammer() {  // 879f7b
   if (link_item_in_hand & 0x10)
     return;
   if (!(button_mask_b_y & 0x40)) {
-    if (is_standing_in_doorway || !(filtered_joypad_H & kJoypadH_Y))
+    if (is_standing_in_doorway || !(filtered_joypad_H & kJoypadH_Y) || Link_ItemsBlockedByBossDeath())
       return;
     g_item_btn = GetCurrentItemButtonIndex();
     g_hammer_charge = 0;
@@ -4263,7 +4270,7 @@ void LinkItem_CaneOfSomaria() {  // 87aec0
       }
       if (pending_press) {
         pending_press = false;
-        if (held && !link_incapacitated_timer) {
+        if (held && !link_incapacitated_timer && !Link_ItemsBlockedByBossDeath()) {
           button_mask_b_y |= 0x40;
           goto pressed;
         }
@@ -4411,7 +4418,8 @@ void LinkItem_Net() {  // 87aff8
 }
 
 bool CheckYButtonPress() {  // 87b073
-  if (button_mask_b_y & 0x40 || link_incapacitated_timer || !(filtered_joypad_H & kJoypadH_Y))
+  if (button_mask_b_y & 0x40 || link_incapacitated_timer || !(filtered_joypad_H & kJoypadH_Y) ||
+      Link_ItemsBlockedByBossDeath())
     return false;
   button_mask_b_y |= 0x40;
   return true;

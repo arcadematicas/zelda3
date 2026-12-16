@@ -29,6 +29,7 @@
 #include "audio.h"
 #include "hd_menu.h"
 #include "hd_triforce.h"
+#include "hd_view.h"
 #include "hd_fx.h"
 #include "hd_art.h"
 #include "select_file.h"
@@ -297,9 +298,14 @@ static void DrawPpuFrameWithPerf() {
   // Pausa scurita: funziona con qualunque metodo di output. The darkening is
   // done in HdMenu_Draw (Host_PauseDimmed), after the HUD and the texts and
   // before the options menu
-  HdTri_BeforeMenu(pixel_buffer, pitch);  // the sharp Triforce stays under it
+  HdView_BeginUi(pixel_buffer, pitch);
+  // with the GBA view the menus are a picture of their own, drawn over it
+  int tri_pitch = pitch;
+  const uint8 *tri_frame = HdView_Active() ? HdView_Scene(&tri_pitch) : pixel_buffer;
+  HdTri_BeforeMenu(tri_frame, tri_pitch);  // the sharp Triforce stays under it
   HdMenu_Draw(pixel_buffer, pitch, g_snes_width * render_scale, g_snes_height * render_scale, render_scale);
-  HdTri_AfterMenu(pixel_buffer, pitch);
+  HdTri_AfterMenu(tri_frame, tri_pitch);
+  HdView_EndUi(pixel_buffer, pitch);
   g_renderer_funcs.EndDraw();
 }
 
@@ -612,8 +618,11 @@ static void SdlRenderer_EndDraw() {
   // Testo nitido: si prepara il riquadro dei dialoghi ingrandito 4x
   int rx, ry, rw, rh;
   const uint32 *overlay_pixels = NULL;
+  const uint32 *view_frame = HdView_Frame();
   if (HdText_GetRect(g_sdl_renderer_rect.w, g_sdl_renderer_rect.h, &rx, &ry, &rw, &rh))
-    overlay_pixels = HdText_Scale4x(g_sdl_pixels, g_sdl_pitch, rx, ry, rw, rh);
+    overlay_pixels = view_frame ?
+        HdText_Scale4x((const uint8 *)view_frame, g_sdl_renderer_rect.w * 4, rx, ry, rw, rh) :
+        HdText_Scale4x(g_sdl_pixels, g_sdl_pitch, rx, ry, rw, rh);
   bool hd_text = overlay_pixels != NULL;
 
 //  uint64 before = SDL_GetPerformanceCounter();
@@ -622,7 +631,29 @@ static void SdlRenderer_EndDraw() {
 //  float v = (double)(after - before) / SDL_GetPerformanceFrequency();
 //  printf("%f ms\n", v * 1000);
   SDL_RenderClear(g_renderer);
-  SDL_RenderCopy(g_renderer, g_texture, &g_sdl_renderer_rect, NULL);
+  if (view_frame) {
+    // GBA view: its part of the frame on the whole window, HUD and menus over it
+    static SDL_Texture *ui_tex;
+    static int ui_w, ui_h;
+    SDL_Rect part;
+    HdView_Rect(&part.x, &part.y, &part.w, &part.h);
+    SDL_RenderCopy(g_renderer, g_texture, &part, NULL);
+    if (!ui_tex || ui_w != g_sdl_renderer_rect.w || ui_h != g_sdl_renderer_rect.h) {
+      if (ui_tex)
+        SDL_DestroyTexture(ui_tex);
+      ui_w = g_sdl_renderer_rect.w, ui_h = g_sdl_renderer_rect.h;
+      ui_tex = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, ui_w, ui_h);
+    }
+    if (ui_tex) {
+      SDL_UpdateTexture(ui_tex, NULL, HdView_Ui(), ui_w * 4);
+      SDL_SetTextureBlendMode(ui_tex, SDL_ComposeCustomBlendMode(
+          SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_BLENDOPERATION_ADD,
+          SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_BLENDOPERATION_ADD));
+      SDL_RenderCopy(g_renderer, ui_tex, NULL, NULL);
+    }
+  } else {
+    SDL_RenderCopy(g_renderer, g_texture, &g_sdl_renderer_rect, NULL);
+  }
   if (hd_text) {
     if (!g_sdl_overlay || g_sdl_overlay_w != rw * 4 || g_sdl_overlay_h != rh * 4) {
       if (g_sdl_overlay)

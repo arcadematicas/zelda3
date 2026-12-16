@@ -9,6 +9,7 @@
 #include "hd_menu.h"
 #include "hd_fx.h"
 #include "hd_triforce.h"
+#include "hd_view.h"
 
 #define CODE(...) #__VA_ARGS__
 
@@ -20,7 +21,7 @@ static unsigned int g_program, g_VAO, g_VBO;
 static GlTextureWithSize g_texture;
 static GlslShader *g_glsl_shader;
 static bool g_opengl_es;
-static unsigned int g_overlay_texture, g_tri_texture;
+static unsigned int g_overlay_texture, g_tri_texture, g_ui_texture;
 
 static void GL_APIENTRY MessageCallback(GLenum source,
                 GLenum type,
@@ -527,28 +528,33 @@ void OpenGLRenderer_MotionPresent(int64 cycle, float raster, float fph, bool whi
 }
 
 // A picture of (rw * scale) x (rh * scale) premultiplied pixels over the
-// frame rectangle rx, ry, rw, rh, after the shader (sharp text, Triforce)
+// rectangle rx, ry, rw, rh of the picture shown (fw x fh), after the shader
+// (sharp text, Triforce, HUD and menus of the GBA view)
 static void DrawOverlay(unsigned int *tex, const uint32 *pixels, int rx, int ry, int rw, int rh, int scale,
-                        int viewport_x, int viewport_y, int viewport_width, int viewport_height) {
+                        int fw, int fh, int filter, int viewport_x, int viewport_y, int viewport_width, int viewport_height) {
   if (!*tex)
     glGenTextures(1, tex);
   glBindTexture(GL_TEXTURE_2D, *tex);
   TexImageBgra(rw * scale, rh * scale, pixels, false);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  int x0 = viewport_x + rx * viewport_width / g_draw_width;
-  int x1 = viewport_x + (rx + rw) * viewport_width / g_draw_width;
-  int y0 = viewport_y + (g_draw_height - ry - rh) * viewport_height / g_draw_height;
-  int y1 = viewport_y + (g_draw_height - ry) * viewport_height / g_draw_height;
+  int x0 = viewport_x + rx * viewport_width / fw;
+  int x1 = viewport_x + (rx + rw) * viewport_width / fw;
+  int y0 = viewport_y + (fh - ry - rh) * viewport_height / fh;
+  int y1 = viewport_y + (fh - ry) * viewport_height / fh;
   glViewport(x0, y0, x1 - x0, y1 - y0);
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, *tex);
+  // a rectangle partly outside the picture stays inside the window's part
+  glScissor(viewport_x, viewport_y, viewport_width, viewport_height);
+  glEnable(GL_SCISSOR_TEST);
   glEnable(GL_BLEND);
   glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);  // i trasparenti sono neri: colori premoltiplicati
   DrawQuad();
   glDisable(GL_BLEND);
+  glDisable(GL_SCISSOR_TEST);
   glBindTexture(GL_TEXTURE_2D, g_texture.gl_texture);
 }
 
@@ -567,10 +573,14 @@ static void OpenGLRenderer_EndDraw() {
   int viewport_width = drawable_width, viewport_height = drawable_height;
 
   if (!g_config.ignore_aspect_ratio) {
-    if (viewport_width * g_draw_height < viewport_height * g_draw_width)
-      viewport_height = viewport_width * g_draw_height / g_draw_width;  // limit height
+    // with a part of the frame shown its ratio: the 16:10 frame without
+    // extend_y is 358 x 224, two pixels short on 1280 x 800
+    int ratio_w = g_config.view_w ? g_config.view_w : g_draw_width;
+    int ratio_h = g_config.view_w ? g_config.view_h : g_draw_height;
+    if (viewport_width * ratio_h < viewport_height * ratio_w)
+      viewport_height = viewport_width * ratio_h / ratio_w;  // limit height
     else
-      viewport_width = viewport_height * g_draw_width / g_draw_height;  // limit width
+      viewport_width = viewport_height * ratio_w / ratio_h;  // limit width
   }
 
   int viewport_x = (drawable_width - viewport_width) >> 1;
@@ -583,13 +593,17 @@ static void OpenGLRenderer_EndDraw() {
   g_mc_game[0] = (float)(g_draw_width / game_scale), g_mc_game[1] = (float)lines;
 
   glBindTexture(GL_TEXTURE_2D, g_texture.gl_texture);
-  if (g_draw_width == g_texture.width && g_draw_height == g_texture.height) {
-    TexImageBgra(g_draw_width, g_draw_height, g_screen_buffer, true);
-  } else {
-    g_texture.width = g_draw_width;
-    g_texture.height = g_draw_height;
-    TexImageBgra(g_draw_width, g_draw_height, g_screen_buffer, false);
-  }
+  // GBA view (hd_view.c): only the part shown, HUD and menus go over it later
+  int part_x = 0, part_y = 0, part_w = g_draw_width, part_h = g_draw_height;
+  const void *picture = HdView_Crop(g_screen_buffer, g_draw_width * 4);
+  if (picture)
+    HdView_Rect(&part_x, &part_y, &part_w, &part_h);
+  else
+    picture = g_screen_buffer;
+  bool same_size = part_w == g_texture.width && part_h == g_texture.height;
+  g_texture.width = part_w;
+  g_texture.height = part_h;
+  TexImageBgra(part_w, part_h, picture, same_size);
 
   glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
   glClear(GL_COLOR_BUFFER_BIT);
@@ -623,20 +637,27 @@ static void OpenGLRenderer_EndDraw() {
 
   // Sharp Triforce (hd_triforce.c): drawn at about one pixel per screen pixel
   int rx, ry, rw, rh;
-  int tri_scale = (viewport_width + g_draw_width - 1) / g_draw_width;
+  int tri_scale = (viewport_width + part_w - 1) / part_w;
   const uint32 *tri_pixels = HdTri_Overlay(g_draw_width, g_draw_height, tri_scale, &rx, &ry, &rw, &rh);
   if (tri_pixels)
-    DrawOverlay(&g_tri_texture, tri_pixels, rx, ry, rw, rh, IntMin(IntMax(tri_scale, 1), 8),
+    DrawOverlay(&g_tri_texture, tri_pixels, rx - part_x, ry - part_y, rw, rh, IntMin(IntMax(tri_scale, 1), 8),
+                part_w, part_h, GL_LINEAR, viewport_x, viewport_y, viewport_width, viewport_height);
+
+  // HUD, texts and menus over the GBA view
+  if (HdView_Ui())
+    DrawOverlay(&g_ui_texture, HdView_Ui(), 0, 0, g_draw_width, g_draw_height, 1, g_draw_width, g_draw_height,
+                g_config.linear_filtering ? GL_LINEAR : GL_NEAREST,
                 viewport_x, viewport_y, viewport_width, viewport_height);
 
   // Testo nitido: il riquadro dei dialoghi viene ridisegnato sopra, ingrandito
   // 4x con un algoritmo per pixel art e senza passare dallo shader.
   const uint32 *overlay_pixels = NULL;
   if (HdText_GetRect(g_draw_width, g_draw_height, &rx, &ry, &rw, &rh))
-    overlay_pixels = HdText_Scale4x(g_screen_buffer, g_draw_width * 4, rx, ry, rw, rh);
+    overlay_pixels = HdText_Scale4x(HdView_Frame() ? (const uint8 *)HdView_Frame() : g_screen_buffer,
+                                    g_draw_width * 4, rx, ry, rw, rh);
   if (overlay_pixels)
     DrawOverlay(&g_overlay_texture, overlay_pixels, rx, ry, rw, rh, 4,
-                viewport_x, viewport_y, viewport_width, viewport_height);
+                g_draw_width, g_draw_height, GL_LINEAR, viewport_x, viewport_y, viewport_width, viewport_height);
 
   if (compose) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);

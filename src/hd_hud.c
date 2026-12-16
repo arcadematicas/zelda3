@@ -12,6 +12,7 @@
 #include "hd_hud.h"
 #include "hd_world.h"
 #include "hd_fx.h"
+#include "hd_view.h"
 #include "zelda_rtl.h"
 #include "variables.h"
 #include "features.h"
@@ -123,6 +124,14 @@ static bool ClassicHudInVram(Ppu *ppu) {
   return same >= 150;
 }
 
+// The same on a picture `height` rows high: the part of the frame shown in 3:2
+// and 16:10 (hd_view.c) is drawn larger than the menu, the HUD in it goes down
+// as fast as the menu
+static int HudPush(int height) {
+  int frame = g_config.extend_y ? 240 : 224;
+  return InItemMenu() ? ItemMenuPushHud(kModernEdge, frame) * height / frame : 0;
+}
+
 void HdHud_BeforeRender(Ppu *ppu) {
   bool dlg;
   bool active = ModernHudOn() && (HudContext(&dlg) || InGameMenu());
@@ -170,6 +179,11 @@ void HdHud_BeforeRender(Ppu *ppu) {
   bool narrow = (256 + 2 * ppu->extraLeftRight) * 100 < 155 * height;
   if (ppu->hudGba && InItemMenu())
     ppu->hudGbaDrop = ItemMenuPushHud(kModernEdge, height) - ItemMenuPush();
+  // 3:2 and 16:10 (hd_view.c): the same on the part of the frame shown
+  ppu->bg3OutHud = classic;
+  int view_ext = (g_config.view_w - 256) / 2;
+  ppu->bg3OutHudExt = ppu->hudGba || view_ext >= 32 ? view_ext : 0;
+  ppu->bg3OutHudBoxRow = ppu->hudSplitButtons && view_ext < 32;
   ppu->hudBoxRow = classic && ppu->hudSplitButtons && (ppu->hudGba ? narrow : !ppu->hudSplitExt);
 }
 
@@ -843,6 +857,12 @@ void HdHud_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
   }
   if (!iris && !win)
     return;
+  int vx = 0, vy = 0, vw, vh, fw = W, fh = H;
+  if (HdView_Active()) {
+    HdView_Rect(&vx, &vy, &vw, &vh);
+    fw = 256 + ppu->extraLeftRight * 2, fh = g_config.extend_y ? 240 : 224;
+    ext = ppu->extraLeftRight;
+  }
   for (int y = 0; y < height; y++) {
     uint32 *row = (uint32 *)(pixels + y * pitch);
     const uint32 *under = g_mosaic_under + (size_t)y * width;
@@ -851,8 +871,9 @@ void HdHud_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
       if (row[x] == under[x])
         continue;  // no HUD here
       int gx = x / scale;
-      float k = win && !PpuBg3Shown(ppu, gx - ext, gy) ? 0.0f :
-                iris ? HdFx_IrisCover(gx, gy, W, H) : 1.0f;
+      // GBA view: only the part shown of the frame fw x fh is drawn here
+      float k = win && !PpuBg3Shown(ppu, gx + vx - ext, gy + vy) ? 0.0f :
+                iris ? HdFx_IrisCover(gx + vx, gy + vy, fw, fh) : 1.0f;
       if (k <= 0)
         row[x] = under[x];
       else if (k < 1)
@@ -884,7 +905,7 @@ static void HudDraw(uint8 *pixels, int pitch, int width, int height, int scale) 
     return;
   // Come l'HUD originale resta anche nei dialoghi (prima scivolava fuori) e
   // il menu START lo spinge giu' mentre scende
-  int push = in_menu ? ItemMenuPushHud(kModernEdge, height / scale) : 0;
+  int push = HudPush(height / scale);
   Canvas cv = { pixels, pitch, width / scale, height / scale, scale, push };
   int W = cv.width, H = cv.height;
   if (push >= H)
@@ -1045,11 +1066,12 @@ static void HudDraw(uint8 *pixels, int pitch, int width, int height, int scale) 
 }
 
 // The HUD and the mini map of the modern dungeon map (hd_inv.c): the mini
-// map shows where the HUD shows (classic or modern), except in the dialogs
-// and the menus, and goes with it in the passages (HdHud_Draw)
+// map does what the HUD does (classic, GBA or modern): it goes down with the
+// START menu, stays in the dialogs, behind their box, and goes with it in the
+// passages (HdHud_Draw)
 static void MiniMapDraw(uint8 *pixels, int pitch, int width, int height, int scale) {
   bool in_dialog = false;
-  if (!HdInv_MiniMapOn() || InItemMenu() || !HudContext(&in_dialog) || in_dialog)
+  if (!HdInv_MiniMapOn() || (!InItemMenu() && !HudContext(&in_dialog)))
     return;
   if (HdInv_Enabled() || HdInv_MapScreen())
     return;
@@ -1062,7 +1084,7 @@ static void MiniMapDraw(uint8 *pixels, int pitch, int width, int height, int sca
   // pixels from the right and its top 15 rows down, the same below
   bool five = ModernHudOn() || g_config.gba_hud;
   HdInv_DrawMiniMap(pixels, pitch, width, height, scale, ppu->brightness,
-                    five ? kModernEdge : kClassicEdgeRight, five ? kModernEdge : 15);
+                    five ? kModernEdge : kClassicEdgeRight, five ? kModernEdge : 15, HudPush(height / scale));
 }
 
 static void HudAndMap(uint8 *pixels, int pitch, int width, int height, int scale) {

@@ -72,6 +72,9 @@ typedef struct Config {
   bool autosave;
   uint8 extended_aspect_ratio;
   bool extend_y;
+  // 3:2 and 16:10: size of the part of the game shown (hd_view.c), 240 x 160
+  // as on the GBA and 320 x 200; 0 = the whole frame
+  int view_w, view_h;
   bool no_sprite_limits;
   bool display_perf_title;
   uint8 enable_msu;

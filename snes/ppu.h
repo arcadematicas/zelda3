@@ -97,7 +97,7 @@ struct Ppu {
   uint8_t bg3RemapIdx[8][4];
   // HUD classico diviso ai lati dello schermo largo (hd_hud.c): 0 = spento,
   // altrimenti la larghezza di ogni fascia laterale (vedi PpuHudSplitSrc)
-  uint8_t hudSplitExt;
+  int16_t hudSplitExt;
   // distanza dell'HUD diviso dai due bordi (quella dell'HUD moderno)
   // empty pixels left and right of the split HUD (those of the original HUD)
   uint8_t hudSplitMargin, hudSplitMarginR;
@@ -137,6 +137,19 @@ struct Ppu {
   uint8_t *floorCoverOut;
   int floorCoverStride;
   struct Ppu *floorCoverOwner;
+  // 3:2 and 16:10 (hd_view.c): BG3 stays out of the frame and the lines
+  // with it are drawn here too (packed rows). Only for the PPU bg3OutOwner, as
+  // above. bg3OutHide: the line is being drawn without BG3
+  uint8_t *bg3Out;
+  struct Ppu *bg3OutOwner;
+  bool bg3OutHide;
+  // the classic HUD in bg3Out is laid out on the width of the part shown:
+  // bg3OutHudExt more on each side than the 256 of the map (-8 = 240 wide),
+  // bg3OutHudBoxRow as hudBoxRow.
+  // bg3OutHudTop: for its lines, the screen line the map starts at
+  bool bg3OutHud, bg3OutHudBoxRow;
+  int16_t bg3OutHudExt;
+  int16_t bg3OutHudTop[240];
   // Ghiaccio (hd_fx.c): le voci OAM con objIce si disegnano con i blu dei
   // nemici congelati (palette 2), ogni colore v sostituito da iceRemap[objIce - 1][v]
   // (objIce - 1: the sprite palette whose brightness picks the blue)

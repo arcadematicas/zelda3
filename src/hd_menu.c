@@ -21,6 +21,7 @@
 #include "hd_pit.h"
 #include "hd_hud.h"
 #include "hd_triforce.h"
+#include "hd_view.h"
 #include "hud.h"
 #include "hd_inv.h"
 #include "hd_art.h"
@@ -63,6 +64,7 @@ enum {
   kGfxInGame = 200,
   kGameInAudio = 300,
   kRowHeight = 16,
+  kMenuGrey = 0x606060,  // options that cannot be changed now
 };
 
 typedef struct MenuItem {
@@ -385,7 +387,8 @@ static void Canvas_Pixel(Canvas *cv, int x, int y, uint32 color) {
       row[x * s + xx] = c | 0x02000000;  // alpha 2 = layer HUD: lo shader non lo dipinge
     }
   }
-  HdTri_MenuCover(x * s, y * s, s);  // the sharp Triforce stays under it
+  if (!HdView_Active())
+    HdTri_MenuCover(x * s, y * s, s);  // the sharp Triforce stays under it
 }
 
 static void Canvas_Rect(Canvas *cv, int x, int y, int w, int h, uint32 color) {
@@ -557,6 +560,16 @@ static int DrawChar(Canvas *cv, int x, int y, uint32 c, uint32 color) {
           Canvas_Pixel(cv, x + col - first, y + row, color);
       }
     }
+    // the arrows of the French and German fonts are two cells wide
+    if ((c == 0x2191 || c == 0x2193) && g + 1 < g_font_count && HdText_ModernCode(g + 1) == 143) {
+      for (int row = 0; row < 16; row++)
+        for (int col = 0; col < 8; col++) {
+          int v = HdFx_GameGlyphPixel(g_font_data, g + 1, row, col);
+          if (v)
+            Canvas_Pixel(cv, x + w + col, y + row, v == 1 ? 0x101018 : color);
+        }
+      w += g_font_width[g + 1];
+    }
     return w;
   }
   const uint8 *f = Font_Fallback(c);
@@ -575,28 +588,160 @@ static int TextWidth(const char *s) {
 }
 
 // Forma breve delle voci piu' lunghe, per quando il pannello e' stretto (4:3)
+// (of the values too; %s = LT and RT, named as on the pad used last)
 static const char *ShortLabel(const char *s) {
   static const char *const kShort[][2] = {
     { "Specchio verso il Mondo delle Tenebre", "Specchio verso M. delle Tenebre" },
-    { "Negozi del Mondo delle Tenebre come su GBA", "Negozi M. delle Tenebre come GBA" },
+    { "Negozi del Mondo delle Tenebre come su GBA", "Negozi Tenebre come su GBA" },
     { "Tiendas del Mundo de las Tinieblas como en GBA", "Tiendas M. de las Tinieblas GBA" },
     { "Bagliore degli strumenti ricevuti", "Bagliore strumenti ricevuti" },
+    { "Musiche come A Link Between Worlds", "Musiche come ALBW" },
+    { "Music as in A Link Between Worlds", "Music as in ALBW" },
+    { "M\xc3\xbasica como en A Link Between Worlds", "M\xc3\xbasica como en ALBW" },
     { "Espejo al Mundo de las Tinieblas", "Espejo al M. de las Tinieblas" },
     { "Brillo de los objetos recibidos", "Brillo objetos recibidos" },
     { "Aspecto de las ilustraciones oficiales", "Aspecto ilustraciones oficiales" },
     { "Miroir vers le Monde des T\xc3\xa9n\xc3\xa8" "bres", "Miroir vers M. des T\xc3\xa9n\xc3\xa8" "bres" },
     { "Boutiques du Monde des T\xc3\xa9n\xc3\xa8" "bres comme GBA", "Boutiques M. des T\xc3\xa9n\xc3\xa8" "bres GBA" },
-    { "Aspect des illustrations officielles", "Aspect illustrations officielles" },
+    { "Aspect des illustrations officielles", "Illustrations officielles" },
     { "Les objets rechargent les r\xc3\xa9serves", "Objets rechargent r\xc3\xa9serves" },
     { "Musiques comme A Link Between Worlds", "Musiques comme ALBW" },
     { "Shops der Schattenwelt wie auf GBA", "Schattenwelt-Shops wie GBA" },
     { "Leuchten erhaltener Gegenst\xc3\xa4nde", "Leuchten neuer Gegenst\xc3\xa4nde" },
     { "Unsch\xc3\xa4rfe hinter Men\xc3\xbcs und Dialogen", "Unsch\xc3\xa4rfe hinter Men\xc3\xbcs" },
     { "Musik wie in A Link Between Worlds", "Musik wie in ALBW" },
+    { "Verbesserter Mode 7", "Mode 7" },
+    { "Mode 7 am\xc3\xa9lior\xc3\xa9", "Mode 7" },
+    { "Rembobiner", "Rembob." },
+    { "Rebobinar", "Rebob." },
+    { "Strudel von Zoras unterscheiden", "Strudel anders als Zoras" },
+    { "Aktion f\xc3\xbcr Speicherplatz", "Aktion" },
+    { "Gegenstand wechseln mit %s und %s", "Gegenstand wechseln: %s/%s" },
+    { "%s/%s nur f\xc3\xbcr erste 4 Gegenst\xc3\xa4nde", "%s/%s nur f\xc3\xbcr die ersten 4" },
+    { "%s/%s solo en los 4 primeros objetos", "%s/%s solo los 4 primeros" },
+    { "%s/%s sur les 4 premiers objets", "%s/%s sur les 4 premiers" },
+    { "Mapa como A Link Between Worlds", "Mapa como ALBW" },
+    { "Map like A Link Between Worlds", "Map like ALBW" },
+    { "Karte wie A Link Between Worlds", "Karte wie ALBW" },
+    { "Shader Four Swords Adventures", "Shader FSA" },
+    { "Blur behind menus and dialogues", "Blur behind menus" },
+    { "Limit L/R switch to first 4 items", "L/R switch: first 4 only" },
+    { "Limit %s/%s switch to first 4 items", "%s/%s switch: first 4 only" },
+    { "Mappa come A Link Between Worlds", "Mappa come ALBW" },
+    { "Schermo intero senza bordi", "Senza bordi" },
+    { "Schermo intero esclusivo", "Esclusivo" },
+    { "Menu opzioni", "Menu" },
+    { "Cambio strumenti con %s e %s", "Cambio strumenti: %s e %s" },
+    { "%s/%s solo sui primi 4 strumenti", "%s/%s solo sui primi 4" },
+    { "Shadows of characters and enemies", "Character and enemy shadows" },
+    { "Borderless fullscreen", "Borderless" },
+    { "Options menu", "Menu" },
+    { "Desenfoque tras men\xc3\xbas y di\xc3\xa1logos", "Desenfoque tras men\xc3\xbas" },
+    { "Sombras de personajes y enemigos", "Sombras personajes y enemigos" },
+    { "L/R solo en los 4 primeros objetos", "L/R solo los 4 primeros" },
+    { "R\xc3\xa1pida manteniendo A o B", "R\xc3\xa1pida con A o B" },
+    { "Pantalla completa sin bordes", "Sin bordes" },
+    { "Pantalla completa exclusiva", "Exclusiva" },
+    { "Men\xc3\xba de opciones", "Men\xc3\xba" },
+    { "Flou derri\xc3\xa8re menus et dialogues", "Flou derri\xc3\xa8re les menus" },
+    { "Ombres des personnages et ennemis", "Ombres personnages, ennemis" },
+    { "Carte comme A Link Between Worlds", "Carte comme ALBW" },
+    { "Page blanche (CRT)", "Page blanche" },
+    { "Vibrations de la manette", "Vibrations" },
+    { "Action sur l'emplacement", "Action emplacement" },
+    { "Plein \xc3\xa9" "cran sans bordure", "Sans bordure" },
+    { "Plein \xc3\xa9" "cran exclusif", "Exclusif" },
+    { "Menu des options", "Menu" },
+    { "Wasser und Wasserf\xc3\xa4lle realistisch", "Realistisches Wasser" },
+    { "Schatten von Figuren und Gegnern", "Figuren- und Gegnerschatten" },
+    { "Gegenstand wechseln mit L und R", "Gegenstand wechseln: L/R" },
+    { "L/R nur f\xc3\xbcr erste 4 Gegenst\xc3\xa4nde", "L/R nur f\xc3\xbcr die ersten 4" },
+    { "L- und R-Knopf f\xc3\xbcr Gegenst\xc3\xa4nde", "L und R f\xc3\xbcr Gegenst\xc3\xa4nde" },
+    { "Schwert, Gegenst\xc3\xa4nde wie auf GBA", "Schwert usw. wie auf GBA" },
+    { "Gegenst\xc3\xa4nde f\xc3\xbcllen Vorr\xc3\xa4te auf", "Gegenst\xc3\xa4nde f\xc3\xbcllen Vorr\xc3\xa4te" },
+    { "Geschwindigkeit", "Tempo" },
+    { "Schnell mit gehaltenem A oder B", "Schnell mit A oder B" },
+    { "Optionsmen\xc3\xbc", "Men\xc3\xbc" },
+    { "Zur\xc3\xbc" "ckspulen", "R\xc3\xbc" "cklauf" },
   };
   for (int i = 0; i < countof(kShort); i++)
     if (strcmp(s, kShort[i][0]) == 0)
       return kShort[i][1];
+  static char buf[64];
+  for (int i = 0; i < countof(kShort); i++) {
+    if (!strstr(kShort[i][0], "%s"))
+      continue;
+    const char *lt = Host_PadButtonLabel(kGamepadBtn_LT), *rt = Host_PadButtonLabel(kGamepadBtn_RT);
+    snprintf(buf, sizeof(buf), kShort[i][0], lt, rt);
+    if (strcmp(s, buf) == 0) {
+      snprintf(buf, sizeof(buf), kShort[i][1], lt, rt);
+      return buf;
+    }
+  }
+  return s;
+}
+
+// The space a value takes beside its label: 8 pixels between them, the left
+// arrow too when it has the arrows. The ">" of a page has its own column
+static int ValueRoom(const char *value, bool choice) {
+  return !value[0] || !strcmp(value, ">") ? 0 : TextWidth(value) + 8 + (choice ? TextWidth("<") : 0);
+}
+
+// Every row of the menu: label and value in room pixels without touching. The
+// short form of the label first, then that of the value, then a smaller gap
+// between key and button; what is still too long is cut with "..."
+static void FitRow(MenuItem *it, int room, bool choice) {
+  for (int step = 0; TextWidth(it->label) + ValueRoom(it->value, choice) > room; step++) {
+    if (step < 2) {
+      char *s = step ? it->value : it->label, buf[64];
+      snprintf(buf, sizeof(buf), "%s", ShortLabel(s));
+      memcpy(s, buf, sizeof(buf));
+    } else if (step == 2) {
+      char *gap = strstr(it->value, "   -   ");
+      if (gap)
+        memmove(gap, gap + 2, strlen(gap + 2) + 1), memmove(gap + 3, gap + 5, strlen(gap + 5) + 1);
+    } else {
+      // one letter less (all the bytes of an accented one) before the dots
+      int n = (int)strlen(it->label);
+      if (step > 3)
+        n -= 3;
+      n = IntMin(n, (int)sizeof(it->label) - 4);
+      do n--; while (n > 0 && (it->label[n] & 0xc0) == 0x80);
+      if (n <= 0)
+        break;
+      memcpy(it->label + n, "...", 4);
+    }
+  }
+}
+
+// Where to break a text wider than maxw: before the part in brackets, or at the
+// last space that fits; 0 if it stays on one line
+static int BreakAt(const char *s, int maxw) {
+  if (TextWidth(s) <= maxw)
+    return 0;
+  const char *p = strstr(s, "  (");
+  if (p)
+    return (int)(p - s);
+  char line[160];
+  int at = 0;
+  for (int i = 0; s[i] && i < (int)sizeof(line) - 1; i++) {
+    line[i] = s[i], line[i + 1] = 0;
+    if (s[i + 1] == ' ' && TextWidth(line) <= maxw)
+      at = i + 1;
+  }
+  return at;
+}
+
+// The first line of a text at most maxw pixels wide goes to line; returns the
+// second, empty if one is enough
+static const char *TwoLines(const char *s, int maxw, char *line, size_t size) {
+  int at = BreakAt(s, maxw);
+  snprintf(line, size, "%s", s);
+  if (!at)
+    return "";
+  if (at < (int)size)
+    line[at] = 0;
+  for (s += at; *s == ' '; s++) {}
   return s;
 }
 
@@ -1615,11 +1760,12 @@ static bool LinkAtGbaShops(void) {
 }
 // GBA minor fixes that rebuild what Link sees: the bridge of area 0x5D and
 // the ledges of the graveyard (0x14, Overworld_GbaAddTiles), the enemies of
-// room 0xB0 (HdIce_Sprites)
+// room 0xB0 (HdIce_Sprites), the platform of room 0x4D (HdIce_RoomLayout)
 static bool LinkAtGbaFixes(void) {
   if (LinkOutdoorsIn(0x5d) || LinkOutdoorsIn(0x14))
     return true;
-  return HdFx_GameLoaded() && player_is_indoors && dungeon_room_index == 0xb0;
+  return HdFx_GameLoaded() && player_is_indoors &&
+         (dungeon_room_index == 0xb0 || dungeon_room_index == 0x4d);
 }
 // Palace of the Four Swords: inside it stays on (FsPalace_On), on the Pyramid
 // (its doorway) it does not change either way
@@ -2672,10 +2818,16 @@ static void DrawMessage(Canvas *cv) {
   // save loaded) waits for it to close
   if (!g_rewinding && g_menu_open && !g_message_menu)
     return;
-  int w = TextWidth(msg) + 16;
-  int x = (cv->width - w) / 2, y = g_hints_top >= 0 ? g_hints_top - 3 - 20 : cv->height - 24;
-  DrawPanel(cv, x, y, w, 20, 0x101020, 0.70f);
-  DrawText(cv, x + 8, y + 1, msg, 0xf8e070);
+  int y = g_hints_top >= 0 ? g_hints_top - 3 - 20 : cv->height - 24;
+  // too long for the screen: on two lines
+  char line[160];
+  const char *rest = TwoLines(msg, cv->width - 24, line, sizeof(line));
+  int w = IntMax(TextWidth(line), TextWidth(rest)) + 16, h = rest[0] ? 33 : 20;
+  int x = (cv->width - w) / 2;
+  y -= h - 20;
+  DrawPanel(cv, x, y, w, h, 0x101020, 0.70f);
+  DrawText(cv, (cv->width - TextWidth(line)) / 2, y + 1, line, 0xf8e070);
+  DrawText(cv, (cv->width - TextWidth(rest)) / 2, y + 14, rest, 0xf8e070);
 }
 
 // Trophy of the achievement cards, drawn here: 1 outline, 2 gold, 3 light
@@ -3553,7 +3705,12 @@ static int DrawSmallText(Canvas *cv, int x, int y, const char *s, uint32 color) 
 }
 
 // The space of the achievement description under the list
-enum { kAchDescH = 30 };
+// (narrow screen: on three lines, with the date of the chosen one above them;
+// beside the names there is no room)
+enum { kAchDescH = 30, kAchDescNarrowH = 50 };
+static bool AchNarrow(const Canvas *cv) {
+  return cv->width < 300;
+}
 
 // Text in lines of at most maxw pixels, broken between words
 static void DrawWrapped(Canvas *cv, int x, int y, int maxw, const char *s, uint32 color) {
@@ -3585,29 +3742,23 @@ static void DrawWrapped(Canvas *cv, int x, int y, int maxw, const char *s, uint3
   }
 }
 
+// Rows a to b - 1: only headers and options that cannot be changed now
+static bool NothingToChoose(int a, int b) {
+  for (int i = a; i < b; i++)
+    if (g_items[i].id != kHeaderId && !g_items[i].disabled)
+      return false;
+  return true;
+}
+
 static int RowH(int i) {
   return g_items[i].id == kHeaderId ? kHeaderH : kRowHeight;
 }
 
 static int g_menu_dim;  // 0-8: fade of darkening and blur under the options menu
 
-void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
-  Canvas cv = { pixels, pitch, width / scale, height / scale, scale };
-  HdText_Draw(pixels, pitch, width, height, scale);
-  // under the options menu too, darkened with the game like the classic HUD
-  HdHud_Draw(pixels, pitch, width, height, scale);
-  // modern item menu (START), over the game and the HUD
-  HdInv_Draw(pixels, pitch, width, height, scale);
-  if (!g_font_data)
-    Font_Load();
-  // the same font everywhere, also before the options menu is first opened
-  g_menu_modern = g_config.modern_text;
-  g_hints_top = -1;
-  // Darkening of the game under the options menu (less with the blur): it
-  // fades in and out in 8 draws like the blur, not at once
-  int menu_dim = g_menu_dim = g_menu_open ? IntMin(g_menu_dim + 1, 8) : IntMax(g_menu_dim - 1, 0);
-  // the sharp Triforce, drawn later over the frame, goes with the game
-  HdTri_MenuDimBegin(pixels, pitch);
+// Darkening and blur of the game and the interface under the options menu and
+// in the dimmed pause
+static void DimUnderMenu(uint8 *pixels, int pitch, int width, int height, int menu_dim, bool pause_dim) {
   // the blur under the options menu takes the interface too: HUD, item
   // menu and dialogues go out of focus with the game
   if (menu_dim && g_config.fx_menu_blur)
@@ -3615,7 +3766,6 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
   // Dimmed pause (P): game, HUD and texts keep 3/8 of their colour, and the
   // options menu opened during the pause adds no darkening of its own: the
   // game behind it stays as dark as the pause, the menu is drawn on top
-  bool pause_dim = Host_PauseDimmed();
   if (pause_dim) {
     for (int y = 0; y < height; y++) {
       uint32 *row = (uint32 *)(pixels + y * pitch);
@@ -3639,6 +3789,44 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
       }
     }
   }
+}
+
+void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
+  Canvas cv = { pixels, pitch, width / scale, height / scale, scale };
+  HdText_Draw(pixels, pitch, width, height, scale);
+  // under the options menu too, darkened with the game like the classic HUD
+  // (with the GBA view already drawn in the game's frame, HdView_BeginUi)
+  if (!HdView_Active())
+    HdHud_Draw(pixels, pitch, width, height, scale);
+  // modern item menu (START), over the game and the HUD
+  HdInv_Draw(pixels, pitch, width, height, scale);
+  if (!g_font_data)
+    Font_Load();
+  // the same font everywhere, also before the options menu is first opened
+  g_menu_modern = g_config.modern_text;
+  g_hints_top = -1;
+  // Darkening of the game under the options menu (less with the blur): it
+  // fades in and out in 8 draws like the blur, not at once
+  int menu_dim = g_menu_dim = g_menu_open ? IntMin(g_menu_dim + 1, 8) : IntMax(g_menu_dim - 1, 0);
+  // the sharp Triforce, drawn later over the frame, goes with the game
+  {
+    int p = pitch;
+    const uint8 *f = HdView_Active() ? HdView_Scene(&p) : pixels;
+    HdTri_MenuDimBegin(f, p);
+  }
+  bool pause_dim = Host_PauseDimmed();
+  DimUnderMenu(pixels, pitch, width, height, menu_dim, pause_dim);
+  // GBA view: the same to the game without the interface (hd_view.c)
+  int tri_pitch = pitch;
+  const uint8 *tri_frame = pixels;
+  if (HdView_Active()) {
+    int p;
+    uint8 *base = HdView_Base(&p);
+    DimUnderMenu(base, p, width, height, menu_dim, pause_dim);
+    uint8 *scene = HdView_Scene(&tri_pitch);
+    DimUnderMenu(scene, tri_pitch, width, height, menu_dim, pause_dim);
+    tri_frame = scene;
+  }
   {
     // what the game got here and in HdFx_MenuBlur: the sharp Triforce gets it too
     float keep = HdFx_GameDark(), blur = HdFx_GameBlur();
@@ -3648,7 +3836,7 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
       keep *= IntMin((int)((256 - menu_dim * (g_config.fx_menu_blur ? 128 : 192) / 8) / HdFx_GameDark()), 256) / 256.0f;
     if (menu_dim && g_config.fx_menu_blur && menu_dim / 8.0f > blur)
       blur = menu_dim / 8.0f;
-    HdTri_MenuDimEnd(pixels, pitch, keep, blur);
+    HdTri_MenuDimEnd(tri_frame, tri_pitch, keep, blur);
   }
   if (!g_menu_open) {
     // what belongs to the game screen fades in and out with it
@@ -3679,17 +3867,27 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
   int top = 8 - (int)((1 - t) * (1 - t) * (panel_h + 8));
   DrawHudFrame(&cv, panel_x, top, cols, rows);
   // spazio per le righe (alte kRowHeight, le intestazioni kHeaderH)
+  int ach_desc_h = AchNarrow(&cv) ? kAchDescNarrowH : kAchDescH;
   int avail = panel_h - 16 - 6;
   if (g_page == kPage_Achievements)
-    avail -= kAchDescH;
+    avail -= ach_desc_h;
   // l'intestazione sopra la voce scelta resta visibile
   int first = *cur > 0 && g_items[*cur - 1].id == kHeaderId ? *cur - 1 : *cur;
-  if (first < g_scroll) g_scroll = first;
+  // The cursor skips the options that cannot be changed now: with only those
+  // left above or below it the list goes on to its end, or they would never be
+  // seen (the last one of the Game page)
+  int top_row = NothingToChoose(0, *cur) ? 0 : first;
+  int last = NothingToChoose(*cur + 1, g_num_items) ? g_num_items - 1 : *cur;
+  if (top_row < g_scroll) g_scroll = top_row;
   for (;;) {
-    int h = 0;
-    for (int i = g_scroll; i <= *cur; i++)
+    int h = 0, h_cur = 0;
+    for (int i = g_scroll; i <= last; i++) {
       h += RowH(i);
-    if (h <= avail || g_scroll >= *cur)
+      if (i == *cur)
+        h_cur = h;
+    }
+    // the chosen one and its header stay in view
+    if (h <= avail || g_scroll >= *cur || (g_scroll >= first && h_cur <= avail))
       break;
     g_scroll++;
   }
@@ -3731,7 +3929,8 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
       continue;
     }
     bool sel = (i == *cur);
-    uint32 color = it->disabled ? 0x585868 : it->locked ? (sel ? 0xb8b8c8 : 0x686878) : sel ? 0xf8f8f8 : 0xa8a8b8;
+    // what cannot be changed now is grey, far from the light of the others
+    uint32 color = it->disabled ? kMenuGrey : it->locked ? (sel ? 0xb8b8c8 : 0x686878) : sel ? 0xf8f8f8 : 0xd0d0e0;
     // cursore: la freccia delle scelte nei dialoghi, che ondeggia
     if (sel)
       DrawText(&cv, panel_x + 10 + ((g_open_anim >> 4) & 1), y - 2, ">", 0xf8f8f8);
@@ -3739,23 +3938,23 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
     // delle frecce < > dei valori a scelta (piu' di due), che si disegnano
     // ai lati senza spostare il testo. Le pagine (>) stanno nella colonna
     // della freccia
-    const char *value = it->value;
     int arrow_x = panel_x + panel_w - 14 - TextWidth(">");
     int value_r = arrow_x - 4;
+    int label_x = panel_x + 22;
+    MenuItem row = *it;
+    if (it->id >= kAchIdBase && AchNarrow(&cv))
+      row.value[0] = 0;  // the date is above the description
+    // without a value the label has the column of the arrow too
+    FitRow(&row, (row.value[0] ? value_r : panel_x + panel_w - 12) - label_x - (it->id >= kAchIdBase ? 20 : 0), IsChoiceItem(it->id));
+    const char *label = row.label, *value = row.value;
     bool page_link = strcmp(value, ">") == 0;
     int vw = value[0] && !page_link ? TextWidth(value) : 0;
-    // Se la scritta non ci sta accanto al valore si usa la forma breve
-    const char *label = it->label;
-    int room = value_r - (panel_x + 22) - (it->id >= kAchIdBase ? 20 : 0) - (vw ? vw + 8 + TextWidth("< ") : 0);
-    if (TextWidth(label) > room)
-      label = ShortLabel(label);
-    int label_x = panel_x + 22;
     if (it->id >= kAchIdBase) {
       DrawTrophy(&cv, label_x, y, !it->locked);
       label_x += 20;
     }
     DrawText(&cv, label_x, y - 2, label, color);
-    uint32 vcolor = it->disabled ? 0x585868 : sel ? 0xf8e070 : 0x98c0f0;
+    uint32 vcolor = it->disabled ? kMenuGrey : sel ? 0xf8e070 : 0x98c0f0;
     if (page_link) {
       DrawText(&cv, arrow_x, y - 2, ">", vcolor);
     } else if (vw) {
@@ -3784,8 +3983,19 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
     int group;
     const char *name, *text, *date;
     if (HdAch_Get(g_items[*cur].id - kAchIdBase, &group, &name, &text, &date)) {
-      int dy = top + panel_h - 8 - kAchDescH, maxw = panel_w - 32;
+      int dy = top + panel_h - 8 - ach_desc_h, maxw = panel_w - 32;
+      if (AchNarrow(&cv))
+        dy += 8;
       Canvas_Rect(&cv, panel_x + 12, dy - 2, panel_w - 24, 1, 0x605890);
+      const char *when = g_items[*cur].value;
+      if (AchNarrow(&cv) && when[0]) {
+        int ww = TextWidth(when), wx = panel_x + panel_w - 22 - ww;
+        Canvas_Rect(&cv, wx - 4, dy - 8, ww + 8, 12, HudFrameFill());
+        DrawText(&cv, wx, dy - 10, when, 0x98c0f0);
+        dy += 3;
+      } else if (AchNarrow(&cv)) {
+        dy += 3;
+      }
       DrawWrapped(&cv, panel_x + 16, dy + 1, maxw, text, 0xd0d0e0);
     }
   }
@@ -3796,9 +4006,13 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
     const char *help = Tr(CaptureKeyboardOnly() && !Host_PadHasTriggers() ? "Premi il nuovo tasto  (Canc toglie il tasto, Esc annulla)"
                         : CaptureKeyboardOnly() ? "Premi il nuovo tasto o pulsante  (Canc toglie il tasto, Esc annulla)"
                                                 : "Premi il nuovo tasto o pulsante  (Esc o Back annulla)");
-    int hw = TextWidth(help);
-    Canvas_Rect(&cv, (cv.width - hw) / 2 - 8, cv.height - 22, hw + 16, 20, 0x803020);
-    DrawText(&cv, (cv.width - hw) / 2, cv.height - 21, help, 0xf8f8f8);
+    char line[160];
+    const char *rest = TwoLines(help, cv.width - 24, line, sizeof(line));
+    int hw = IntMax(TextWidth(line), TextWidth(rest)), hh = rest[0] ? 31 : 20;
+    int hy = rest[0] ? cv.height - hh : cv.height - 22;
+    Canvas_Rect(&cv, (cv.width - hw) / 2 - 8, hy, hw + 16, hh, 0x803020);
+    DrawText(&cv, (cv.width - TextWidth(line)) / 2, hy + 1 - (rest[0] != 0), line, 0xf8f8f8);
+    DrawText(&cv, (cv.width - TextWidth(rest)) / 2, hy + 13, rest, 0xf8f8f8);
   } else if (g_page == kPage_Achievements && *cur >= 0 && *cur < g_num_items && g_items[*cur].id >= kAchIdBase) {
     // the list only: on the switch the hints of the option pages (last branch)
     Hint h[2] = { { kBtn_Dpad, "Scegli" }, { kBtn_B, "Indietro" } };

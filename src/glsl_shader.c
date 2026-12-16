@@ -2,6 +2,7 @@
 #include "third_party/gl_core/gl_core_3_1.h"
 #include "glsl_shader.h"
 #include "hd_fx.h"
+#include "hd_view.h"
 #include "hd_world.h"
 #include "hd_inv.h"
 #include "util.h"
@@ -611,6 +612,11 @@ static void GlslShader_SetShaderVars(GlslShader *gs, RenderCtx *ctx, int pass) {
     int msx, msy;  // modern dungeon map: where the frame of the game was kept
     if (HdInv_MapShotScroll(&msx, &msy))
       scroll_offset[0] = (float)msx, scroll_offset[1] = (float)msy;
+    if (HdView_Active()) {  // GBA view: the picture starts inside the frame
+      int vx, vy, vw, vh;
+      HdView_Rect(&vx, &vy, &vw, &vh);
+      scroll_offset[0] += vx, scroll_offset[1] += vy;
+    }
     glUniform2fv(p->unif.ScrollOffset, 1, scroll_offset);
   }
   if (p->unif.GameModule >= 0)
@@ -642,9 +648,19 @@ static void GlslShader_SetShaderVars(GlslShader *gs, RenderCtx *ctx, int pass) {
     // white the game added to the whole scene (HdFx_MeasureWhite): shadows,
     // clouds and brush strokes go under it and fade out with the scene
     glUniform1f(p->unif.WhiteFloor, HdFx_WhiteFloor());
-  if (p->unif.MirrorDx >= 0)
+  if (p->unif.MirrorDx >= 0) {
     // e l'onda di ogni riga, che il fondale ha gia' (HdWorld_WarpPost)
-    glUniform1fv(p->unif.MirrorDx, 240, HdWorld_WarpRowDx());
+    const float *dx = HdWorld_WarpRowDx();
+    float rows[240];
+    if (HdView_Active()) {
+      int vx, vy, vw, vh;
+      HdView_Rect(&vx, &vy, &vw, &vh);
+      for (int i = 0; i < 240; i++)
+        rows[i] = dx[IntMin(i + vy, 239)];
+      dx = rows;
+    }
+    glUniform1fv(p->unif.MirrorDx, 240, dx);
+  }
   RenderCtx_SetTexCoords(ctx, p->unif.LUTTexCoord, ctx->offset);
   RenderCtx_SetTexCoords(ctx, p->unif.VertexCoord, 0);
   RenderCtx_SetGlslTextureUniform(ctx, &p->unif.Orig, gs->pass[0].width, gs->pass[0].height, gs->pass[0].gl_texture);

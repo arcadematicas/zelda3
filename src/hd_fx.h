@@ -197,6 +197,9 @@ float HdFx_LightningWhite(void);
 bool HdFx_SunnyOutdoors(void);
 // Sfoca e scurisce il gioco dietro inventario, dialoghi e menu
 void HdFx_MenuBlur(uint8 *pixels, int pitch, int width, int height);
+// The blurred glass of the original dialogue box (part of HdFx_MenuBlur; with
+// the GBA view the box is drawn later, hd_view.c)
+void HdFx_DialogGlass(uint8 *pixels, int pitch, int width, int height);
 // Flicker (0.72-1) of the hobo's campfire, sprite k, in step with its flame
 float HdFx_CampfirePulse(int k);
 // per-sprite animation clock: runs only while the game moves sprite k

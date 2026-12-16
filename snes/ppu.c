@@ -355,6 +355,8 @@ static void PpuLineFloorAndShadows(Ppu *ppu, int line, bool drawn) {
   }
 }
 
+static void PpuBg3OutLine(Ppu *ppu, int line);
+
 void ppu_runLine(Ppu *ppu, int line) {
   if(line != 0) {
     if (ppu->mosaicSize != ppu->lastMosaicModulo) {
@@ -382,7 +384,13 @@ void ppu_runLine(Ppu *ppu, int line) {
     }
 
     if (ppu->renderFlags & kPpuRenderFlags_NewRenderer) {
+      uint8_t main_layers = ppu->screenEnabled[0];
+      if (ppu->bg3Out && ppu->bg3OutOwner == ppu) {
+        PpuBg3OutLine(ppu, line);
+        ppu->screenEnabled[0] &= ~4, ppu->bg3OutHide = true;
+      }
       PpuDrawWholeLine(ppu, line);
+      ppu->screenEnabled[0] = main_layers, ppu->bg3OutHide = false;
       if (hd_mark)
         PpuHdMarkFlags(ppu, line);
       PpuLineFloorAndShadows(ppu, line, true);
@@ -625,7 +633,7 @@ enum { kHudBoxRowX = (65 + 152 + 1 - (3 * kHudBoxStep - kHudBoxGap)) / 2 };
 // GBA HUD counters are 8 px wider (Ppu.hudRupeesWide); in the classic HUD
 // they keep the same width (PpuHudRupeeSrc)
 static int PpuHudBoxRowX(Ppu *ppu) {
-  return kHudBoxRowX + (ppu->hudRupeesWide && ppu->hudGba ? 4 : 0);
+  return kHudBoxRowX + (ppu->hudRupeesWide && ppu->hudGba && ppu->hudSplitExt >= 0 ? 4 : 0);
 }
 
 static bool PpuHudBoxRowSrc(Ppu *ppu, int x, int ty, int *sx, int *sy) {
@@ -672,8 +680,12 @@ static int PpuHudGbaSrc(Ppu *ppu, int x, int ty, int *sx, int *sy) {
     *sx = lx - kGbaHudMarginL + 20, *sy = ly;  // magic
     return true;
   }
-  if (ly >= 16 && ly < 32 && lx >= kGbaHudCountersX && lx < kGbaHudCountersX + ppu->hudGbaCountersW) {
-    *sx = lx - kGbaHudCountersX + 64, *sy = ly;  // counters
+  // With 4 rupee digits the game moves the others one tile right. On 240 pixels
+  // (3:2) the key would touch the hearts: bombs, arrows and key stay where the
+  // GBA has them with 3 digits, the rupees begin one tile further left
+  int counters_x = kGbaHudCountersX - (ppu->hudRupeesWide && ppu->hudSplitExt < 0 ? 8 : 0);
+  if (ly >= 16 && ly < 32 && lx >= counters_x && lx < counters_x + ppu->hudGbaCountersW) {
+    *sx = lx - counters_x + 64, *sy = ly;  // counters
     return true;
   }
   // narrow formats (Ppu.hudBoxRow): as in the classic HUD the boxes of L, X
@@ -707,7 +719,8 @@ static int PpuHudGbaSrc(Ppu *ppu, int x, int ty, int *sx, int *sy) {
   // hearts: last pixel (239 in the map) 5 px before the boxes as on GBA;
   // under the counters if the first one (161) would touch them
   int hx = grid_x - kGbaHudHeartsGap - 239, hy = ty + kGbaHudHeartsDy;
-  if (hx + 161 < kGbaHudCountersX + ppu->hudGbaCountersW + 2 - ppu->hudSplitExt)
+  // (240 wide, bg3OutHud, also next to the key with 4 rupee digits)
+  if (hx + 161 < kGbaHudCountersX + ppu->hudGbaCountersW + (ppu->hudSplitExt < 0 ? 0 : 2) - ppu->hudSplitExt)
     hx = kGbaHudCountersX - ppu->hudSplitExt - 160, hy = ty + 24 - (32 - kGbaHudLeftDy + 3);
   *sx = x - hx, *sy = hy;
   if (*sy >= 24 && *sy < 56 && *sx >= 160 && *sx < 248)
@@ -836,6 +849,27 @@ static void PpuDrawHudSplit(Ppu *ppu, bool sub, int ty, PpuZbufType zhi, PpuZbuf
     if (ppu->bg3MaxDigits && PpuMaxDigit_Color(dstz[x]) && PpuMaxDigit_Tile(tile))
       dstz[x] -= 6;
   }
+}
+
+// The line with BG3 into bg3Out (see Ppu.bg3Out)
+static void PpuBg3OutLine(Ppu *ppu, int line) {
+  uint8_t *render = ppu->renderBuffer;
+  uint32_t *math_out = ppu->objMathOut;
+  size_t pitch = ppu->renderPitch;
+  int16_t split_ext = ppu->hudSplitExt;
+  bool box_row = ppu->hudBoxRow;
+  if (ppu->bg3OutHud) {
+    int ty = (line + ppu->bgLayer[2].vScroll + BG_BIAS_Y(ppu, 2)) & (ppu->bgLayer[2].tilemapHigher ? 0x1ff : 0xff);
+    if (ty >= kGbaHudTop && ty < kHudSplitBottom)
+      ppu->bg3OutHudTop[line - 1] = line - ty;
+    ppu->hudSplitExt = ppu->bg3OutHudExt;
+    ppu->hudBoxRow = ppu->bg3OutHudBoxRow;
+  }
+  ppu->renderBuffer = ppu->bg3Out, ppu->objMathOut = NULL;
+  ppu->renderPitch = (256 + ppu->extraLeftRight * 2) * 4;
+  PpuDrawWholeLine(ppu, line);
+  ppu->renderBuffer = render, ppu->objMathOut = math_out, ppu->renderPitch = pitch;
+  ppu->hudSplitExt = split_ext, ppu->hudBoxRow = box_row;
 }
 
 // Dove le fasce laterali sono chiuse (stanze strette) l'HUD diviso resta
@@ -1492,7 +1526,7 @@ static inline void PpuObjMathOut(Ppu *ppu, uint32 at, uint32 sub, uint32 r, uint
 // Where BG3 shows on this line of the main screen (Ppu.bg3Shown): its
 // window (TMW) and the colour window that clips the picture to black
 static void PpuNoteBg3Shown(Ppu *ppu, uint y) {
-  if (y - 1 >= 240)
+  if (y - 1 >= 240 || ppu->bg3OutHide)
     return;
   uint32 *m = ppu->bg3Shown[y - 1];
   memset(m, 0, sizeof(ppu->bg3Shown[0]));

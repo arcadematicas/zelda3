@@ -49,8 +49,9 @@ void HdInv_MapBackdrop(uint8 *pixels, int pitch, int width, int height);
 // plays in a dungeon; drawn by hd_hud.c with the HUD (same fades and
 // transitions), bri = brightness of the HUD (0-15);
 bool HdInv_MiniMapOn(void);
-// edge_r, edge_b: empty pixels right and below it, as the HUD shown
+// edge_r, edge_b: empty pixels right and below it, as the HUD shown; drop:
+// rows it has gone down with the START menu
 void HdInv_DrawMiniMap(uint8 *pixels, int pitch, int width, int height, int scale, int bri,
-                       int edge_r, int edge_b);
+                       int edge_r, int edge_b, int drop);
 
 #endif  // ZELDA3_HD_INV_H_

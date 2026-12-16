@@ -552,7 +552,7 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
         else if (strcmp(s, "18:9") == 0)
           num = 18, den = 9;  // 448x224: le fasce arrivano al massimo (kPpuExtraLeftRight)
         else if (strcmp(s, "3:2") == 0)
-          num = 3, den = 2;  // 336x224, 360x240 con extend_y
+          num = 3, den = 2;  // 336x224, 360x240 con extend_y; of it 240x160 shown (hd_view.c)
         else if (strcmp(s, "4:3") == 0)
           num = 0;
         else if (strcmp(s, "unchanged_sprites") == 0)
@@ -565,6 +565,10 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
       // la larghezza si calcola dopo aver letto tutte le parole: con extend_y in
       // qualunque posizione il rapporto resta quello scelto (16:9 = 426x240)
       g_config.extended_aspect_ratio = num ? (h * num / den - 256) / 2 : 0;
+      // of the frame 3:2 shows the part the GBA shows and 16:10 the one that
+      // fills the Steam Deck (1280 x 800) with pixels of exactly 4 x 4
+      g_config.view_w = num == 3 ? 240 : num == 16 && den == 10 ? 320 : 0;
+      g_config.view_h = num == 3 ? 160 : num == 16 && den == 10 ? 200 : 0;
       if (g_config.extended_aspect_ratio && !nospr)
         g_config.features0 |= kFeatures0_ExtendScreen64;
       if (g_config.extended_aspect_ratio && !novis)
@@ -686,6 +690,7 @@ void Config_ApplySwordAndItems(void) {
 static void DropNewRendererOptions(Config *c) {
   c->enhanced_mode7 = c->sharp_triforce = false;
   c->extended_aspect_ratio = 0;
+  c->view_w = c->view_h = 0;
   c->features0 &= ~(kFeatures0_ExtendScreen64 | kFeatures0_WidescreenVisualFixes |
                     kFeatures0_ContinuousWorld | kFeatures0_FastTransitions);
   c->high_refresh = c->dynamic_light = false;

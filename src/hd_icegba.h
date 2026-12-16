@@ -1,5 +1,6 @@
 // Palazzo 6 come GBA (IcePalaceGba): l'enigma delle stanze 0x9E e 0xBE del
-// Palazzo del Ghiaccio come nella versione GBA
+// Palazzo del Ghiaccio come nella versione GBA; with GbaMinorFixes also the
+// soldiers of room 0xB0 and the platform of room 0x4D
 #ifndef ZELDA3_HD_ICEGBA_H_
 #define ZELDA3_HD_ICEGBA_H_
 

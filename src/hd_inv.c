@@ -1706,11 +1706,11 @@ static float MiniMapPictureLight(void) {
 
 // not in the room of the boss: nothing hides the fight
 bool HdInv_MiniMapOn(void) {
-  return g_config.modern_map && main_module_index != 14 && MapAvailable() && !DungeonMap_InBossRoom();
+  return g_config.modern_map && MapAvailable() && !DungeonMap_InBossRoom();
 }
 
 void HdInv_DrawMiniMap(uint8 *pixels, int pitch, int width, int height, int scale, int bri,
-                       int edge_r, int edge_b) {
+                       int edge_r, int edge_b, int drop) {
   // Falling through a pit the game takes Link to the room below as he
   // falls, while the room above is still on the screen and goes dark: the
   // mini map stays on what it showed until the picture is black, then
@@ -1741,7 +1741,9 @@ void HdInv_DrawMiniMap(uint8 *pixels, int pitch, int width, int height, int scal
   float lx = s_lx, ly = s_ly;
   MapChrLoad();
   int W = width / scale, H = height / scale;
-  float bx = (float)(W - edge_r - 1 - kMiniW), by = (float)(H - edge_b - 1 - kMiniH);
+  float bx = (float)(W - edge_r - 1 - kMiniW), by = (float)(H - edge_b - 1 - kMiniH + drop);
+  if (by - 1 >= H)
+    return;
   // The picture under the mini map (border included), to see the sprites
   // through it afterwards
   static uint32 *under;
@@ -1807,15 +1809,18 @@ void HdInv_DrawMiniMap(uint8 *pixels, int pitch, int width, int height, int scal
   int steps = HdFx_GameSteps(&last_frame);
   if (!keep)
     return;
+  // Under the START menu the game is out of focus: the map is whole over it. The
+  // box of a dialog (BG3, layer 2) is in front of it
+  bool menu = main_module_index == 14 && submodule_index == 1, box = main_module_index == 14 && !menu;
   bool covered = false;
-  for (int i = 0; i < uw * uh && !covered; i++) {
+  for (int i = 0; i < uw * uh && !covered && !menu; i++) {
     int layer = under[i] >> 24 & 0xf;
     covered = layer == 4 || layer == kPpuLayerObjAsBg;
   }
   float target = covered ? 0.3f : 1.0f;
   for (int i = 0; i < steps; i++)
     opacity = opacity > target ? fmaxf(opacity - 0.14f, target) : fminf(opacity + 0.14f, target);
-  if (!covered && opacity >= 1.0f && dim >= 1.0f)
+  if (!covered && opacity >= 1.0f && dim >= 1.0f && !box)
     return;
   int k = (int)(opacity * 256), kd = (int)(dim * 256);
   for (int y = 0; y < uh; y++) {
@@ -1824,7 +1829,7 @@ void HdInv_DrawMiniMap(uint8 *pixels, int pitch, int width, int height, int scal
     for (int x = 0; x < uw; x++) {
       int layer = src[x] >> 24 & 0xf;
       uint32 m = row[x], s = src[x];
-      if (layer == 4 || layer == kPpuLayerObjAsBg || m == s) {
+      if (((layer == 4 || layer == kPpuLayerObjAsBg) && !menu) || (box && s >> 24 == 2) || m == s) {
         row[x] = s;
         continue;
       }

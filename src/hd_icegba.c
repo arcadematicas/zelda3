@@ -18,6 +18,10 @@
 typedef struct IceObj { uint8 x, y, size; uint16 id; } IceObj;  // id >= 0xf80: tipo 3
 typedef struct IceRoom {
   uint16 room;
+  uint32 feature;  // option that changes it
+  // the added objects go where the first removed one was, not after all the
+  // others: the room is drawn in this order
+  bool in_place;
   const IceObj *del, *add;  // oggetti dello strato 1 da togliere e da aggiungere
   int ndel, nadd;
   uint8 layout[1024];
@@ -44,9 +48,20 @@ static const IceObj kAddBE[] = {
   { 38, 56, 0, 0xfaf }, { 56, 56, 0, 0xfaf },  // vasi
 };
 
-static IceRoom g_ice_rooms[2] = {
-  { 0x9e, kDel9E, kAdd9E, countof(kDel9E), countof(kAdd9E) },
-  { 0xbe, kDelBE, kAddBE, countof(kDelBE), countof(kAddBE) },
+// Ganon's Tower, room of Moldorm (GbaMinorFixes): the platform at the bottom,
+// with the chest, is two rows higher, towards the one Link comes from
+static const IceObj kDel4D[] = {
+  { 35, 46, 0, 0xf99 }, { 25, 43, 11, 0x29 }, { 25, 44, 5, 0x6b }, { 38, 44, 5, 0x6a },
+};
+static const IceObj kAdd4D[] = {
+  { 26, 42, 9, 0xe0 }, { 35, 44, 0, 0xf99 },  // floor, chest
+  { 25, 41, 11, 0x29 }, { 25, 42, 7, 0x6b }, { 38, 42, 7, 0x6a },  // edges
+};
+
+static IceRoom g_ice_rooms[] = {
+  { 0x9e, kFeatures0_IcePalaceGba, false, kDel9E, kAdd9E, countof(kDel9E), countof(kAdd9E) },
+  { 0xbe, kFeatures0_IcePalaceGba, false, kDelBE, kAddBE, countof(kDelBE), countof(kAddBE) },
+  { 0x4d, kFeatures0_GbaMinorFixes, true, kDel4D, kAdd4D, countof(kDel4D), countof(kAdd4D) },
 };
 
 // Segreti: (46,47) la buca sotto il grosso blocco; (38,56) e (56,56) magia
@@ -61,10 +76,8 @@ static const MovableBlockData kBlockFrom[2] = { { 0x9e, 0x1858 }, { 0x9e, 0x5764
 static const MovableBlockData kBlockTo[3] = { { 0xbe, 0x165a }, { 0xbe, 0x165e }, { 0xbe, 0x1662 } };
 
 static IceRoom *FindRoom(int room) {
-  if (!IceGbaOn())
-    return NULL;
   for (int i = 0; i < (int)countof(g_ice_rooms); i++)
-    if (g_ice_rooms[i].room == room)
+    if (g_ice_rooms[i].room == room && (enhanced_features0 & g_ice_rooms[i].feature))
       return &g_ice_rooms[i];
   return NULL;
 }
@@ -101,6 +114,7 @@ static void BuildRoom(IceRoom *r) {
   const uint8 *src = kDungeonRoom + kDungeonRoomOffs[r->room];
   uint8 *dst = r->layout;
   int si = 2, di = 2;
+  bool added = false;
   memcpy(dst, src, 2);  // pavimenti e disposizione
   for (; WORD(src[si]) != 0xffff; si += 3) {
     uint8 enc[3];
@@ -109,10 +123,15 @@ static void BuildRoom(IceRoom *r) {
       EncodeObj(enc, &r->del[j]);
       skip = !memcmp(enc, src + si, 3);
     }
+    if (skip && r->in_place && !added) {
+      for (int j = 0; j < r->nadd; j++)
+        EncodeObj(dst + di, &r->add[j]), di += 3;
+      added = true;
+    }
     if (!skip)
       memcpy(dst + di, src + si, 3), di += 3;
   }
-  for (int j = 0; j < r->nadd; j++)
+  for (int j = 0; j < r->nadd && !added; j++)
     EncodeObj(dst + di, &r->add[j]), di += 3;
   int delta = di - si;
   int rest = LayerLen(src + si);

@@ -159,6 +159,8 @@ static void SimpleHdma_DoLine(SimpleHdma *c) {
 
 // Spostamento visivo della vista (mondo continuo, transizioni veloci)
 int g_cam_dx, g_cam_dy;
+// Part of it due to the fast transitions (hd_view.c)
+int g_view_shift_x, g_view_shift_y;
 // Mondo continuo: angolo della vista nel mondo all'ultimo frame, valido
 // anche quando la telecamera del gioco salta al cambio d'area
 int g_view_wx, g_view_wy;
@@ -175,6 +177,7 @@ extern int g_lamp_cone_idx;
 #include "hd_burn.h"
 #include "hd_trans.h"
 #include "hd_triforce.h"
+#include "hd_view.h"
 #include "overworld.h"
 #include "player.h"
 #include "ancilla.h"
@@ -981,6 +984,7 @@ static void ZeldaUpdateCamera() {
   lx += g_edge_d[0], ly += g_edge_d[1];
   g_cam_dx = lx - gx;
   g_cam_dy = ly - gy;
+  g_view_shift_x = trans ? trans_x : 0, g_view_shift_y = trans ? trans_y : 0;
   if (trans)
     g_cam_dx += trans_x, g_cam_dy += trans_y;
   g_view_wx = lx, g_view_wy = ly;
@@ -1504,6 +1508,8 @@ static void ZeldaDrawPpuFrameWith(uint8 *pixel_buffer, size_t pitch, uint32 rend
   HdWorld_WarpBeforeRender();
   // dissolvenze delle palette: lo stesso per il fondale (vedi hd_fx.c)
   HdFx_FadeBeforeRender(g_zenv.ppu);
+  // 3:2 as on the GBA: which part of the frame is shown, BG3 drawn apart
+  HdView_BeforeRender(g_zenv.ppu, frame_w, height);
   // sharp Triforce: its sprites left out of the frame and measured
   HdTri_BeforeRender(g_zenv.ppu, frame_w, height);
 
@@ -1540,6 +1546,7 @@ static void ZeldaDrawPpuFrameWith(uint8 *pixel_buffer, size_t pitch, uint32 rend
   HdTrans_OldAreaComposite(pixel_buffer, (int)pitch, frame_w, height);
   HdFx_GreyAfterRender(g_zenv.ppu);
   HdTri_AfterRender(g_zenv.ppu);
+  HdView_AfterRender(g_zenv.ppu, bri_post ? screen_bri : 15);
   HdWorld_WarpAfterRender();
   HdFx_FadeAfterRender(g_zenv.ppu);
   if (g_zenv.ppu->bg3MaxDigits)

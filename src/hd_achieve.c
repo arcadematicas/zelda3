@@ -414,7 +414,7 @@ static const Achievement kAch[] = {
   { "tiles_dodge", 1, kAch_Live, 0, 0, 0, NULL, {
     { "Pioggia di piastrelle", "Schiva tutte le piastrelle volanti di una stanza, senza porte, Mantello o Byrna." },
     { "Tile Storm", "Dodge a room's flying tiles without a doorway, Magic Cape or Cane of Byrna." },
-    { "Lluvia de baldosas", "Sobrevive a todas las baldosas voladoras de una sala sin que te golpeen y sin refugiarte en una puerta. Sin la Capa m\xc3\xa1gica ni la Vara de Byrna." },
+    { "Lluvia de baldosas", "Esquiva todas las baldosas voladoras de una sala. Sin usar puertas, Capa m\xc3\xa1gica ni Vara de Byrna." },
     { "Pluie de dalles", "\xc3\x89vite toutes les dalles volantes d'une salle, sans porte, Cape ni Byrna." },
     { "Fliesenregen", "Weiche allen fliegenden Fliesen eines Raumes aus, ohne T\xc3\xbcr, Umhang oder Byrna." } } },
   { "trap_maiden", 1, kAch_Live, 0, 0, 0, NULL, {

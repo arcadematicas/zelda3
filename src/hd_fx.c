@@ -3410,7 +3410,7 @@ static const int32 *BlurRect(const uint8 *pixels, int pitch, int x0, int y0, int
 // Dialoghi: dentro il riquadro (trasparente) il gioco si sfoca, testo e
 // cornice (interfaccia, strato 2) restano nitidi. Solo con la cornice: la
 // telepatia di Zelda non ha riquadro e resta com'e'.
-static void DialogGlass(uint8 *pixels, int pitch, int width, int height) {
+void HdFx_DialogGlass(uint8 *pixels, int pitch, int width, int height) {
   if (!g_config.fx_menu_blur || main_module_index != 14 || submodule_index != 2)
     return;
   // riquadro del dialogo (come HdText_GetRect): 24 x 8 caselle di BG3
@@ -3500,7 +3500,7 @@ float HdFx_GameBlur(void) {
 
 void HdFx_MenuBlur(uint8 *pixels, int pitch, int width, int height) {
   g_blur_applied = 0, g_blur_dark = 1.0f;
-  DialogGlass(pixels, pitch, width, height);
+  HdFx_DialogGlass(pixels, pitch, width, height);
   float amount = g_blur_amount;
   static uint8 last_frame;
   int mod = main_module_index, sub = submodule_index;
