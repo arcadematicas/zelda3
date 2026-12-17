@@ -2078,8 +2078,14 @@ void Sprite_PrepOamCoord(int k, PrepOamCoordsRet *ret) {  // 86e416
 uint16 g_sprite_drawn_frame[16], g_sprite_drawn_x[16], g_sprite_drawn_y[16];
 
 bool Sprite_PrepOamCoordOrDoubleRet(int k, PrepOamCoordsRet *ret) {  // 86e41e
-  g_sprite_drawn_frame[k] = frame_counter | 0x100;
-  g_sprite_drawn_x[k] = cur_sprite_x, g_sprite_drawn_y[k] = cur_sprite_y - sprite_z[k];
+  // A piece the game placed far off the world (high byte 0x80): the body of
+  // the Swamola on the places its head had under water. Hidden, as off the
+  // SNES camera, but not where the enemy was drawn
+  bool parked_piece = ((cur_sprite_x | cur_sprite_y) & 0x8000) != 0;
+  if (!parked_piece) {
+    g_sprite_drawn_frame[k] = frame_counter | 0x100;
+    g_sprite_drawn_x[k] = cur_sprite_x, g_sprite_drawn_y[k] = cur_sprite_y - sprite_z[k];
+  }
   // not for the enemies of the room being left
   if (g_hd_spawner == k && g_draw_bits != (sprite_obj_prio[k] & 0xe)) {
     if (g_draw_bits != 0xff)
@@ -2101,7 +2107,9 @@ bool Sprite_PrepOamCoordOrDoubleRet(int k, PrepOamCoordsRet *ret) {  // 86e41e
   // della telecamera del gioco, che inoltre al cambio d'area salta di colpo
   // mentre la vista resta dov'e'), non dalla telecamera del gioco
   uint16 kx = x, ky = y;
-  bool live = Sprite_LiveWorld();
+  // (a sprite the game parked off the world follows the game's camera: its
+  // pieces still drawn in sight show, HdWorld_SpriteParked)
+  bool live = Sprite_LiveWorld() && !HdWorld_SpriteParked(k);
   if (live) {
     xt = g_zenv.ppu->extraLeftRight;
     kx = cur_sprite_x - g_view_wx, ky = cur_sprite_y - g_view_wy;
@@ -2122,7 +2130,14 @@ bool Sprite_PrepOamCoordOrDoubleRet(int k, PrepOamCoordsRet *ret) {  // 86e41e
     xr = IntMin(xt, IntMax(g_zenv.ppu->extraRightCur + g_cam_dx, 0));
   }
 
-  if ((uint16)(kx + 0x40 + xl) >= (0x170 + xl + xr) ||
+  if (live && parked_piece) {
+    // Continuous world: only this piece is hidden. Taken as the enemy out of
+    // view, it hid the whole worm rising from the water (head and body showed
+    // only once the last piece had come up, after its ripples); the pause is
+    // the SNES's, whose camera never shows such a piece
+    sprite_pause[k]++;
+    out_of_bounds = true;
+  } else if ((uint16)(kx + 0x40 + xl) >= (0x170 + xl + xr) ||
       (uint16)(ky + 0x40) >= 0x170 && !(sprite_flags4[k] & 0x20)) {
     // mondo continuo tutto attivo: i nemici dell'area continuano a muoversi
     // anche fuori dalla vista (senza disegnarsi, vedi Sprite_Main)
@@ -3499,6 +3514,14 @@ void Sprite_CorrectOamEntries(int k, int n, uint8 islarge) {  // 86febc
   uint8 scrollx = spr_x - BG2HOFS_copy2;
   uint8 scrolly = spr_y - BG2VOFS_copy2;
   do {
+    // A piece this enemy did not write this frame (Sprite_Main marks them all
+    // 0xffff before it runs) stays as it is: its 0xf0 is a hidden piece. The
+    // death poof leaves its pieces with no character so: for a raven dying
+    // just below the game camera's top row, that 0xf0 was taken for a piece
+    // 16 rows above the camera, and with the view beyond it small bits of an
+    // older drawing floated over the bird
+    if (WORD(oam->charnum) == 0xffff)
+      continue;
     uint16 x = spr_x + (int8)(oam->x - scrollx);
     uint16 y = spr_y + (int8)(oam->y - scrolly);
     uint8 ext = sign8(islarge) ? (*extp & 2) : islarge;
@@ -4057,6 +4080,24 @@ void Garnish_CheckPlayerCollision(int k, int x, int y) {  // 89b459
   // 256 pixel da Link lo avrebbe colpito
   if ((uint16)(link_x_coord - BG2HOFS_copy2 - x + 12) < 24 &&
       (uint16)(link_y_coord - BG2VOFS_copy2 - y + 22) < 28) {
+    // MiscBugFixes: the recoil of an enemy's touch (Sprite_AttemptDamageToLinkPlusRecoil),
+    // away from the flame. The game left Link's Z speed as it was: a hop out of
+    // nothing, then a second one when he landed
+    if (enhanced_features0 & kFeatures0_MiscBugFixes) {
+      int dx = (int16)(link_x_coord - BG2HOFS_copy2) + 8 - (x + 4);
+      int dy = (int16)(link_y_coord - BG2VOFS_copy2) + 12 - (y + 4);
+      int m = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
+      if (m == 0)
+        dy = m = 1;
+      link_incapacitated_timer = 19;
+      link_actual_vel_x = dx * 24 / m;
+      link_actual_vel_y = dy * 24 / m;
+      g_ram[0xc7] = link_actual_vel_z = 12;
+      link_z_coord = 0;
+      link_auxiliary_state = 1;
+      link_give_damage = HeroMode_EnemyDamage(16);
+      return;
+    }
     link_auxiliary_state = 1;
     link_incapacitated_timer = 16;
     link_give_damage = HeroMode_EnemyDamage(16);
@@ -5106,7 +5147,11 @@ void Sprite_DrawRippleIfInWater(int k) {  // 9eff8d
     if (sprite_type[k] == 0xdf)
       cur_sprite_y -= 7;
   }
-  SpriteDraw_WaterRipple(k);
+  // GbaMinorFixes: the GBA keeps the check and the OAM space but draws no
+  // ripple around dropped items, keys and stunned or thrown enemies (the one
+  // of the walking Zora is drawn elsewhere and stays); the splash stays too
+  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes))
+    SpriteDraw_WaterRipple(k);
   Sprite_Get16BitCoords(k);
   Oam_AllocateFromRegionA(((sprite_flags2[k] & 0x1f) + 1) * 4);
 }

@@ -15,6 +15,7 @@
 #include "hd_water.h"
 #include "ancilla.h"
 #include "sprite.h"
+#include "hd_fspalace.h"
 
 enum { kMaxLights = 480, kMaxDecor = 24 };
 
@@ -693,6 +694,12 @@ static bool SpriteLight(const HdShownSprite *s, float *radius, int *kind) {
     // Bari: only while electrified (state 1 with the timer running)
     *kind = kLitElectric;
     if (sprite_ai_state[k] == 1 && sprite_delay_main[k])
+      return *radius = 36, true;
+    return false;
+  case 0x8d:
+    // the puffs of Arrghus in the Palace of the Four Swords: Bari, flashing
+    *kind = kLitElectric;
+    if (FsPalace_ArrghiElectric(k))
       return *radius = 36, true;
     return false;
   case 0x0d:

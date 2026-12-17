@@ -33,6 +33,7 @@
 #include "sprite_main.h"
 #include "hd_world.h"
 #include "hd_trans.h"
+#include "overworld.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -235,6 +236,7 @@ static void BuildImage(uint32 *img, int dest) {
   // copia a ogni giro dalla RAM (nmi.c). Qui il primo fotogramma, fermo
   DecompressAnimatedDungeonTiles(kDungAnimatedTiles[main_tile_theme_index]);
   memcpy(&ppu->vram[0x3b00], &g_ram[0xa680], 0x400);
+  Overworld_GbaDungeonChars(ppu);  // as the room is drawn when Link is in it
   overworld_palette_aux_or_main = 0;
   Palette_Load_DungeonSet();
   memcpy(pal + 0x20, aux_palette_buffer + 0x20, (0x80 - 0x20) * sizeof(uint16));

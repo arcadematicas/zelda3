@@ -29,8 +29,6 @@ bool FsPalace_IsRoom(int room);
 // The Magic Mirror takes Link back to the entrance hall, as in the other
 // dungeons (rooms, enemies and pots as when he came in)
 bool FsPalace_MirrorWorks(void);
-// Indoors in the palace: the main sprite palettes of the Dark World
-bool FsPalace_DarkSprites(void);
 // Room data: header, objects and doors, sprites, tile map
 const uint8 *FsPalace_Header(int room, const uint8 *p);
 const uint8 *FsPalace_RoomLayout(int room, const uint8 *p);
@@ -112,6 +110,12 @@ bool FsPalace_Guard(int k);
 // colors in the left half of sprite palette 5 (that the room does not use)
 uint8 FsPalace_SpriteAux5(uint8 pal);
 bool FsPalace_DrawArrghi(int k);
+// Colors of the puffs of Arrghus in room 0xCD: the left half of sprite
+// palette 6 as the room loads it
+const uint16 *FsPalace_Sp6Colors(const uint16 *p);
+// Main sprite palettes 1 and 2 of the room (a few sprites keep the Dark World ones)
+void FsPalace_RoomSpritePalettes(void);
+bool FsPalace_ArrghiElectric(int k);
 // The rest of Arrghus of room 0xCD: speed after landing, swimming states
 // 5-7 (true if handled), the puffs' timers and frames, and the Kyamerons
 // that vanish once dispersed

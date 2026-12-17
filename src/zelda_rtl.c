@@ -1284,6 +1284,10 @@ static void ResolveSpritePositions(Ppu *ppu) {
       int z = sprite_z[k] >= 0xf0 ? (int8)sprite_z[k] : sprite_z[k];
       oy[n] = (int16)((sprite_y_hi[k] << 8 | sprite_y_lo[k]) - z - cy);
       ox[n++] = (int16)((sprite_x_hi[k] << 8 | sprite_x_lo[k]) - cx);
+      // parked by the game off the world (the Swamola under water): its
+      // pieces still shown are where it drew them, not by its far place
+      if (HdWorld_SpriteParked(k) && g_sprite_drawn_frame[k] == (frame_counter | 0x100))
+        oy[n - 1] = (int16)(g_sprite_drawn_y[k] - cy), ox[n - 1] = (int16)(g_sprite_drawn_x[k] - cx);
     }
   // place of each ancilla in oy/ox, -1 = not active or far from the view.
   // The medallion spells (Ether 0x18, Bombos 0x19, Quake 0x1c) have no place
@@ -2706,6 +2710,9 @@ bool ZeldaRunFrame(int inputs) {
           Hud_ChangeInventoryStyle((enhanced_features0 & kFeatures0_ExtendedInventory) != 0);
         if (changed & kFeatures0_IcePalaceGba)
           HdIce_ApplyMovableBlocks();
+        // the hands of Link with the gloves change color with the GBA fixes
+        if ((changed & kFeatures0_GbaMinorFixes) && HdFx_GameLoaded() && link_item_gloves && !link_is_bunny)
+          Palette_UpdateGlovesColor();
         EmuSyncMemoryRegion(&enhanced_features0, sizeof(enhanced_features0));
         StateRecorder_RecordPatchByte(&state_recorder, kRam_Features0, (uint8 *)&enhanced_features0, 4);
       }

@@ -1631,6 +1631,11 @@ void LoadType1ObjectSubtype3(uint8 idx, uint16 *dst, uint16 dsto) {
   const uint16 *src = SrcPtr(params);
   int i;
 
+  // The GBA has no telepathic tile in Chris Houlihan's room (0x03): plain
+  // wall there, so nothing to read either (the attributes follow the tiles)
+  if (idx == 0x13 && Dungeon_GbaNoTelepathicTile())
+    return;
+
   switch (idx) {
   case 0x00:  // 00 -  Water Face Closed
     if (dung_hdr_tag[1] == 27) {
@@ -2403,6 +2408,12 @@ middle:
 
 const DungPalInfo *GetDungPalInfo(int idx) {
   return &kDungPalinfos[idx];
+}
+
+// GbaMinorFixes on and the room being drawn is Chris Houlihan's room, whose
+// telepathic tile the GBA removed
+bool Dungeon_GbaNoTelepathicTile(void) {
+  return (enhanced_features0 & kFeatures0_GbaMinorFixes) && dungeon_room_index == 3;
 }
 
 uint16 Dungeon_GetTeleMsg(int room) {

@@ -82,6 +82,7 @@ void Object_Draw_DoorRight_3x4(uint16 src, int door);
 void Dungeon_OpeningLockedDoor_Combined(bool skip_anim);
 const DungPalInfo *GetDungPalInfo(int idx);
 uint16 Dungeon_GetTeleMsg(int room);
+bool Dungeon_GbaNoTelepathicTile(void);
 bool Dungeon_IsPitThatHurtsPlayer();
 bool Dungeon_PitsHurtPlayerIn(int room);
 void Dungeon_PrepareNextRoomQuadrantUpload();

@@ -810,7 +810,7 @@ void HdWorld_SpriteBegin(int k) {
   // non guarda Link: un soldato ucciso mentre inseguiva restava in stato 3/4
   // e perdendo Link riceveva sprite_delay_main 160, che allunga la morte
   // (lo sbuffo di SpriteDeath_DrawPoof ricomincia ogni 32 e moriva 4 volte)
-  if (sprite_state[k] < 8)
+  if (sprite_state[k] < 8 || HdWorld_SpriteParked(k))
     return;
   g_sight_k = k;
   g_sight_px = SpriteWorldX(k), g_sight_py = SpriteWorldY(k);
@@ -868,8 +868,8 @@ void HdWorld_SpriteEnd(int k, bool offscreen) {
     link_x_coord = g_sight_lx, link_y_coord = g_sight_ly;
     sprite_alert_flag = g_sight_alert;
   }
-  if (!sprite_state[k])
-    return;
+  if (!sprite_state[k] || HdWorld_SpriteParked(k))
+    return;  // (parked by the game in this step: not put back where it was)
   // l'avvoltoio si sveglia 160 fotogrammi dopo essere comparso: qui conta
   // solo il tempo con Link nella sua schermata
   if (sprite_type[k] == 0x01 && sprite_ai_state[k] == 0 && !g_sight_sees)
@@ -1044,7 +1044,7 @@ static void UpdateRunningMen(int lx, int ly) {
 static void ResetFarEnemies(int lx, int ly, const uint8 *main_ram) {
   UpdateRunningMen(lx, ly);
   for (int k = 0; k < 16; k++)
-    if (IsAreaEnemy(k) && spr_disturbed[k] && FarFromLink(SpriteWorldX(k) + 8, SpriteWorldY(k) + 8, lx, ly))
+    if (IsAreaEnemy(k) && spr_disturbed[k] && !HdWorld_SpriteParked(k) && FarFromLink(SpriteWorldX(k) + 8, SpriteWorldY(k) + 8, lx, ly))
       ResetEnemy(k);
   int area = BYTE(overworld_screen_index) & 0x7f;
   uint8 *revived = g_revived[area];
@@ -1306,6 +1306,16 @@ static bool AreaKept(int head, int cur) {
 
 static int SpriteWorldX(int k) { return sprite_x_hi[k] << 8 | sprite_x_lo[k]; }
 static int SpriteWorldY(int k) { return sprite_y_hi[k] << 8 | sprite_y_lo[k]; }
+
+// The game itself put the sprite far off the world (high byte 0x80, past any
+// area), to hide it while its other pieces still show: the Swamola under
+// water (its body follows the head's past places and sinks one piece at a
+// time). The world rules leave it alone until it comes back: before, the
+// head was put back in its area (pieces in the wrong place) or, flying free,
+// removed as out of view (the whole worm vanished before sinking)
+bool HdWorld_SpriteParked(int k) {
+  return ((sprite_x_hi[k] | sprite_y_hi[k]) & 0x80) != 0;
+}
 
 // Nemico messo dal gioco leggendo la tabella dell'area (non un proiettile o
 // un oggetto comparso durante il gioco)
@@ -3229,6 +3239,10 @@ static int LinkDist(int k) {
 static bool IsFollower(int k, uint8 chase) {
   if (sprite_type[k] == 0x55 && !sprite_E[k])
     return false;  // lo Zora resta nella sua acqua (sprite_E: la sua palla di fuoco)
+  // the chimney (smiths' hut) stays on its roof: carried along by Link it made
+  // its smoke in the wrong area
+  if (sprite_type[k] == 0xd1 && !player_is_indoors && !sprite_ai_state[k])
+    return false;
   int d = LinkDist(k);
   return sprite_state[k] == 9 && d < kFollowDist && (chase >= kChaseFollow || d < kNearFollow);
 }
@@ -3353,6 +3367,8 @@ static void TrackMain(void) {
   int ax, ay, as;
   AreaRect(cur, &ax, &ay, &as);
   for (int k = 0; k < 16; k++) {
+    if (sprite_state[k] && sprite_type[k] == g_chase_type[k] && HdWorld_SpriteParked(k))
+      continue;  // its last place in the world stays in g_chase_x/y
     bool held = sprite_state[k] == 10 && IsAreaEnemy(k);
     if (held)
       g_thrown[k] = kThrownFrames;
@@ -4203,6 +4219,17 @@ bool HdWorld_BoulderGone(int k) {
          !HdWorld_BoxInView(x - 8, y - 8 - sprite_z[k], 32, 32 + sprite_z[k], 8);
 }
 
+// Chimney smoke (the smiths' hut): on the SNES the puff rises until the game
+// camera, stopped at the area edge, no longer shows it. With the view past the
+// edge the column climbed through the next area: the puff now vanishes when
+// its centre passes into another area during its step from (ox, oy). Not
+// "outside Link's area": after an area change the puffs still in the air
+// would all vanish at once
+bool HdWorld_SmokeGone(int k, int ox, int oy) {
+  int head = HdWorld_AreaHeadAt(SpriteWorldX(k) + 8, SpriteWorldY(k) + 8);
+  return head >= 0 && head != HdWorld_AreaHeadAt(ox + 8, oy + 8);
+}
+
 // Una casella di un'area vicina cambia (fuoco che passa il bordo, hd_burn.c):
 // la ricorda il mondo persistente (l'area la ritrova entrando), e si
 // aggiornano subito la mappa del mondo e la copia dal vivo dell'area;
@@ -4426,7 +4453,7 @@ static void LiveTick(LiveArea *la, int vx, int vy, const LiveLink *m) {
   for (int k = 0; k < 16; k++) {
     if (!was[k] || !sprite_state[k] || sprite_type[k] != la->chase_type[k])
       la->chase[k] = 0, la->chase_type[k] = sprite_state[k] ? sprite_type[k] : 0xff;
-    else
+    else if (!HdWorld_SpriteParked(k) && px[k] < 0x8000 && py[k] < 0x8000)
       ChaseStep(&la->chase[k], px[k], py[k], SpriteWorldX(k), SpriteWorldY(k), m->x, m->y);
   }
   // muro invisibile sul bordo dell'area per chi cammina: chi esce torna
@@ -4446,6 +4473,8 @@ static void LiveTick(LiveArea *la, int vx, int vy, const LiveLink *m) {
       PendingAdd(k, la->head);
       continue;
     }
+    if (HdWorld_SpriteParked(k))
+      continue;
     int cx = SpriteWorldX(k) + 8, cy = SpriteWorldY(k) + 8;
     if (InSquare(cx, cy, ax, ay, as))
       continue;
