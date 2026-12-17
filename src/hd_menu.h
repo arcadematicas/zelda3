@@ -48,6 +48,8 @@ bool HdMenu_IsOpen();
 // The game options to show: under the Esc menu the game is stopped and takes
 // them only at its next frame, so the HUD and the overlays follow the menu
 uint32 HdMenu_Features0();
+// The options of features0 that keep their state until Link leaves the place
+uint32 HdMenu_HeldFeatures(void);
 void HdMenu_Open();
 void HdMenu_Close();
 // After loading a quick save: the continuous world option as in the save

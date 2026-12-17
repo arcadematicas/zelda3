@@ -96,5 +96,8 @@ void HudLang_AfterRender(Ppu *ppu);
 // use, not flipped, for quadrant q of a map16 block with these four map8
 // entries (the tile graphics at chr_base), or NULL to use the game's tile
 const uint16 *HudIt_AreaChr(const Ppu *ppu, int chr_base, const uint16 *entries, int q);
+// The map8 entry under quadrant q of a map16 block with these four map8
+// entries (MiscBugFixes: the N behind the bird of the weathervane), 0 if none
+uint16 HudIt_AreaUnder(const uint16 *entries, int q);
 
 #endif  // ZELDA3_HUD_IT_H_

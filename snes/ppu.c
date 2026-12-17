@@ -1461,6 +1461,41 @@ static void PpuClipLampCone(Ppu *ppu, int y, const PpuZbufType *before) {
   }
 }
 
+// The tiles under others of the layer in this line (Ppu.bgUnderN), after the
+// layer: what it drew has the same or a higher priority and stays. z: that of
+// its low priority tiles
+static void PpuDrawTilesUnder(Ppu *ppu, uint y, bool sub, uint layer, PpuZbufType z) {
+  if (!IS_SCREEN_ENABLED(ppu, sub, layer))
+    return;
+  bool mosaic = IS_MOSAIC_ENABLED(ppu, layer) != 0;
+  PpuWindows win;
+  IS_SCREEN_WINDOWED(ppu, sub, layer) ? PpuWindows_Calc(&win, ppu, layer) : PpuWindows_Clear(&win, ppu, layer);
+  const BgLayer *l = &ppu->bgLayer[layer];
+  y = (mosaic ? ppu->mosaicModulo[y] : y) + l->vScroll + BG_BIAS_Y(ppu, layer);
+  int row = l->tilemapAdr + ((y >> 3 & 0x1f) << 5);
+  if ((y & 0x100) && l->tilemapHigher)
+    row += l->tilemapWider ? 0x800 : 0x400;
+  for (size_t windex = 0; windex < win.nr; windex++) {
+    if (win.bits & (1 << windex))
+      continue;
+    for (int sx = win.edges[windex]; sx < win.edges[windex + 1]; sx++) {
+      uint x = sx - (mosaic ? MosaicPhase(ppu, sx) : 0) + l->hScroll + BG_BIAS_X(ppu, layer);
+      int adr = (row + (x >> 3 & 0x1f) + ((x & 0x100) && l->tilemapWider ? 0x400 : 0)) & 0x7fff;
+      for (int i = 0; i < ppu->bgUnderN; i++) {
+        if (ppu->bgUnderAdr[i] != adr)
+          continue;
+        uint tile = ppu->bgUnderEntry[i];
+        int ty = (tile & 0x8000) ? 7 - (y & 7) : y & 7, bit = (tile & 0x4000) ? x & 7 : 7 - (x & 7);
+        const uint16 *t = &ppu->vram[(l->tileAdr + (tile & 0x3ff) * 16 + ty) & 0x7fff];
+        int pixel = (t[0] >> bit & 1) | (t[0] >> (bit + 8) & 1) << 1 | (t[8] >> bit & 1) << 2 | (t[8] >> (bit + 8) & 1) << 3;
+        PpuZbufType *dst = &ppu->bgBuffers[sub].data[sx + kPpuExtraLeftRight];
+        if (pixel && z > *dst)
+          *dst = z + ((tile & 0x1c00) >> 6) + pixel;
+      }
+    }
+  }
+}
+
 static void PpuDrawBackgrounds(Ppu *ppu, int y, bool sub) {
 // Top 4 bits contain the prio level, and bottom 4 bits the layer type.
 // SPRITE_PRIO_TO_PRIO can be used to convert from obj prio to this prio.
@@ -1496,6 +1531,8 @@ static void PpuDrawBackgrounds(Ppu *ppu, int y, bool sub) {
       PpuDrawBackground_4bpp_mosaic(ppu, y, sub, 1, 0xb100, 0x7100);
     else
       PpuDrawBackground_4bpp(ppu, y, sub, 1, 0xb100, 0x7100);
+    if (ppu->bgUnderN)
+      PpuDrawTilesUnder(ppu, y, sub, ppu->bgUnderLayer, ppu->bgUnderLayer ? 0x7100 : 0x8000);
 
     if (IS_MOSAIC_ENABLED(ppu, 2))
       PpuDrawBackground_2bpp_mosaic(ppu, y, sub, 2, 0xf200, 0x1200);

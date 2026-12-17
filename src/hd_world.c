@@ -2282,8 +2282,13 @@ static int g_renders_this_frame;
 // those it needs (two a frame left a flat area on the screen for a frame)
 static bool g_render_all_next, g_render_all;
 
+// The GBA fixes add tiles to two areas (Overworld_GbaAddTiles), the minor
+// fixes the N behind the weathervane of Kakariko (HudIt_AreaUnder)
 static uint32 AreaKey(int head) {
-  return 1u << 31 | (uint32)sram_progress_indicator << 16 |
+  int a = head & 0x7f;
+  bool fixed = ((a == 0x5d || a == 0x14) && (enhanced_features0 & kFeatures0_GbaMinorFixes)) ||
+               (a == 0x18 && (enhanced_features0 & kFeatures0_MiscBugFixes));
+  return 1u << 31 | (uint32)fixed << 24 | (uint32)sram_progress_indicator << 16 |
          (uint32)save_ow_event_info[head & 0x7f] << 8 | (head & 0x7f);
 }
 
@@ -2319,6 +2324,8 @@ static void DrawLoadedArea(AreaImage *img) {
         const uint16 *it = HudIt_AreaChr(ppu, chr_base, &map8[m16 * 4], q);
         if (it)
           t = it, hf = vf = false;  // a letter of the weathervane in the dialogue language
+        uint16 ue = HudIt_AreaUnder(&map8[m16 * 4], q);  // same palette as the tile above it
+        const uint16 *ut = ue ? &ppu->vram[(chr_base + (ue & 0x3ff) * 16) & 0x7fff] : NULL;
         uint8 at = attr8[e & 0x1ff];
         bool water = HdWater_IsWaterAttr(at);
         bool cloud_tile = mountain && HdFx_IsCloudTile(e);
@@ -2351,6 +2358,10 @@ static void DrawLoadedArea(AreaImage *img) {
             int bit = hf ? col : 7 - col;
             int v = HdFx_Pixel4bpp(p01, p23, bit);
             dst[col] = v ? color[v] | (e & 0x2000 ? 0x80000000u : 0) : color[0];
+            if (!v && ut) {
+              int ur = ue & 0x8000 ? 7 - row : row;
+              dst[col] = color[HdFx_Pixel4bpp(ut[ur], ut[ur + 8], ue & 0x4000 ? col : 7 - col)];
+            }
           }
         }
       }

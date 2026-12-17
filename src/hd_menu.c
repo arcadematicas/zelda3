@@ -1741,9 +1741,18 @@ static bool LinkInLakeArea(void) {
 static bool LinkOutdoorsIn(int area) {
   return HdFx_GameLoaded() && !player_is_indoors && overworld_screen_index == area;
 }
-// Bird travel point 9: not while the flute map is open (its points)
-static bool LinkOnFluteMap(void) {
-  return main_module_index == 14 && submodule_index == 10;
+// Bird travel point 9: not while the 9 is the chosen number on the flute map
+// (birdtravel_var1 8; 16 once its place is loaded, FluteMenu_LoadTransport),
+// nor during the trip there, until the bird puts Link down (Ancilla27_Duck)
+static bool LinkFlyingToPoint9(void) {
+  if (main_module_index == 14 && submodule_index == 10)  // (the number is reset in state 1)
+    return overworld_map_state >= 2 && (birdtravel_var1[0] == 8 || birdtravel_var1[0] == 16);
+  if (!HdFx_GameLoaded() || player_is_indoors || overworld_screen_index != 7 || birdtravel_var1[0] != 16)
+    return false;
+  for (int k = 0; k < kAncilla_Slots; k++)
+    if (ancilla_type[k] == 0x27 && ancilla_L[k] && ancilla_step[k])
+      return true;
+  return false;
 }
 // The two Dark World shops as on GBA: the new one of the Village of Outcasts
 // (area 0x58, inside room 0x10F by its door) and the shield shop of room
@@ -1760,19 +1769,67 @@ static bool LinkAtGbaShops(void) {
       return true;
   return false;
 }
-// GBA minor fixes that rebuild what Link sees: the bridge of area 0x5D and
-// the ledges of the graveyard (0x14, Overworld_GbaAddTiles), the enemies of
-// room 0xB0 (HdIce_Sprites), the platform of room 0x4D (HdIce_RoomLayout)
+// What the scenes of the ending show (captions, credits) is built with each one
+static bool InEnding(void) {
+  return main_module_index == 26;
+}
+// GBA minor fixes that act only when a place or a text is loaded: the bridge
+// of area 0x5D and the ledges of the graveyard (0x14, Overworld_GbaAddTiles),
+// the music of the areas beside Kakariko (Overworld_GbaLightWorldMusic), the
+// enemies of room 0xB0 (HdIce_Sprites), the platform of room 0x4D
+// (HdIce_RoomLayout), the Lantern cone and the light of a dark room with one
+// or two torches lit (Dungeon_LightTorch), the messages shown by pages
 static bool LinkAtGbaFixes(void) {
-  if (LinkOutdoorsIn(0x5d) || LinkOutdoorsIn(0x14))
+  if (!HdFx_GameLoaded())
+    return false;
+  if (InEnding() || Text_PagedMessageOpen())
     return true;
-  return HdFx_GameLoaded() && player_is_indoors &&
-         (dungeon_room_index == 0xb0 || dungeon_room_index == 0x4d);
+  if (!player_is_indoors)
+    return LinkOutdoorsIn(0x5d) || LinkOutdoorsIn(0x14) || LinkOutdoorsIn(0x22) ||
+           LinkOutdoorsIn(0x28) || LinkOutdoorsIn(0x29);
+  return dungeon_room_index == 0xb0 || dungeon_room_index == 0x4d ||
+         (dung_want_lights_out && dung_num_lit_torches >= 1 && dung_num_lit_torches <= 2);
+}
+// Game changing fixes: the Eyegores or Goriyas of the cave 0x10C, chosen when
+// it is loaded (SpritePrep_Eyegore), and the sky of Death Mountain with Link on
+// it: turned into a pit under him he would fall and come back on it again and
+// again, turned back into floor during the fall he would end in another room
+static bool LinkAtGameFixes(void) {
+  if (!HdFx_GameLoaded() || InEnding())
+    return false;
+  return player_is_indoors ? dungeon_room_index == 0x10c : Overworld_LinkOnSky();
+}
+// The house of the lumberjacks: the third brother comes with the room
+static bool LinkAtLumberjacks(void) {
+  return HdFx_GameLoaded() && player_is_indoors && dungeon_room_index == 0x11f;
 }
 // Palace of the Four Swords: inside it stays on (FsPalace_On), on the Pyramid
 // (its doorway) it does not change either way
 static bool LinkAtFsPalace(void) {
   return FsPalace_LinkInside() || LinkOutdoorsIn(kFsPalace_DoorArea);
+}
+
+// The options of features0 that cannot change now: what they do has been built
+// with the place where Link is. The game keeps them as they are (WantedFeatures)
+// whatever the menu or the launcher says (a quick save loaded with another
+// ini), and takes the choice once Link is out, after the passage too: the place
+// he leaves is still in sight during it
+uint32 HdMenu_HeldFeatures(void) {
+  static uint32 held;
+  bool passing = (main_module_index == 7 || main_module_index == 9) && submodule_index != 0;
+  if (!passing)
+    held = 0;
+  if (LinkInIcePalace())
+    held |= kFeatures0_IcePalaceGba;
+  if (LinkFlyingToPoint9())
+    held |= kFeatures0_BirdTravel9;
+  if (LinkAtGbaFixes())
+    held |= kFeatures0_GbaMinorFixes;
+  if (LinkAtGameFixes())
+    held |= kFeatures0_GameChangingBugFixes;
+  if (InEnding())
+    held |= kFeatures0_MiscBugFixes;
+  return held;
 }
 
 static void SaveSettings() {
@@ -1976,9 +2033,7 @@ static bool FeatureAvailable(uint32 bit) {
   if ((bit == kFeatures0_GameChangingBugFixes || bit == kFeatures0_SwordAndItems) && FsPalace_LinkInside())
     return false;
   // not where Link sees what they rebuild
-  if ((bit == kFeatures0_IcePalaceGba && LinkInIcePalace()) ||
-      (bit == kFeatures0_BirdTravel9 && LinkOnFluteMap()) ||
-      (bit == kFeatures0_GbaMinorFixes && LinkAtGbaFixes()))
+  if (bit & HdMenu_HeldFeatures())
     return false;
   // with items on L and R the switching is on LT and RT: on, it waits for a
   // pad or keyboard keys for them (as ApplyItemSwitchRule in the launcher)
@@ -1997,6 +2052,9 @@ static bool FeatureShownOn(uint32 bit) {
   // locked on inside the Palace of the Four Swords
   if ((bit == kFeatures0_GameChangingBugFixes || bit == kFeatures0_SwordAndItems) && FsPalace_LinkInside())
     return true;
+  // kept as it is until Link is out of here
+  if (bit & HdMenu_HeldFeatures())
+    return (enhanced_features0 & bit) != 0;
   // the modern item menu always has the extended inventory
   if (bit == kFeatures0_ExtendedInventory && g_config.modern_items)
     return true;
@@ -2234,7 +2292,7 @@ static void BuildItemsRaw(void) {
     AddFeature(kFeatures0_ItemsRefillResources);
     AddFeature(kFeatures0_GoldPotion);
     AddItem(108, "Danni dei nemici come su GBA", YesNo(g_config.gba_damage));
-    AddItem(104, "Giravolta Tornado", YesNo(g_config.hurricane_spin));
+    AddItem(104, "Giravolta Tornado", YesNo(g_config.hurricane_spin))->disabled = LinkAtLumberjacks();
     AddFeature(kFeatures0_MoreActiveBombs);
     AddFeature(kFeatures0_CarryMoreRupees);
     break;

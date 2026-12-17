@@ -3221,6 +3221,13 @@ static bool Text_PagedMessage(void) {
   return (enhanced_features0 & kFeatures0_GbaMinorFixes) && ((m >= 306 && m <= 312) || m == 316);
 }
 
+// A message that GbaMinorFixes shows by pages is on the screen: changing the
+// option halfway would mix the two ways
+bool Text_PagedMessageOpen(void) {
+  int m = dialogue_message_index;
+  return main_module_index == 14 && submodule_index == 2 && ((m >= 306 && m <= 312) || m == 316);
+}
+
 // prev = comando prima dello [Scroll], line = riga in cui si sta scrivendo
 static int Text_ParagraphKind(int prev, int line) {
   return prev == kTextCmd_Waitkey ? kTextPara_Clear : line < 2 ? kTextPara_Next : kTextPara_Up;
@@ -3588,9 +3595,9 @@ RESTART:;
 
   switch (TEXTCMD_CMD(cmd)) {
   case kTextCmd_IsLetter:
-    // Correzioni minori GBA (0x8128d7c): un tasto premuto mentre il testo lento
-    // scorre lo porta a una lettera per fotogramma fino al prossimo [Speed]
-    if ((enhanced_features0 & kFeatures0_GbaMinorFixes) && vwf_line_speed >= 2 &&
+    // MiscBugFixes, as in the GBA version: a button pressed during slow text
+    // takes it to one letter per frame until the next [Speed]
+    if ((enhanced_features0 & kFeatures0_MiscBugFixes) && vwf_line_speed >= 2 &&
         ((filtered_joypad_H | filtered_joypad_L) & 0xc0))
       vwf_line_speed = vwf_line_speed_cur = 1;
     if (vwf_line_speed_cur >= 2 && !Text_LetterFast(fast, cmd)) {

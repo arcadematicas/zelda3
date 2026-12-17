@@ -2214,9 +2214,9 @@ label1:
         if (k + 1 == flag_is_ancilla_to_pick_up)
           flag_is_ancilla_to_pick_up = 0;
         if (!ancilla_timer[k]) {
-          // Correzioni minori GBA (0x811bff6): fischio della caduta se la
-          // bomba non sta gia' esplodendo
-          if ((enhanced_features0 & kFeatures0_GbaMinorFixes) && !ancilla_item_to_link[k])
+          // MiscBugFixes, as in the GBA version: the sound of the fall, if the
+          // bomb is not exploding already
+          if ((enhanced_features0 & kFeatures0_MiscBugFixes) && !ancilla_item_to_link[k])
             Ancilla_Sfx2_Pan(k, 0x20);
           ancilla_type[k] = 0;
           return;
@@ -6160,8 +6160,8 @@ label1:
             link_speed_setting = 0;
             bitmask_of_dragstate = 0;
           }
-          // Correzioni minori GBA (0x811f3e8): fischio della caduta
-          if (enhanced_features0 & kFeatures0_GbaMinorFixes)
+          // MiscBugFixes, as in the GBA version: the sound of the fall
+          if (enhanced_features0 & kFeatures0_MiscBugFixes)
             Ancilla_Sfx2_Pan(k, 0x20);
           ancilla_type[k] = 0;
           return;

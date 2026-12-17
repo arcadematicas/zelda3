@@ -1348,6 +1348,48 @@ static uint16 *BgEntry(Ppu *ppu, int layer, int x, int y) {
   return &ppu->vram[adr & 0x7fff];
 }
 
+// While the bird is on the weathervane the N behind it is missing: the map
+// has one layer for both, and the bird took its place until it was freed. The
+// GBA version has the N on the layer below. As there (MiscBugFixes), the
+// four entries of the N go under those of the bird, which covers them with
+// its pixels (Ppu.bgUnderN, HudIt_AreaUnder): Link walks over the N and
+// behind the bird
+static const uint16 kBirdEntry[4] = { 0x290e, 0x290f, 0x291e, 0x291f };
+static const uint16 kCompassN[4] = { 0x893b, 0x493a, 0x893a, 0x493b };
+
+uint16 HudIt_AreaUnder(const uint16 *entries, int q) {
+  return (enhanced_features0 & kFeatures0_MiscBugFixes) && !memcmp(entries, kBirdEntry, sizeof(kBirdEntry)) ?
+      kCompassN[q] : 0;
+}
+
+static void CompassNBehindBird(Ppu *ppu) {
+  ppu->bgUnderN = 0;
+  if (!(enhanced_features0 & kFeatures0_MiscBugFixes) || ppu->mode != 1 || player_is_indoors)
+    return;
+  const CompassLetter *cl = &kCompassLetter[kCompassW];  // the N is the W turned
+  for (int layer = 0; layer < 2; layer++)
+    for (int y = 0; y < 64; y++)
+      for (int x = 0; x < 64; x++) {
+        int q = 0;
+        while (q < 4 && *BgEntry(ppu, layer, x + (q & 1), y + (q >> 1)) == kBirdEntry[q])
+          q++;
+        if (q < 4)
+          continue;
+        uint32 sum = 0;
+        for (int i = 0; i < 32; i++)
+          sum = sum * 31 + ppu->vram[(ppu->bgLayer[layer].tileAdr + cl->tile[i >> 4] * 16 + (i & 15)) & 0x7fff];
+        if (sum != cl->sum)
+          return;  // the graphics of another place
+        for (q = 0; q < 4; q++) {
+          ppu->bgUnderAdr[q] = (uint16)(BgEntry(ppu, layer, x + (q & 1), y + (q >> 1)) - ppu->vram);
+          ppu->bgUnderEntry[q] = kCompassN[q];
+        }
+        ppu->bgUnderLayer = layer;
+        ppu->bgUnderN = 4;
+        return;
+      }
+}
+
 static void CompassToLanguage(Ppu *ppu) {
   const CompassLang *cl = CompassLanguage();
   if (!cl || ppu->mode != 1 || player_is_indoors || ppu->bgLayer[0].tileAdr != ppu->bgLayer[1].tileAdr)
@@ -1602,6 +1644,7 @@ void HudIt_BeforeRender(Ppu *ppu) {
   g_it_saved_chr_n = g_it_saved_map_n = 0;
   g_map_oam_changed = false;
   ScreensIt_BeforeRender(ppu);
+  CompassNBehindBird(ppu);
   CompassToLanguage(ppu);  // every language
   LevelToLanguage(ppu);
   // after the modern HUD has hidden the classic one (it hides the US tiles)
@@ -1631,6 +1674,7 @@ static void LevelToLanguage(Ppu *ppu) {
 }
 
 void HudIt_AfterRender(Ppu *ppu) {
+  ppu->bgUnderN = 0;
   if (g_map_oam_changed) {
     memcpy(ppu->oam, g_map_saved_oam, sizeof(g_map_saved_oam));
     g_map_oam_changed = false;

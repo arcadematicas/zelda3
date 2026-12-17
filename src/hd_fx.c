@@ -1847,13 +1847,16 @@ static bool CrystalCutsceneOn(void) {
 // still brush strokes of the floor while the body moved over them. While
 // Trinexx is there its BG1 pixels (layer 0) count as a sprite (layer 4), like
 // its heads
+static int TrinexxSlot(void) {  // -1: it is not here
+  if (player_is_indoors)
+    for (int k = 0; k < 16; k++)
+      if (sprite_state[k] && sprite_type[k] == 0xcb)
+        return k;
+  return -1;
+}
+
 static void TrinexxBodyAsSprite(uint8 *pixels, int pitch, int width, int height) {
-  if (!player_is_indoors)
-    return;
-  bool trinexx = false;
-  for (int k = 0; k < 16 && !trinexx; k++)
-    trinexx = sprite_state[k] && sprite_type[k] == 0xcb;
-  if (!trinexx)
+  if (TrinexxSlot() < 0)
     return;
   for (int y = 0; y < height; y++) {
     uint32 *row = (uint32 *)(pixels + y * pitch);
@@ -4737,6 +4740,61 @@ static void BoxBlurF(const float *src, float *dst, int w, int h, int dx, int dy,
     }
 }
 
+// Trinexx lies on the floor, wide and low: the shadow of who stands (each
+// column from its own feet) made it a thin blade under the head, and its
+// shell, which the game draws on BG1, had none. All its pieces (shell, legs,
+// tail, necks, heads, and the snake left without the shell) are one body
+// whose outline falls to the right and down by its height, which follows
+// the thickness of the body there: much for the shell, little for the tail.
+static bool IsTrinexxCode(int who) {
+  if (who < kCastEnemy || who >= kCastEnemy + 16)
+    return false;
+  uint8 type = sprite_type[who - kCastEnemy];
+  return type >= 0xcb && type <= 0xcd;
+}
+
+// Its shell joins the map of who casts (TrinexxBodyAsSprite: in its room
+// BG1, layer 0, holds nothing else)
+static void AddTrinexxShell(const uint8 *pixels, int pitch, int width, int height, int slot) {
+  for (int y = 0; y < height; y++) {
+    const uint32 *row = (const uint32 *)(pixels + y * pitch);
+    for (int x = 0; x < width; x++)
+      if ((row[x] >> 24) == 0)
+        g_shadow_src[y * width + x] = kCastEnemy + slot;
+  }
+}
+
+// Marks in map the shadow of the pixels of Trinexx within the sources' box
+// (x0, y0, x1, y1) and widens box to what it wrote. tmp: the length of the
+// vertical run of each pixel (the marks cover the sources too, so the blur
+// overwrites it)
+static void TrinexxShadow(float *map, float *tmp, int width, int height, int x0, int y0, int x1, int y1, int box[4]) {
+  enum { kMaxHeight = 11 };
+  for (int x = x0; x < x1; x++)
+    for (int y = y0, e; y < y1; y = e) {
+      for (e = y; e < y1 && IsTrinexxCode(g_shadow_src[e * width + x]); e++) {}
+      for (int i = y; i < e; i++)
+        tmp[i * width + x] = (float)(e - y);
+      e += e == y;
+    }
+  for (int y = y0; y < y1; y++)
+    for (int x = x0, e; x < x1; x = e) {
+      for (e = x; e < x1 && IsTrinexxCode(g_shadow_src[y * width + e]); e++) {}
+      for (int i = x; i < e; i++) {
+        int h = IntMin(IntMin((int)tmp[y * width + i], e - x) * 2 / 5, kMaxHeight);
+        for (int t = 0; t <= h; t++) {
+          int sx = i + t, sy = y + t / 2;
+          if (sx >= width || sy >= height)
+            break;
+          map[sy * width + sx] = 1;
+        }
+        box[0] = IntMin(box[0], i), box[1] = IntMin(box[1], y);
+        box[2] = IntMax(box[2], IntMin(i + h + 1, width)), box[3] = IntMax(box[3], IntMin(y + h / 2 + 1, height));
+      }
+      e += e == x;
+    }
+}
+
 void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
   int mod;
   if (!g_config.fx_sprite_shadows || !HdFx_InGameplay(&mod) || !g_shadow_src_valid)
@@ -4773,6 +4831,9 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
     memset(g_shadow_top + y * width + dx0, 0, (dx1 - dx0) * sizeof(float));
   }
   memset(g_shadow_dirty, 0, sizeof(g_shadow_dirty));
+  int trinexx = TrinexxSlot();
+  if (trinexx >= 0)
+    AddTrinexxShell(pixels, pitch, width, height, trinexx);
   // and the lowest row of each one who casts: its feet, for the columns
   // where a sprite in front of it hides them
   int sx0 = width, sx1 = 0, sy0 = height, sy1 = 0;
@@ -4808,7 +4869,7 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
     int y = sy0;
     while (y < sy1) {
       int who = g_shadow_src[y * width + x];
-      if (!who || !CASTS(*(uint32 *)(pixels + y * pitch + x * 4))) {
+      if (!who || (trinexx >= 0 && IsTrinexxCode(who)) || !CASTS(*(uint32 *)(pixels + y * pitch + x * 4))) {
         y++;
         continue;
       }
@@ -4841,6 +4902,14 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
     }
   }
 #undef CASTS
+  if (trinexx >= 0 && sx0 < sx1) {
+    // drawn over everything, as its sprites (OBJ priority 3)
+    int box[4] = { mx0, my0, mx1, my1 };
+    TrinexxShadow(g_shadow_top, g_shadow_tmp, width, height, sx0, sy0, sx1, sy1, box);
+    mx0 = box[0], my0 = box[1], mx1 = box[2], my1 = box[3];
+    if (mx0 < mx1)
+      any = any_top = true;
+  }
   if (!any)
     return;
   dx0 = IntMax(mx0 - 2, 0), dx1 = IntMin(mx1 + 2, width);
@@ -4866,7 +4935,7 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
       // the lower floor's under every floor tile, priority 3 ones on all
       float v = (FloorCoversHigh(x, y) ? 0 : m[x]) + (any_lo && !FloorCovers(x, y) ? ml[x] : 0) +
                 (any_top ? mt[x] : 0);
-      if (v < 0.01f || IsSprite(row[x]) || IsHud(row[x]))
+      if (v < 0.01f || IsSprite(row[x]) || IsHud(row[x]) || (trinexx >= 0 && (row[x] >> 24) == 0))
         continue;
       float k = 1.0f - 0.42f * (v > 1 ? 1 : v);
       row[x] = ScaleUnderWhite(row[x], k);

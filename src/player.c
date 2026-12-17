@@ -2148,13 +2148,13 @@ void Link_HandleSwordCooldown() {  // 879ac2
 
 }
 
-// As on GBA (0x80a24c0 called with 1 from the item button): a new press of
-// the item button in front of a sign or a chest reads it or opens it instead
-// of using the item. The GBA bunny gets through here too, so it can open
-// chests and read signs, which the SNES bunny cannot do (it has no A action)
+// GameChangingBugFixes, as in the GBA version: a new press of the item button
+// in front of a sign or a chest reads it or opens it instead of using the
+// item. The GBA bunny gets through here too, so it can open chests and read
+// signs, which the SNES bunny cannot do (it has no A action)
 static bool Link_ItemButtonReadsOrOpens() {
   static const uint8 kAbilityBitmasks[] = { 0xE0, 0x40, 4, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0 };
-  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes))
+  if (!(enhanced_features0 & kFeatures0_GameChangingBugFixes))
     return false;
   if (link_item_in_hand || (link_position_mode & 0x1f) || byte_7E0379)
     return false;
@@ -3812,9 +3812,9 @@ void LinkState_SpinAttack() {  // 87a804
     state_for_spin_attack = kLinkSpinGraphicsByDir[step_counter_for_spin_attack + link_spin_offsets];
     link_delay_timer_spin_attack = kLinkSpinDelays[step_counter_for_spin_attack];
     TileDetect_MainHandler(8);
-    // Correzioni minori GBA (0x809d9b2): al passo 5 l'attacco rotante taglia
-    // anche l'erba sotto Link (al centro di un quadrato 3x3 restava)
-    if ((enhanced_features0 & kFeatures0_GbaMinorFixes) && step_counter_for_spin_attack == 5)
+    // MiscBugFixes, as in the GBA version: at step 5 the spin attack also cuts
+    // the grass under Link (it stayed in the middle of a 3x3 square)
+    if ((enhanced_features0 & kFeatures0_MiscBugFixes) && step_counter_for_spin_attack == 5)
       TileDetect_MainHandler(9);
   }
 }
@@ -4231,9 +4231,9 @@ void Player_CheckHandleCapeStuff() {  // 87ae8f
       if (--cape_decrement_counter)
         return;
       cape_decrement_counter = kCapeDepletionTimers[link_magic_consumption];
-      // GBA minor fixes: with no magic left the cape comes off, as on GBA
-      // (0x80a4542); the game kept it on while Link lifts or carries something
-      if (!link_magic_power && (enhanced_features0 & kFeatures0_GbaMinorFixes)) {
+      // MiscBugFixes, as in the GBA version: with no magic left the cape comes
+      // off; the game kept it on while Link lifts or carries something
+      if (!link_magic_power && (enhanced_features0 & kFeatures0_MiscBugFixes)) {
         Link_ForceUnequipCape();
         return;
       }
