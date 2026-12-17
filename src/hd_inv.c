@@ -36,9 +36,12 @@
 #include "snes/ppu.h"
 #include "util.h"
 #include "messaging.h"
+#include "dungeon.h"
 #include "load_gfx.h"
 #include "assets.h"
 #include "hd_menu.h"
+#include "hd_fspalace.h"
+#include "hd_view.h"
 
 // ---------------------------------------------------------------------------
 // State
@@ -80,9 +83,17 @@ bool HdInv_Enabled(void) {
          IsPlayModule(saved_module_for_menu);
 }
 
+bool HdInv_OnSideArrow(void) {
+  return HdInv_Enabled() && g_arrow != 0;
+}
+
+bool HdInv_OnMapPage(void) {
+  return HdInv_Enabled() && g_page == kPageMap;
+}
+
 // A dungeon map can be opened here (as Module07_00_PlayerControl)
 static bool MapAvailable(void) {
-  return (uint8)cur_palace_index_x2 != 0xff && (uint8)dungeon_room_index != 0;
+  return DungeonMap_Available();
 }
 
 // Modern dungeon map as the third page of the modern item menu: with X for
@@ -108,7 +119,7 @@ bool HdInv_MapScreen(void) {
 }
 
 int HdInv_MenuStep(void) {
-  return (232 + kOpenFrames - 1) / kOpenFrames;
+  return HdInv_Enabled() ? (232 + kOpenFrames - 1) / kOpenFrames : 8;
 }
 
 // 0 = closed, 1 = open (the scroll of the original menu)
@@ -124,10 +135,15 @@ enum {
   kSlot = 26, kGap = 6, kPad = 10,
   kGridW = 6 * kSlot + 5 * kGap,   // 186: also the width of the Quest page
   kGridH = 4 * kSlot + 3 * kGap,   // 122
-  // Quest page: header, 3 rows of equipment, header, the dungeon items
-  kHeadH = 8, kQRowGap = 5,
-  kQDungeonHead = kHeadH + 3 * kSlot + 3 * kQRowGap,  // 101
-  kPageH = kQDungeonHead + kHeadH + kSlot,            // 135
+  // Quest page: header, 3 rows of equipment, header, the dungeon items.
+  // The cursor reaches 3 pixels out of a place (Cursor) and a header is 5
+  // rows high with its accents 2 rows above: kCurGap empty rows between
+  // every header and the cursor, above and below
+  kCurOut = 3, kCurGap = 2, kTextH = 5, kMarkH = 2,
+  kHeadH = kTextH + kCurGap + kCurOut,                // 10: header to places
+  kQRowGap = 5,
+  kQDungeonHead = kHeadH + 3 * kSlot + 2 * kQRowGap + kCurOut + kCurGap + kMarkH,  // 105
+  kPageH = kQDungeonHead + kHeadH + kSlot,            // 141
   kBarGap = 6, kBarH = 17,
   kPanelW = kGridW + 2 * kPad,
   kPanelH = kPad + kPageH + kBarGap + kBarH + kPad,
@@ -145,11 +161,19 @@ typedef struct QuestPlace {
   bool dungeon;   // only shown in a dungeon
 } QuestPlace;
 
-static QuestPlace kQuest[11 + 3 + 7 + 1];
+static QuestPlace kQuest[11 + 3 + 7 + 1 + 4];
 static int kQuestCount;
 
 // Index of the first crystal in kQuest
 enum { kQuestFirstCrystal = 11 + 3 };
+
+// Places of the four swords of the Palace of the Four Swords (what - this =
+// sword 0 green, 1 red, 2 blue, 3 purple), after the kHudQuest_* values
+enum { kQuestFsSword0 = 0x40 };
+
+static bool IsFsSwordPlace(int what) {
+  return what >= kQuestFsSword0 && what < kQuestFsSword0 + 4;
+}
 
 // Mushroom on the Quest page: once the Magic Powder has taken its slot
 // among the items (Hud_GetQuestIconTiles)
@@ -179,11 +203,12 @@ static void BuildQuestLayout(void) {
   }
   // right part: pendants in a triangle, crystals 2-3-2 (as the original boxes)
   float rx0 = kQuestGridW + 12, cx = (rx0 + kGridW) / 2;
-  float py = kHeadH + 11;
+  float py = kHeadH + 10;  // radius 10: the top at kHeadH
   kQuest[n++] = (QuestPlace){ kHudQuest_Pendant0, cx, py, 10 };
   kQuest[n++] = (QuestPlace){ kHudQuest_Pendant1, cx - 13, py + 19, 10 };
   kQuest[n++] = (QuestPlace){ kHudQuest_Pendant2, cx + 13, py + 19, 10 };
-  float cy = 85, dx = 19, dy = 17;
+  // crystals 8 above the bottom of the page, as before the taller page
+  float cy = kPageH - 50, dx = 19, dy = 17;
   const float kCry[7][2] = {
     { -dx / 2, 0 }, { dx / 2, 0 }, { -dx, dy }, { 0, dy }, { dx, dy }, { -dx / 2, 2 * dy }, { dx / 2, 2 * dy },
   };
@@ -191,11 +216,41 @@ static void BuildQuestLayout(void) {
     kQuest[n++] = (QuestPlace){ kHudQuest_Crystal0 + i, cx + kCry[i][0], cy + kCry[i][1], 8 };
   // the mushroom last, so that the places before keep their index
   kQuest[n++] = (QuestPlace){ kHudQuest_Mushroom, kSlot / 2.0f, kHeadH + 2 * (kSlot + kQRowGap) + kSlot / 2.0f, 0 };
+  // the four swords of the Palace of the Four Swords in the row of the
+  // dungeon items, round places spread over the whole column (the outer
+  // ones touch its sides); centres on whole pixels, so that the four
+  // circles are drawn alike
+  for (int i = 0; i < 4; i++) {
+    float r = 10, step = (kQuestGridW - 2 * r) / 3;
+    kQuest[n++] = (QuestPlace){ kQuestFsSword0 + i, roundf(r + i * step),
+                                kQDungeonHead + kHeadH + kSlot / 2.0f, r, true };
+  }
   kQuestCount = n;
 }
 
 static bool InDungeon(void) {
   return cur_palace_index_x2 != 0xff;
+}
+
+// Map (0), compass (1) and big key (2) are found in dungeon d: in all but
+// Hyrule Castle (map and the big key of the guard of the cell, no compass),
+// Agahnim's Tower and the Palace of the Four Sword (none of them), as the
+// chests and the sprites of the game have them. Their slots, on the Quest
+// page and on the modern map, only for those
+static bool DungeonHasItem(int d, int i) {
+  if (d == 0 || d == 1)
+    return i != 1;
+  return d != 4 && d != 14;
+}
+
+static bool QuestDungeonItem(int what) {
+  return what >= kHudQuest_Map && what <= kHudQuest_BigKey;
+}
+
+// Some dungeon item to have here (the header of their row)
+static bool DungeonHasItems(void) {
+  int d = DungeonMap_Index();
+  return DungeonHasItem(d, 0) || DungeonHasItem(d, 1) || DungeonHasItem(d, 2);
 }
 
 // Pendants and crystals (header and places) appear once the game has told
@@ -212,20 +267,31 @@ static bool CrystalsKnown(void) {
 
 static bool QuestVisible(int i) {
   int w = kQuest[i].what;
+  if (IsFsSwordPlace(w))
+    return FsPalace_MenuSwords();
   if (w >= kHudQuest_Pendant0 && w <= kHudQuest_Pendant2)
     return PendantsKnown();
   if (w >= kHudQuest_Crystal0 && w < kHudQuest_Crystal0 + 7)
     return CrystalsKnown();
   if (w == kHudQuest_Mushroom)
     return QuestMushroom();
-  // with the modern dungeon map the dungeon items are only on the map
+  // with the modern dungeon map the dungeon items are only on the map; in
+  // the Palace of the Four Swords their row shows its swords
+  if (kQuest[i].dungeon && FsPalace_MenuSwords())
+    return false;
+  if (kQuest[i].dungeon && QuestDungeonItem(kQuest[i].what) &&
+      !DungeonHasItem(DungeonMap_Index(), kQuest[i].what - kHudQuest_Map))
+    return false;
   return !kQuest[i].dungeon || (InDungeon() && !g_config.modern_map);
 }
 
 // A place the cursor stops on: shown and with something in it (empty ones
 // are skipped, as on the Items page)
 static bool QuestOwned(int i) {
-  return QuestVisible(i) && Hud_GetQuestIconTiles(kQuest[i].what) != NULL;
+  int w = kQuest[i].what;
+  if (IsFsSwordPlace(w))
+    return QuestVisible(i) && (FsPalace_SwordsTaken() >> (w - kQuestFsSword0) & 1);
+  return QuestVisible(i) && Hud_GetQuestIconTiles(w) != NULL;
 }
 
 // Where the cursor goes when its place is not there: the first place with
@@ -240,46 +306,45 @@ static int QuestFirst(void) {
 // ---------------------------------------------------------------------------
 // Names
 
-// Spanish: the names of the GBA version (its dialogues and the list of its
-// ending), the others as in the Spanish translation of pull request #2.
-// Capitals without accents: the fonts have no accented capitals
-static const char *BottleNameEs(int b) {
-  static const char *const k[9] = {
-    "SETA", "BOTELLA", "POCION ROJA", "POCION VERDE", "POCION AZUL",
-    "HADA", "ABEJA", "ABEJA DORADA", "POCION DORADA",
-  };
-  return b >= 1 && b <= 9 ? k[b - 1] : "";
+// Name of what is in a bottle (HudIt_ItemBottle), from the nine of a language
+static const char *BottleName(const char *const *names, int b) {
+  return b >= 1 && b <= 9 ? names[b - 1] : "";
 }
 
+// Spanish: the names of the GBA version (its item menu, its dialogues and the
+// list of its ending), the others as in the Spanish translation of pull
+// request #2.
+// Capitals without accents: the fonts have no accented capitals
+static const char *const kBottlesEs[9] = {
+  "SETA", "BOTELLA", "POCI\xd3N ROJA", "POCI\xd3N VERDE", "POCI\xd3N AZUL",
+  "HADA", "ABEJA", "ABEJA DORADA", "POCI\xd3N DORADA",
+};
+
 static const char *ItemNameEs(int item) {
-  bool ext = Hud_ExtendedInventory();
-  if (ext && item >= kHudItem_Bottle1 && item <= kHudItem_Bottle4)
-    return BottleNameEs(link_bottle_info[item - kHudItem_Bottle1]);
-  if (!ext && item == kHudItem_BottleOld) {
-    int i = link_item_bottle_index;
-    return i >= 1 && i <= 4 ? BottleNameEs(link_bottle_info[i - 1]) : "";
-  }
+  int bottle = HudIt_ItemBottle(item);
+  if (bottle >= 0)
+    return BottleName(kBottlesEs, bottle);
   switch (item) {
-  case 1: return link_item_bow == 2 ? "ARCO Y FLECHAS" : link_item_bow == 4 ? "ARCO Y FLECHAS DE PLATA" : "ARCO";
-  case 2: return link_item_boomerang == 2 ? "BUMERAN MAGICO" : "BUMERAN";
+  case 1: return link_item_bow == 2 ? "ARCO Y FLECHAS" : link_item_bow == 4 ? "FLECHAS DE PLATA" : "ARCO";
+  case 2: return "BUMER\xc1N";  // the GBA calls both boomerangs so
   case 3: return "GANCHO";
-  case 4: return "BOMBAS";
-  case 5: return link_item_mushroom != 1 ? "POLVOS MAGICOS" : "SETA";
+  case 4: return "BOMBA";
+  case 5: return link_item_mushroom != 1 ? "POLVOS M\xc1GICOS" : "SETA";
   case 6: return "CETRO DE FUEGO";
   case 7: return "CETRO DE HIELO";
-  case 8: return "MEDALLON DE LA LLAMARADA";
-  case 9: return "MEDALLON DE LA HELADA";
-  case 10: return "MEDALLON DEL TEMBLOR";
+  case 8: return "LLAMARADA";  // the GBA medallions
+  case 9: return "HELADA";
+  case 10: return "TEMBLOR";
   case 11: return "LINTERNA";
-  case 12: return "MARTILLO MAGICO";
+  case 12: return "MARTILLO M\xc1GICO";
   case 13: return link_item_flute != 1 ? "OCARINA" : "PALA";
   case 14: return "RED";
   case 15: return "LIBRO DE MUDORA";
   case 16: return "PALA";
   case 17: return "VARA DE SOMARIA";
   case 18: return "VARA DE BYRNA";
-  case 19: return "CAPA MAGICA";
-  case 20: return link_item_mirror != 1 ? "ESPEJO MAGICO" : "";
+  case 19: return "CAPA M\xc1GICA";
+  case 20: return link_item_mirror != 1 ? "ESPEJO M\xc1GICO" : "";
   }
   return "";
 }
@@ -287,58 +352,147 @@ static const char *ItemNameEs(int item) {
 static const char *QuestNameEs(int what) {
   switch (what) {
   case kHudQuest_Sword: {
-    static const char *const k[4] = { "ESPADA DEL GUERRERO", "ESPADA MAESTRA", "ESPADA TEMPLADA", "ESPADA DORADA" };
+    static const char *const k[4] = { "ESPADA DEL LUCHADOR", "ESPADA MAESTRA", "ESPADA TEMPLADA", "ESPADA DE ORO" };
     int t = link_sword_type;
     return t >= 1 && t <= 4 ? k[t - 1] : "";
   }
   case kHudQuest_Shield: {
-    static const char *const k[3] = { "ESCUDO DEL GUERRERO", "ESCUDO ROJO", "ESCUDO ESPEJO" };
+    static const char *const k[3] = { "ESCUDO DEL LUCHADOR", "ESCUDO GRANDE", "ESCUDO ESPEJO" };
     int t = link_shield_type;
     return t >= 1 && t <= 3 ? k[t - 1] : "";
   }
   case kHudQuest_Armor: {
-    static const char *const k[3] = { "TUNICA VERDE", "COTA DE MALLA AZUL", "COTA DE MALLA ROJA" };
+    static const char *const k[3] = { "ROPAS VERDES", "ROPAS AZULES", "ROPAS ROJAS" };
     return k[link_armor <= 2 ? link_armor : 0];
   }
   case kHudQuest_Boots: return !link_item_boots ? "" : "ZAPATOS DE PEGASO";
   case kHudQuest_Gloves:
     if (!link_item_gloves) return "";
-    return link_item_gloves >= 2 ? "GUANTE DEL TITAN" : "GUANTE DE FUERZA";
+    return link_item_gloves >= 2 ? "GUANTE DEL TIT\xc1N" : "GUANTE DE FUERZA";
   case kHudQuest_Flippers: return !link_item_flippers ? "" : "ALETAS DE ZORA";
   case kHudQuest_MoonPearl: return !link_item_moon_pearl ? "" : "PERLA DE LA LUNA";
-  case kHudQuest_HeartPieces: return "PIEZAS DE CORAZON";
+  case kHudQuest_HeartPieces: return "PIEZAS DE CORAZ\xd3N";
   case kHudQuest_Mushroom: return !QuestMushroom() ? "" : "SETA";
   case kHudQuest_Map: return !Hud_GetQuestIconTiles(what) ? "" : "MAPA";
-  case kHudQuest_Compass: return !Hud_GetQuestIconTiles(what) ? "" : "BRUJULA";
+  case kHudQuest_Compass: return !Hud_GetQuestIconTiles(what) ? "" : "BR\xdaJULA";
   case kHudQuest_BigKey: return !Hud_GetQuestIconTiles(what) ? "" : "LLAVE MAESTRA";
-  case kHudQuest_Pendant0: return !Hud_GetQuestIconTiles(what) ? "" : "COLGANTE DE LA SABIDURIA";
+  case kHudQuest_Pendant0: return !Hud_GetQuestIconTiles(what) ? "" : "COLGANTE DE LA SABIDUR\xcd" "A";
   case kHudQuest_Pendant1: return !Hud_GetQuestIconTiles(what) ? "" : "COLGANTE DE LA FUERZA";
   case kHudQuest_Pendant2: return !Hud_GetQuestIconTiles(what) ? "" : "COLGANTE DEL VALOR";
   }
   return "";
 }
 
-static const char *BottleNameEn(int b) {
-  static const char *const k[9] = {
-    "MUSHROOM", "BOTTLE", "RED POTION", "GREEN POTION", "BLUE POTION",
-    "FAIRY", "BEE", "GOOD BEE", "GOLD POTION",
-  };
-  return b >= 1 && b <= 9 ? k[b - 1] : "";
+// French and German: the names of the item menu of the official versions,
+// the others from their dialogues (where neither has one, a name in their
+// style). Latin-1 capitals: French accents and German umlauts are drawn
+// above the capitals (TextMark); German capitals write the sharp s as SS
+static const char *const kBottlesFr[9] = {
+  "CHAMPIGNON", "FLACON", "POTION ROUGE", "POTION VERTE", "POTION BLEUE",
+  "F\xc9" "E", "ABEILLE", "ABEILLE D'OR", "POTION DOR\xc9" "E",
+};
+
+static const char *const kBottlesDe[9] = {
+  "FLIEGENPILZ", "FLASCHE", "LEBENSELIXIER", "ZAUBERELIXIER", "SUPERELIXIER",
+  "FEE", "BIENE", "GOLDENE BIENE", "GOLD-ELIXIER",
+};
+
+static const char *ItemNameFrDe(int item) {
+  bool de = HudDe_Active();
+  int bottle = HudIt_ItemBottle(item);
+  if (bottle >= 0)
+    return BottleName(de ? kBottlesDe : kBottlesFr, bottle);
+  switch (item) {
+  case 1:
+    if (de)
+      return link_item_bow == 2 ? "PFEILE UND BOGEN" : link_item_bow == 4 ? "SILBERPFEILE" : "BOGEN";
+    return link_item_bow == 2 ? "ARC ET FL\xc8" "CHES" : link_item_bow == 4 ? "FL\xc8" "CHE D'ARGENT" : "ARC";
+  case 2:
+    if (de)
+      return link_item_boomerang == 2 ? "ZAUBER-BUMERANG" : "BUMERANG";
+    return link_item_boomerang == 2 ? "BOOMERANG MAGIQUE" : "BOOMERANG";
+  case 3: return de ? "ENTERHAKEN" : "GRAPPIN";
+  case 4: return de ? "BOMBEN" : "BOMBE";
+  case 5:
+    if (link_item_mushroom != 1)
+      return de ? "MAGISCHER PUDER" : "POUDRE MAGIQUE";
+    return de ? "FLIEGENPILZ" : "CHAMPIGNON";
+  case 6: return de ? "FEUERSTAB" : "BAGUETTE DE FEU";
+  case 7: return de ? "EISSTAB" : "BAGUETTE DE GLACE";
+  case 8: return de ? "FEUER-MEDAILLON" : "FLAMMES";
+  case 9: return de ? "LUFT-MEDAILLON" : "\xc9" "THER";
+  case 10: return de ? "ERDE-MEDAILLON" : "SECOUSSES";
+  case 11: return de ? "LAMPE" : "LANTERNE";
+  case 12: return de ? "HAMMER" : "MARTEAU MAGIQUE";
+  case 13:
+    if (link_item_flute != 1)
+      return de ? "FL\xd6" "TE" : "FL\xdb" "TE";
+    return de ? "SCHAUFEL" : "PELLE";
+  case 14: return de ? "SCHMETTERLINGSNETZ" : "FILET \xc0 PAPILLONS";
+  case 15: return de ? "BUCH MUDORA" : "LIVRE DE MUDORA";
+  case 16: return de ? "SCHAUFEL" : "PELLE";
+  case 17: return de ? "SOMARIA-STAB" : "CANNE DE SOMARIA";
+  case 18: return de ? "BYRNA-STAB" : "CANNE DE BYRNA";
+  case 19: return de ? "MAGISCHER UMHANG" : "CAPE MAGIQUE";
+  case 20: return link_item_mirror != 1 ? (de ? "ZAUBERSPIEGEL" : "MIROIR MAGIQUE") : "";
+  }
+  return "";
 }
 
-static const char *ItemNameEn(int item) {
-  bool ext = Hud_ExtendedInventory();
-  if (ext && item >= kHudItem_Bottle1 && item <= kHudItem_Bottle4)
-    return BottleNameEn(link_bottle_info[item - kHudItem_Bottle1]);
-  if (!ext && item == kHudItem_BottleOld) {
-    int i = link_item_bottle_index;
-    return i >= 1 && i <= 4 ? BottleNameEn(link_bottle_info[i - 1]) : "";
+static const char *QuestNameFrDe(int what) {
+  bool de = HudDe_Active();
+  switch (what) {
+  case kHudQuest_Sword: {
+    static const char *const kFr[4] = { "\xc9" "P\xc9" "E DU GUERRIER", "EXCALIBUR", "\xc9" "P\xc9" "E TREMP\xc9" "E", "\xc9" "P\xc9" "E D'OR" };
+    static const char *const kDe[4] = { "KRIEGERS SCHWERT", "MASTER-SCHWERT", "SILBER-SCHWERT", "GOLDENES SCHWERT" };
+    int t = link_sword_type;
+    return t >= 1 && t <= 4 ? (de ? kDe : kFr)[t - 1] : "";
   }
+  case kHudQuest_Shield: {
+    static const char *const kFr[3] = { "BOUCLIER DU GUERRIER", "BOUCLIER ROUGE", "BOUCLIER MIROIR" };
+    static const char *const kDe[3] = { "K\xc4" "MPFERSCHILD", "ROTER SCHILD", "SPIEGELSCHILD" };
+    int t = link_shield_type;
+    return t >= 1 && t <= 3 ? (de ? kDe : kFr)[t - 1] : "";
+  }
+  case kHudQuest_Armor: {
+    static const char *const kFr[3] = { "TUNIQUE VERTE", "COTTE DE MAILLES BLEUE", "COTTE DE MAILLES ROUGE" };
+    static const char *const kDe[3] = { "GR\xdc" "NE R\xdc" "STUNG", "BLAUE R\xdc" "STUNG", "ROTE R\xdc" "STUNG" };
+    return (de ? kDe : kFr)[link_armor <= 2 ? link_armor : 0];
+  }
+  case kHudQuest_Boots: return !link_item_boots ? "" : de ? "PEGASUS-STIEFEL" : "BOTTES DE P\xc9" "GASE";
+  case kHudQuest_Gloves:
+    if (!link_item_gloves) return "";
+    if (link_item_gloves >= 2)
+      return de ? "TITANENHANDSCHUH" : "MOUFLE DU TITAN";
+    return de ? "KRAFTHANDSCHUH" : "GANT DE LA PUISSANCE";
+  case kHudQuest_Flippers: return !link_item_flippers ? "" : de ? "ZORAS FLOSSEN" : "PALMES DE ZORA";
+  case kHudQuest_MoonPearl: return !link_item_moon_pearl ? "" : de ? "MONDPERLE" : "PERLE DE LUNE";
+  case kHudQuest_HeartPieces: return de ? "HERZTEILE" : "FRAGMENTS DE COEUR";
+  case kHudQuest_Mushroom: return !QuestMushroom() ? "" : de ? "FLIEGENPILZ" : "CHAMPIGNON";
+  case kHudQuest_Map: return !Hud_GetQuestIconTiles(what) ? "" : de ? "KARTE" : "PLAN";
+  case kHudQuest_Compass: return !Hud_GetQuestIconTiles(what) ? "" : de ? "KOMPASS" : "BOUSSOLE";
+  case kHudQuest_BigKey: return !Hud_GetQuestIconTiles(what) ? "" : de ? "GROSSER SCHL\xdc" "SSEL" : "GRANDE CL\xc9";
+  case kHudQuest_Pendant0: return !Hud_GetQuestIconTiles(what) ? "" : de ? "AMULETT DER WEISHEIT" : "PENDENTIF DE SAGESSE";
+  case kHudQuest_Pendant1: return !Hud_GetQuestIconTiles(what) ? "" : de ? "AMULETT DER ST\xc4" "RKE" : "PENDENTIF DU POUVOIR";
+  case kHudQuest_Pendant2: return !Hud_GetQuestIconTiles(what) ? "" : de ? "AMULETT DES MUTES" : "PENDENTIF DU COURAGE";
+  }
+  return "";
+}
+
+static const char *const kBottlesEn[9] = {
+  "MUSHROOM", "BOTTLE", "LIFE MEDICINE", "MAGIC MEDICINE", "CURE-ALL MEDICINE",
+  "FAIRY", "BEE", "GOLDEN BEE", "GOLD MEDICINE",
+};
+
+static const char *ItemNameEn(int item) {
+  int bottle = HudIt_ItemBottle(item);
+  if (bottle >= 0)
+    return BottleName(kBottlesEn, bottle);
   switch (item) {
   case 1: return link_item_bow == 2 ? "BOW AND ARROWS" : link_item_bow == 4 ? "BOW AND SILVER ARROWS" : "BOW";
   case 2: return link_item_boomerang == 2 ? "MAGICAL BOOMERANG" : "BOOMERANG";
   case 3: return "HOOKSHOT";
-  case 4: return "BOMBS";
+  case 4: return "BOMB";
   case 5: return link_item_mushroom != 1 ? "MAGIC POWDER" : "MUSHROOM";
   case 6: return "FIRE ROD";
   case 7: return "ICE ROD";
@@ -361,16 +515,41 @@ static const char *ItemNameEn(int item) {
 
 // Name of an item, in one line
 static void ItemName(int item, char *out, int size) {
-  const char *s = HudIt_Active() ? HudIt_ItemNameFor(item) : HudEs_Active() ? ItemNameEs(item) : ItemNameEn(item);
+  const char *s = HudIt_Active() ? HudIt_ItemNameFor(item) : HudEs_Active() ? ItemNameEs(item) :
+                  HudFr_Active() || HudDe_Active() ? ItemNameFrDe(item) : ItemNameEn(item);
   int n = 0;
   for (; *s && n < size - 1; s++)
     out[n++] = *s == '\n' ? ' ' : *s;
   out[n] = 0;
 }
 
+// The four swords of the Palace of the Four Swords: its sword (the name of
+// the palace) and the colour
+static const char *FsSwordName(int i) {
+  static const char *const kIt[4] = { "QUADRISPADA VERDE", "QUADRISPADA ROSSA", "QUADRISPADA BLU", "QUADRISPADA VIOLA" };
+  static const char *const kEn[4] = { "GREEN FOUR SWORD", "RED FOUR SWORD", "BLUE FOUR SWORD", "PURPLE FOUR SWORD" };
+  static const char *const kEs[4] = {
+    "ESPADA CU\xc1" "DRUPLE VERDE", "ESPADA CU\xc1" "DRUPLE ROJA",
+    "ESPADA CU\xc1" "DRUPLE AZUL", "ESPADA CU\xc1" "DRUPLE VIOLETA",
+  };
+  static const char *const kFr[4] = {
+    "\xc9" "P\xc9" "E DE QUATRE VERTE", "\xc9" "P\xc9" "E DE QUATRE ROUGE",
+    "\xc9" "P\xc9" "E DE QUATRE BLEUE", "\xc9" "P\xc9" "E DE QUATRE VIOLETTE",
+  };
+  static const char *const kDe[4] = {
+    "GR\xdc" "NES SCHWERT DER VIER", "ROTES SCHWERT DER VIER",
+    "BLAUES SCHWERT DER VIER", "VIOLETTES SCHWERT DER VIER",
+  };
+  return (HudIt_Active() ? kIt : HudEs_Active() ? kEs : HudFr_Active() ? kFr : HudDe_Active() ? kDe : kEn)[i & 3];
+}
+
 static const char *QuestName(int what) {
+  if (IsFsSwordPlace(what))
+    return FsSwordName(what - kQuestFsSword0);
   if (HudEs_Active())
     return QuestNameEs(what);
+  if (HudFr_Active() || HudDe_Active())
+    return QuestNameFrDe(what);
   bool it = HudIt_Active();
   switch (what) {
   case kHudQuest_Sword: {
@@ -386,11 +565,11 @@ static const char *QuestName(int what) {
     return t >= 1 && t <= 3 ? (it ? kIt : kEn)[t - 1] : "";
   }
   case kHudQuest_Armor: {
-    static const char *const kIt[3] = { "TUNICA VERDE", "CORAZZA BLU", "CORAZZA ROSSA" };
+    static const char *const kIt[3] = { "ABITI VERDI", "CORAZZA BLU", "CORAZZA ROSSA" };
     static const char *const kEn[3] = { "GREEN CLOTHES", "BLUE MAIL", "RED MAIL" };
     return (it ? kIt : kEn)[link_armor <= 2 ? link_armor : 0];
   }
-  case kHudQuest_Boots: return !link_item_boots ? "" : it ? "CALZARI DI PEGASO" : "PEGASUS BOOTS";
+  case kHudQuest_Boots: return !link_item_boots ? "" : it ? "CALZARI DI PEGASO" : "PEGASUS SHOES";
   case kHudQuest_Gloves:
     if (!link_item_gloves) return "";
     return link_item_gloves >= 2 ? (it ? "BRACCIALI DEL TITANO" : "TITAN'S MITT") : (it ? "GUANTI DELLA FORZA" : "POWER GLOVE");
@@ -419,7 +598,7 @@ static const char *const kCrystalIt[13] = {
   [12] = "CRISTALLO ROCCA TARTARUGA",
 };
 static const char *const kCrystalEn[13] = {
-  [5] = "SWAMP PALACE CRYSTAL", [6] = "PALACE OF DARKNESS CRYSTAL",
+  [5] = "SWAMP PALACE CRYSTAL", [6] = "DARK PALACE CRYSTAL",
   [7] = "MISERY MIRE CRYSTAL", [8] = "SKULL WOODS CRYSTAL",
   [9] = "ICE PALACE CRYSTAL", [11] = "THIEVES' TOWN CRYSTAL",
   [12] = "TURTLE ROCK CRYSTAL",
@@ -430,6 +609,19 @@ static const char *const kCrystalEs[13] = {
   [9] = "CRISTAL PALACIO DEL HIELO", [11] = "CRISTAL CUEVA DE LOS BANDIDOS",
   [12] = "CRISTAL ROCA DE LA TORTUGA",
 };
+// French and German: the dungeon names of the options menu (HdMenu_DungeonName)
+static const char *const kCrystalFr[13] = {
+  [5] = "CRISTAL PALAIS DU MARAIS", [6] = "CRISTAL PALAIS DES T\xc9" "N\xc8" "BRES",
+  [7] = "CRISTAL BOURBIER SOUFFRANCE", [8] = "CRISTAL FOR\xca" "T DE SQUELETTES",
+  [9] = "CRISTAL PALAIS DE GLACE", [11] = "CRISTAL VILLAGE DES BANDITS",
+  [12] = "CRISTAL ROCHER DE LA TORTUE",
+};
+static const char *const kCrystalDe[13] = {
+  [5] = "KRISTALL SUMPFPALAST", [6] = "KRISTALL PALAST DER DUNKELHEIT",
+  [7] = "KRISTALL W\xdc" "STENSEE", [8] = "KRISTALL SKELETTWALD",
+  [9] = "KRISTALL EISPALAST", [11] = "KRISTALL DRACHENSTATUE",
+  [12] = "KRISTALL SCHILDKR\xd6" "TENFELSEN",
+};
 static const uint8 kCrystalNumber[13] = { [5] = 2, [6] = 1, [7] = 6, [8] = 3, [9] = 5, [11] = 4, [12] = 7 };
 
 static bool NameFits(const char *name);
@@ -438,8 +630,8 @@ static void CrystalName(int what, char *out, int size) {
   out[0] = 0;
   if (!Hud_GetQuestIconTiles(what))
     return;
-  bool it = HudIt_Active(), es = HudEs_Active();
-  const char *const *names = it ? kCrystalIt : es ? kCrystalEs : kCrystalEn;
+  bool it = HudIt_Active(), es = HudEs_Active(), fr = HudFr_Active(), de = HudDe_Active();
+  const char *const *names = it ? kCrystalIt : es ? kCrystalEs : fr ? kCrystalFr : de ? kCrystalDe : kCrystalEn;
   bool all_fit = true;
   for (int d = 5; d < 13; d++)
     if (names[d] && !NameFits(names[d]))
@@ -450,7 +642,7 @@ static void CrystalName(int what, char *out, int size) {
       if (all_fit)
         snprintf(out, size, "%s", names[d]);
       else
-        snprintf(out, size, it ? "CRISTALLO %d" : es ? "CRISTAL %d" : "CRYSTAL %d", kCrystalNumber[d]);
+        snprintf(out, size, it ? "CRISTALLO %d" : es || fr ? "CRISTAL %d" : de ? "KRISTALL %d" : "CRYSTAL %d", kCrystalNumber[d]);
       return;
     }
 }
@@ -465,8 +657,16 @@ static const char *const kLongestEn[] = {
   "BUG-CATCHING NET", "MAGICAL BOOMERANG", "FIGHTER'S SHIELD",
 };
 static const char *const kLongestEs[] = {
-  "ARCO Y FLECHAS DE PLATA", "MEDALLON DE LA LLAMARADA", "COLGANTE DE LA SABIDURIA",
-  "COTA DE MALLA AZUL", "ESPADA DEL GUERRERO", "ESCUDO DEL GUERRERO",
+  "FLECHAS DE PLATA", "PIEZAS DE CORAZ\xd3N", "COLGANTE DE LA SABIDUR\xcd" "A",
+  "ROPAS AZULES", "ESPADA DEL LUCHADOR", "ESCUDO DEL LUCHADOR",
+};
+static const char *const kLongestFr[] = {
+  "COTTE DE MAILLES BLEUE", "COTTE DE MAILLES ROUGE", "PENDENTIF DE SAGESSE",
+  "PENDENTIF DU COURAGE", "GANT DE LA PUISSANCE", "BOUCLIER DU GUERRIER",
+};
+static const char *const kLongestDe[] = {
+  "AMULETT DER WEISHEIT", "SCHMETTERLINGSNETZ", "SILBER-SCHWERT",
+  "AMULETT DER ST\xc4" "RKE", "AMULETT DES MUTES", "TITANENHANDSCHUH",
 };
 
 // ---------------------------------------------------------------------------
@@ -580,7 +780,10 @@ static void DecodeIcon(const uint16 *t, uint32 *img) {
 // 16x16 picture (0 = transparent) centred on (cx, cy) with the outline. The
 // black of the picture next to its outside is its outline (drawn with ours);
 // the black inside it (the armour) shows the background of the menu
-static void DrawIconImg(const uint32 *src, float cx, float cy) {
+// clip > 0: the outline is drawn only within that distance of (cx, cy), so
+// that the outline of a long picture in a round place (the diagonal swords)
+// does not cover its grey and dent the circle
+static void DrawIconImgClip(const uint32 *src, float cx, float cy, float clip) {
   // img: the pixels drawn, without any black (also the black around the
   // picture in its tiles)
   uint32 img[16 * 16];
@@ -640,12 +843,20 @@ static void DrawIconImg(const uint32 *src, float cx, float cy) {
         int rr = r + (k == 0) - (k == 1), cc = c + (k == 2) - (k == 3);
         near = rr >= 0 && rr < 16 && cc >= 0 && cc < 16 && img[rr * 16 + cc];
       }
+      if (near && clip > 0) {
+        float dx = (ox + (c + 0.5f) * s) / s - cx, dy = (oy + (r + 0.5f) * s) / s - cy;
+        near = dx * dx + dy * dy <= clip * clip;
+      }
       if (near)
         Block(ox + c * s, oy + r * s, s, 0x181418, 1);
     }
   for (int i = 0; i < 256; i++)
     if (img[i])
       Block(ox + (i & 15) * s, oy + (i >> 4) * s, s, img[i], 1);
+}
+
+static void DrawIconImg(const uint32 *src, float cx, float cy) {
+  DrawIconImgClip(src, cx, cy, 0);
 }
 
 static void DrawIcon(const uint16 *t, float cx, float cy) {
@@ -657,8 +868,32 @@ static void DrawIcon(const uint16 *t, float cx, float cy) {
 // ---------------------------------------------------------------------------
 // Text
 
+// Marks of the accented capitals
+enum { kMarkNone, kMarkAcute, kMarkGrave, kMarkCircumflex, kMarkDiaeresis, kMarkCedilla };
+
+// Accented capitals (Latin-1) of Spanish, French and German: the capital
+// without the mark, and the mark (*mark). The fonts of the names have none:
+// the mark is drawn above (the cedilla below), TextMark
+static char AccentBase(char ch, int *mark) {
+  static const char kFrom[] = "\xc1\xc9\xcd\xd3\xda" "\xc0\xc8\xd9" "\xc2\xca\xce\xd4\xdb" "\xc4\xcb\xcf\xd6\xdc" "\xc7";
+  static const char kTo[] = "AEIOU" "AEU" "AEIOU" "AEIOU" "C";
+  static const uint8 kMark[] = {
+    kMarkAcute, kMarkAcute, kMarkAcute, kMarkAcute, kMarkAcute,
+    kMarkGrave, kMarkGrave, kMarkGrave,
+    kMarkCircumflex, kMarkCircumflex, kMarkCircumflex, kMarkCircumflex, kMarkCircumflex,
+    kMarkDiaeresis, kMarkDiaeresis, kMarkDiaeresis, kMarkDiaeresis, kMarkDiaeresis,
+    kMarkCedilla,
+  };
+  const char *p = ch ? strchr(kFrom, ch) : NULL;
+  *mark = p ? kMark[p - kFrom] : kMarkNone;
+  return p ? kTo[p - kFrom] : ch;
+}
+
 // Code of a character in the dialogue alphabet (modern font and game font)
 static int FontCode(char ch) {
+  int mark;
+  ch = AccentBase(ch, &mark);
+  if ((uint8)ch == 0xd1) return 110;  // N with a tilde (modern font)
   if (ch >= 'A' && ch <= 'Z') return ch - 'A';
   if (ch >= 'a' && ch <= 'z') return 26 + ch - 'a';
   if (ch >= '0' && ch <= '9') return 52 + ch - '0';
@@ -737,13 +972,48 @@ static int TextW(const char *s) {
   return w ? w - 1 : 0;
 }
 
+// The mark of a capital gw font pixels wide at x, h high: the acute accent
+// two pixels leaning right, one row above the capital left free; the grave
+// accent the same leaning left, the circumflex a pixel over two, the
+// diaeresis two pixels side by side; the cedilla two pixels under the
+// capital, leaning left
+static void TextMark(int x, int y, int gw, int h, int mark, int fp, uint32 col) {
+  int c = gw / 2;
+  switch (mark) {
+  case kMarkAcute:
+    Block(x + (c + 1) * fp, y - 3 * fp, fp, col, 1);
+    Block(x + c * fp, y - 2 * fp, fp, col, 1);
+    break;
+  case kMarkGrave:
+    Block(x + (c - 1) * fp, y - 3 * fp, fp, col, 1);
+    Block(x + c * fp, y - 2 * fp, fp, col, 1);
+    break;
+  case kMarkCircumflex:
+    Block(x + c * fp, y - 3 * fp, fp, col, 1);
+    Block(x + (c - 1) * fp, y - 2 * fp, fp, col, 1);
+    Block(x + (c + 1) * fp, y - 2 * fp, fp, col, 1);
+    break;
+  case kMarkDiaeresis:
+    Block(x + (c - 1) * fp, y - 2 * fp, fp, col, 1);
+    Block(x + (c + 1) * fp, y - 2 * fp, fp, col, 1);
+    break;
+  case kMarkCedilla:
+    Block(x + c * fp, y + h * fp, fp, col, 1);
+    Block(x + (c - 1) * fp, y + (h + 1) * fp, fp, col, 1);
+    break;
+  }
+}
+
 // Text with font pixels of fp output pixels, top left of the capitals at
 // (x, y) output pixels. Game font: only the body of the letters (its color
 // 1, the dark outline of the dialogues, is left out)
 static void Text(const char *s, int x, int y, int fp, uint32 col) {
   if (UseGameFont()) {
     for (; *s; s++) {
-      int code = GameCode(*s);
+      int code = GameCode(*s), mark;
+      AccentBase(*s, &mark);
+      if (mark && code >= 0)
+        TextMark(x, y, GameAdvance(code) - 1, g_gf_h, mark, fp, col);
       if (code >= 0 && code < g_gf_count)
         for (int r = 0; r < g_gf_h; r++)
           for (int i = 0; i < 8; i++) {
@@ -762,6 +1032,10 @@ static void Text(const char *s, int x, int y, int fp, uint32 col) {
       x += (kSpaceW + 1) * fp;
       continue;
     }
+    int mark;
+    AccentBase(*s, &mark);
+    if (mark)
+      TextMark(x, y, gw, 7, mark, fp, col);
     for (int r = 0; r < 9; r++)
       for (int c = 0; c < gw; c++)
         if (bits[r] >> (gw - 1 - c) & 1)
@@ -781,11 +1055,15 @@ static const char *const *SmallGlyph(char c) {
     { "###", "#.#", "###", "#.#", "###" }, { "###", "#.#", "###", "..#", "##." },
   };
   static const char *const kDegree[5] = { "##", "##", "..", "..", ".." };
+  static const char *const kHyphen[5] = { "..", "..", "##", "..", ".." };
   if (c >= '0' && c <= '9')
     return kDigit[c - '0'];
   if (c == '^')
     return kDegree;
-  return HudIt_SmallGlyph(c);
+  if (c == '-')
+    return kHyphen;
+  int mark;
+  return HudIt_SmallGlyph(AccentBase(c, &mark));
 }
 
 static int SmallW(const char *s) {
@@ -797,6 +1075,22 @@ static int SmallW(const char *s) {
   return w ? w - 1 : 0;
 }
 
+// The mark of an accented small capital (AccentBase) w pixels wide, in the
+// row above it (the cedilla under it)
+static void SmallMark(int ox, int oy, int w, int mark, int s_, uint32 col) {
+  int c = w / 2, y = mark == kMarkCedilla ? oy + 5 * s_ : oy - 2 * s_;
+  switch (mark) {
+  case kMarkAcute: Block(ox + IntMin(c + 1, w - 1) * s_, y, s_, col, 1); break;
+  case kMarkGrave: Block(ox + IntMax(c - 1, 0) * s_, y, s_, col, 1); break;
+  case kMarkCircumflex:
+  case kMarkCedilla: Block(ox + c * s_, y, s_, col, 1); break;
+  case kMarkDiaeresis:
+    Block(ox + IntMax(c - 1, 0) * s_, y, s_, col, 1);
+    Block(ox + IntMin(c + 1, w - 1) * s_, y, s_, col, 1);
+    break;
+  }
+}
+
 static void SmallText(const char *s, float x, float y, uint32 col) {
   int s_ = g_d.s, ox = (int)floorf(x * s_ + 0.5f), oy = (int)floorf(y * s_ + 0.5f);
   for (; *s; s++) {
@@ -805,7 +1099,10 @@ static void SmallText(const char *s, float x, float y, uint32 col) {
       ox += 4 * s_;
       continue;
     }
-    int w = (int)strlen(g[0]);
+    int w = (int)strlen(g[0]), mark;
+    AccentBase(*s, &mark);
+    if (mark)
+      SmallMark(ox, oy, w, mark, s_, col);
     for (int r = 0; r < 5; r++)
       for (int c = 0; c < w; c++)
         if (g[r][c] == '#')
@@ -890,7 +1187,8 @@ static int NameFontPixel(void) {
   if (UseGameFont())
     return s;
   int longest = 1;
-  const char *const *l = HudIt_Active() ? kLongestIt : HudEs_Active() ? kLongestEs : kLongestEn;
+  const char *const *l = HudIt_Active() ? kLongestIt : HudEs_Active() ? kLongestEs :
+                         HudFr_Active() ? kLongestFr : HudDe_Active() ? kLongestDe : kLongestEn;
   for (int i = 0; i < 6; i++)
     longest = IntMax(longest, TextW(l[i]));
   int fp = IntMin((kGridW - 10) * s / longest, (kBarH - 6) * s / 7);
@@ -984,7 +1282,7 @@ static void DrawItemsPage(float x, float y) {
       if (n >= 10) buf[0] = '0' + n / 10, buf[1] = '0' + n % 10, buf[2] = 0;
       else buf[0] = '0' + n, buf[1] = 0;
       bool yellow = (HdMenu_Features0() & kFeatures0_ShowMaxItemsInYellow) && n == max;
-      Digits(buf, sx + kSlot - 2, sy + kSlot - 2, yellow ? 0xffde52 : 0xf8f8f8);
+      Digits(buf, sx + kSlot - 2, sy + kSlot - 2, yellow ? HdFx_MaxDigitRgb() : 0xf8f8f8);
     }
     // buttons the item is on (none with Y alone: the cursor is the Y item)
     if (!FreeCursor())
@@ -1021,19 +1319,28 @@ static void DrawItemsPage(float x, float y) {
 
 static void DrawQuestPage(float x, float y) {
   BuildQuestLayout();
-  bool it = HudIt_Active(), es = HudEs_Active();
+  bool it = HudIt_Active(), es = HudEs_Active(), fr = HudFr_Active(), de = HudDe_Active();
   float rx0 = x + kQuestGridW + 12, rcx = (rx0 + x + kGridW) / 2, lcx = x + kQuestGridW / 2.0f;
-  const char *le = it ? "EQUIPAGGIAMENTO" : es ? "EQUIPO" : "EQUIPMENT";
-  const char *ld = it ? "OGGETTI LABIRINTO" : es ? "OBJETOS DE MAZMORRA" : "DUNGEON ITEMS";
-  const char *lp = it ? "AMULETI" : es ? "COLGANTES" : "PENDANTS", *lc = it ? "CRISTALLI" : es ? "CRISTALES" : "CRYSTALS";
+  const char *le = it ? "EQUIPAGGIAMENTO" : es ? "EQUIPO" : fr ? "\xc9" "QUIPEMENT" : de ? "AUSR\xdc" "STUNG" : "EQUIPMENT";
+  const char *ld = it ? "OGGETTI LABIRINTO" : es ? "OBJETOS DE MAZMORRA" : fr ? "OBJETS DU DONJON" :
+                   de ? "VERLIES-SCH\xc4" "TZE" : "DUNGEON ITEMS";
+  const char *lp = it ? "AMULETI" : es ? "COLGANTES" : fr ? "PENDENTIFS" : de ? "AMULETTE" : "PENDANTS";
+  const char *lc = it ? "CRISTALLI" : es ? "CRISTALES" : fr ? "CRISTAUX" : de ? "KRISTALLE" : "CRYSTALS";
   SmallText(le, lcx - SmallW(le) / 2.0f, y, kColInkSoft);
-  if (InDungeon() && !g_config.modern_map)
+  if (InDungeon() && !g_config.modern_map && !FsPalace_MenuSwords() && DungeonHasItems())
     SmallText(ld, lcx - SmallW(ld) / 2.0f, y + kQDungeonHead, kColInkSoft);
+  // Palace of the Four Swords: as in the classic menu, the four swords of its
+  // bosses under the name of the sword, in round places in the row of the
+  // dungeon items (kQuestFsSword0: the cursor stops on those taken)
+  if (FsPalace_MenuSwords()) {
+    const char *ls = HudIt_FsSwordsName();
+    SmallText(ls, lcx - SmallW(ls) / 2.0f, y + kQDungeonHead, kColInkSoft);
+  }
   if (PendantsKnown())
     SmallText(lp, rcx - SmallW(lp) / 2.0f, y, kColInkSoft);
   // crystals header just above the first row of crystals
   if (CrystalsKnown())
-    SmallText(lc, rcx - SmallW(lc) / 2.0f, y + kQuest[kQuestFirstCrystal].y - 8 - kHeadH - 1, kColInkSoft);
+    SmallText(lc, rcx - SmallW(lc) / 2.0f, y + kQuest[kQuestFirstCrystal].y - 8 - kHeadH, kColInkSoft);
   for (int i = 0; i < kQuestCount; i++) {
     const QuestPlace *q = &kQuest[i];
     if (!QuestVisible(i))
@@ -1043,6 +1350,13 @@ static void DrawQuestPage(float x, float y) {
       RoundPlace(cx, cy, q->r);
     else
       Slot(cx - kSlot / 2.0f, cy - kSlot / 2.0f, kSlot, kSlot);
+    if (IsFsSwordPlace(q->what)) {
+      // the outline kept 1.5 pixels inside the edge of the circle
+      uint32 img[16 * 16];
+      Hud_FsSwordPicture(q->what - kQuestFsSword0, img);
+      DrawIconImgClip(img, cx, cy, q->r - 1.5f);
+      continue;
+    }
     const uint16 *t = Hud_GetQuestIconTiles(q->what);
     if (t)
       DrawIcon(t, cx, cy);
@@ -1082,7 +1396,7 @@ static void DrawQuestPage(float x, float y) {
 
 enum {
   kMapColW = 60,      // floors column
-  kMapAreaH = 102,    // floors and map, above the dungeon items
+  kMapAreaH = kQDungeonHead + kHeadH - 7,  // 108: floors and map, 7 above the dungeon items
   kFloorW = 28, kFloorH = 11, kFloorX = 19,
   kFloorMapW = 80,    // 5x5 rooms of 16 pixels
 };
@@ -1096,8 +1410,8 @@ static uint32 g_dicon[3][256];    // map, compass, big key
 static bool g_dicon_have[3];
 
 static void MapChrLoad(void) {
-  int dung = cur_palace_index_x2 >> 1;
-  if (g_map_chr_dung == dung || dung < 0 || dung >= 14)
+  int dung = DungeonMap_Index();
+  if (g_map_chr_dung == dung || dung < 0 || dung > 14)
     return;
   LoadDungeonMapChr(dung, g_map_chr);
   g_map_chr_dung = dung;
@@ -1132,17 +1446,19 @@ static uint32 MapColour(uint32 rgb) {
   return rgb & 0xffffff;
 }
 
-// One floor of the original map, its top left at (x, y)
-static void DrawFloorMap(int floor, float x, float y) {
+// One floor of the original map, its top left at (x, y), each pixel of the
+// map z x z pixels (the grid lines stay one pixel thick)
+static void DrawFloorMapZ(int floor, float x, float y, int z, bool grid) {
   uint16 t[100];
   DungeonMap_FloorTiles(floor, t);
   int s = g_d.s, ox = (int)floorf(x * s + 0.5f), oy = (int)floorf(y * s + 0.5f);
+  int sz = s * z;
   // the grid of the rooms, under them (another layer of the original map:
   // its lines one pixel lower than the rooms' tiles)
-  for (int k = 0; k <= 5; k++)
-    for (int j = 0; j <= 80; j++) {
-      Block(ox + k * 16 * s, oy + (1 + j) * s, s, kColMapGrid, 1);
-      Block(ox + j * s, oy + (1 + k * 16) * s, s, kColMapGrid, 1);
+  for (int k = 0; grid && k <= 5; k++)
+    for (int j = 0; j <= 80 * z; j++) {
+      Block(ox + k * 16 * sz, oy + z * s + j * s, s, kColMapGrid, 1);
+      Block(ox + j * s, oy + z * s + k * 16 * sz, s, kColMapGrid, 1);
     }
   for (int i = 0; i < 100; i++) {
     uint16 e = t[i];
@@ -1156,9 +1472,13 @@ static void DrawFloorMap(int floor, float x, float y) {
         if (!v)
           continue;
         uint32 rgb = MapColour(HdFx_Bgr15ToRgb(kPalette_PalaceMapBg[(pal - 2) * 16 + v]));
-        Block(ox + ((i % 10) * 8 + c) * s, oy + ((i / 10) * 8 + r) * s, s, rgb, 1);
+        Block(ox + ((i % 10) * 8 + c) * sz, oy + ((i / 10) * 8 + r) * sz, sz, rgb, 1);
       }
   }
+}
+
+static void DrawFloorMap(int floor, float x, float y) {
+  DrawFloorMapZ(floor, x, y, 1, true);
 }
 
 // 8x8 sprite of the second name table (the map sheets at VRAM 0x5000, as
@@ -1236,15 +1556,31 @@ static void FloorLabel(int f, char *out, int size) {
   }
 }
 
+// The name in capitals; the names of the options menu are UTF-8: their
+// accented letters become Latin-1 capitals (AccentBase), the sharp s SS
 static void UpperName(const char *s, char *out, int size) {
   int n = 0;
-  for (; s && *s && n < size - 1; s++)
-    out[n++] = *s >= 'a' && *s <= 'z' ? *s - 32 : *s;
+  for (; s && *s && n < size - 2; s++) {
+    uint8 c = (uint8)*s;
+    if (c == 0xc3 && ((uint8)s[1] & 0xc0) == 0x80) {
+      c = (uint8)(*++s + 0x40);
+      if (c == 0xdf) {
+        out[n++] = 'S', out[n++] = 'S';
+        continue;
+      }
+      if (c >= 0xe0 && c != 0xf7)
+        c -= 0x20;
+    } else if (c >= 0x80) {
+      continue;  // other letters: none in the names
+    }
+    out[n++] = c >= 'a' && c <= 'z' ? c - 32 : c;
+  }
   out[n] = 0;
 }
 
 // Size of the dungeon names: the size of the item names, smaller when the
-// longest dungeon name of the language does not fit in it
+// longest dungeon name of the language does not fit in it (or the name of
+// the Palace of the Four Sword, inside it)
 static int MapNameFontPixel(void) {
   int fp = NameFontPixel(), longest = 1;
   char buf[48];
@@ -1252,6 +1588,8 @@ static int MapNameFontPixel(void) {
     UpperName(HdMenu_DungeonName(d), buf, sizeof(buf));
     longest = IntMax(longest, TextW(buf));
   }
+  UpperName(HdMenu_DungeonName(DungeonMap_Index()), buf, sizeof(buf));
+  longest = IntMax(longest, TextW(buf));
   fp = IntMin(fp, (kGridW - 12) * g_d.s / longest);
   return IntMax(fp, 1);
 }
@@ -1320,9 +1658,13 @@ static void DrawMapPage(float x, float y) {
   }
   if (boss && boss_floor == g_map_floor && blink_on)
     DrawSkull(ox + bx + 4, oy + by + 4);
-  // the dungeon items, where the Quest page has them
+  // the dungeon items, where the Quest page has them: a slot only for those
+  // the dungeon has (DungeonHasItem), the item in it once Link has it
+  int dung = DungeonMap_Index();
   for (int i = 0; i < 3; i++) {
     float sx = x + i * (kSlot + kGap), sy = y + kQDungeonHead + kHeadH;
+    if (!DungeonHasItem(dung, i))
+      continue;
     Slot(sx, sy, kSlot, kSlot);
     if (g_dicon_have[i])
       DrawIconImg(g_dicon[i], sx + kSlot / 2.0f, sy + kSlot / 2.0f);
@@ -1330,8 +1672,176 @@ static void DrawMapPage(float x, float y) {
   if (g_arrow)
     return;
   char name[48];
-  UpperName(HdMenu_DungeonName(cur_palace_index_x2 >> 1), name, sizeof(name));
+  UpperName(HdMenu_DungeonName(DungeonMap_Index()), name, sizeof(name));
   NameBarSized(x, y + kPageH + kBarGap, name, MapNameFontPixel());
+}
+
+// ---------------------------------------------------------------------------
+// Mini map (option ModernDungeonMap): in the bottom right corner while Link
+// plays in a dungeon, the map of his floor twice as large around him, with
+// his spot moving with him in real time
+
+enum {
+  kMiniZoom = 2,              // a room of the map is 32 pixels
+  kMiniW = 28, kMiniH = 14,   // the window on the floor, small and discreet
+};
+
+// How lit the picture is in the passages of a dungeon (0-1): falling through
+// a pit and other passages darken the colours (ApplyPaletteFilter_bounce)
+// from those of the room (aux_palette_buffer) to black and back, without
+// the brightness of the PPU. The colours of the background and sprite
+// palettes the filter changes, against the ones they go to
+static float MiniMapPictureLight(void) {
+  if (main_module_index != 7 || submodule_index == 0)
+    return 1.0f;
+  int now = 0, full = 0;
+  for (int j = 0x20; j < 0xf0; j++) {
+    if (j >= 0xd8 && j < 0xe0)
+      continue;
+    uint16 c = main_palette_buffer[j], a = aux_palette_buffer[j];
+    now += (c & 0x1f) + (c >> 5 & 0x1f) + (c >> 10 & 0x1f);
+    full += (a & 0x1f) + (a >> 5 & 0x1f) + (a >> 10 & 0x1f);
+  }
+  return full <= 0 || now >= full ? 1.0f : (float)now / full;
+}
+
+// not in the room of the boss: nothing hides the fight
+bool HdInv_MiniMapOn(void) {
+  return g_config.modern_map && MapAvailable() && !DungeonMap_InBossRoom();
+}
+
+void HdInv_DrawMiniMap(uint8 *pixels, int pitch, int width, int height, int scale, int bri,
+                       int edge_r, int edge_b, int drop) {
+  // Falling through a pit the game takes Link to the room below as he
+  // falls, while the room above is still on the screen and goes dark: the
+  // mini map stays on what it showed until the picture is black, then
+  // shows the new room (as on the stairs, where the room changes in the dark)
+  static int s_floor, s_col, s_row;
+  static float s_lx, s_ly;
+  static uint16 s_room;
+  static bool s_valid, s_saw_black;
+  if (!HdInv_MiniMapOn() || bri <= 0)
+    return;
+  float light = MiniMapPictureLight();
+  bool falling = main_module_index == 7 && submodule_index == 7;
+  if (!falling)
+    s_saw_black = false;
+  else if (light < 0.03f)
+    s_saw_black = true;
+  if (!(falling && !s_saw_black && s_valid)) {
+    int c, r, f;
+    if (!DungeonMap_LinkRoomAnyFloor(&f, &c, &r))
+      return;
+    s_floor = f, s_col = c, s_row = r, s_room = dungeon_room_index, s_valid = true;
+    // Link's spot on the 80x80 floor: a pixel of the map is 32 of the room
+    // (512 pixels), taken at the middle of his body
+    s_lx = c * 16 + ((link_x_coord + 8) & 0x1ff) / 32.0f;
+    s_ly = r * 16 + ((link_y_coord + 12) & 0x1ff) / 32.0f;
+  }
+  int floor = s_floor;
+  float lx = s_lx, ly = s_ly;
+  MapChrLoad();
+  int W = width / scale, H = height / scale;
+  float bx = (float)(W - edge_r - 1 - kMiniW), by = (float)(H - edge_b - 1 - kMiniH + drop);
+  if (by - 1 >= H)
+    return;
+  // The picture under the mini map (border included), to see the sprites
+  // through it afterwards
+  static uint32 *under;
+  static size_t under_size;
+  int ux = (int)(bx - 1) * scale, uy = (int)(by - 1) * scale;
+  int uw = (kMiniW + 2) * scale, uh = (kMiniH + 2) * scale;
+  bool keep = ux >= 0 && uy >= 0 && ux + uw <= width && uy + uh <= height;
+  if (keep && under_size < (size_t)uw * uh) {
+    uint32 *p = (uint32 *)realloc(under, (size_t)uw * uh * sizeof(uint32));
+    if (p)
+      under = p, under_size = (size_t)uw * uh;
+    else
+      keep = false;
+  }
+  if (keep)
+    for (int y = 0; y < uh; y++)
+      memcpy(under + y * uw, pixels + (uy + y) * pitch + ux * 4, uw * 4);
+  // it goes dark and comes back with the picture (brightness of the PPU and
+  // the palette filter of the passages): darker, not transparent
+  float dim = bri / 15.0f * light;
+  if (dim <= 0.0f)
+    return;
+  g_d = (Dst){ pixels, pitch, width, height, scale, 0, 0, width, height, keep ? 1.0f : dim };
+  // a black rectangle with a white border of one pixel, to stand out from the game
+  // (the border in four strips: it fades with the picture, under the black
+  // it would show through)
+  RoundRect(bx - 1, by - 1, kMiniW + 2, 1, 0, 0, 0xffffff, 0xffffff, 1);
+  RoundRect(bx - 1, by + kMiniH, kMiniW + 2, 1, 0, 0, 0xffffff, 0xffffff, 1);
+  RoundRect(bx - 1, by, 1, kMiniH, 0, 0, 0xffffff, 0xffffff, 1);
+  RoundRect(bx + kMiniW, by, 1, kMiniH, 0, 0, 0xffffff, 0xffffff, 1);
+  RoundRect(bx, by, kMiniW, kMiniH, 0, 0, 0x000000, 0x000000, 1);
+  // the window follows him, inside the floor
+  float vx = lx * kMiniZoom - kMiniW / 2.0f, vy = ly * kMiniZoom - kMiniH / 2.0f;
+  vx = vx < 0 ? 0 : vx > 80 * kMiniZoom - kMiniW ? 80 * kMiniZoom - kMiniW : vx;
+  vy = vy < 0 ? 0 : vy > 80 * kMiniZoom - kMiniH ? 80 * kMiniZoom - kMiniH : vy;
+  // in steps of one pixel of the output, not of the SNES picture: a pixel
+  // of the SNES picture is 16 of the room here, it moved in jerks
+  vx = floorf(vx * scale) / scale, vy = floorf(vy * scale) / scale;
+  g_d.cx0 = IntMax((int)(bx * scale), 0), g_d.cy0 = IntMax((int)(by * scale), 0);
+  g_d.cx1 = IntMin((int)((bx + kMiniW) * scale), width);
+  g_d.cy1 = IntMin((int)((by + kMiniH) * scale), height);
+  float ox = bx - vx, oy = by - vy;
+  // the part of the room Link is in shows from the first frame: falling
+  // through a pit the game marks it visited only at the end of the fade in
+  // (Module07_07_0F_FallingFadeIn), here it is only drawn as visited
+  uint16 *info = &save_dung_info[s_room];
+  uint16 info_org = *info;
+  *info |= Dungeon_LinkQuadrantFlags();
+  DrawFloorMapZ(floor, ox, oy, kMiniZoom, false);
+  *info = info_org;
+  // Link: a dot of 2x2 with a dark edge, white and yellow in turn
+  float dx = floorf((ox + lx * kMiniZoom) * scale) / scale - 1;
+  float dy = floorf((oy + ly * kMiniZoom) * scale) / scale - 1;
+  RoundRect(dx - 1, dy - 1, 4, 4, 0, 0, 0x101010, 0x101010, 1);
+  uint32 dot = (frame_counter >> 3 & 1) ? 0xf8d038 : 0xffffff;
+  RoundRect(dx, dy, 2, 2, 0, 0, dot, dot, 1);
+  // When a sprite (Link, enemies, items, a pushed block on the move: layer
+  // 4 or kPpuLayerObjAsBg in bits 24-27, ppu.c) is under it, the whole mini
+  // map goes to 30% behind it and the sprites stay whole in front, fading
+  // in a few game frames
+  static uint8 last_frame;
+  static float opacity = 1.0f;
+  int steps = HdFx_GameSteps(&last_frame);
+  if (!keep)
+    return;
+  // Under the START menu the game is out of focus: the map is whole over it. The
+  // box of a dialog (BG3, layer 2) is in front of it
+  bool menu = main_module_index == 14 && submodule_index == 1, box = main_module_index == 14 && !menu;
+  bool covered = false;
+  for (int i = 0; i < uw * uh && !covered && !menu; i++) {
+    int layer = under[i] >> 24 & 0xf;
+    covered = layer == 4 || layer == kPpuLayerObjAsBg;
+  }
+  float target = covered ? 0.3f : 1.0f;
+  for (int i = 0; i < steps; i++)
+    opacity = opacity > target ? fmaxf(opacity - 0.14f, target) : fminf(opacity + 0.14f, target);
+  if (!covered && opacity >= 1.0f && dim >= 1.0f && !box)
+    return;
+  int k = (int)(opacity * 256), kd = (int)(dim * 256);
+  for (int y = 0; y < uh; y++) {
+    uint32 *row = (uint32 *)(pixels + (uy + y) * pitch) + ux;
+    const uint32 *src = under + y * uw;
+    for (int x = 0; x < uw; x++) {
+      int layer = src[x] >> 24 & 0xf;
+      uint32 m = row[x], s = src[x];
+      if (((layer == 4 || layer == kPpuLayerObjAsBg) && !menu) || (box && s >> 24 == 2) || m == s) {
+        row[x] = s;
+        continue;
+      }
+      uint32 out = 0;
+      for (int sh = 0; sh <= 16; sh += 8) {
+        int a = s >> sh & 0xff, b = (m >> sh & 0xff) * kd >> 8;
+        out |= (uint32)(a + ((b - a) * k >> 8)) << sh;
+      }
+      row[x] = (m & 0xff000000) | out;
+    }
+  }
 }
 
 static void DrawPage(int page, float x, float y) {
@@ -1344,13 +1854,14 @@ static void DrawPage(int page, float x, float y) {
 }
 
 static const char *PageName(int page) {
-  bool it = HudIt_Active(), es = HudEs_Active();
+  bool it = HudIt_Active(), es = HudEs_Active(), fr = HudFr_Active(), de = HudDe_Active();
   if (page == kPageMap)
-    return it ? "MAPPA" : es ? "MAPA" : "MAP";
-  // the quest as in the list at the end of the GBA ending ("LA AVENTURA")
+    return it ? "MAPPA" : es ? "MAPA" : fr ? "PLAN" : de ? "KARTE" : "MAP";
+  // the quest as in the list at the end of the GBA ending ("LA AVENTURA");
+  // French and German: the heading of that list in their official versions
   if (page != kPageItems)
-    return it ? "AVVENTURA" : es ? "AVENTURA" : "QUEST";
-  return it ? "STRUMENTO" : es ? "OBJETOS" : "ITEMS";
+    return it ? "AVVENTURA" : es ? "AVENTURA" : fr ? "TA QU\xca" "TE" : de ? "SPIELVERLAUF" : "QUEST";
+  return it ? "STRUMENTO" : es ? "OBJETOS" : fr ? "OBJETS" : de ? "GEGENST\xc4" "NDE" : "ITEMS";
 }
 
 static int TabH(void) {
@@ -1440,6 +1951,18 @@ static float MapOpenAmount(void) {
   return 0;
 }
 
+// Darkens a picture of the game (keep: 256 = as it is)
+static void DarkenGame(uint8 *pixels, int pitch, int width, int height, int keep) {
+  for (int y = 0; y < height; y++) {
+    uint32 *row = (uint32 *)(pixels + y * pitch);
+    for (int x = 0; x < width; x++) {
+      uint32 c = row[x];
+      row[x] = (c & 0xff000000) | ((c >> 16 & 0xff) * keep >> 8) << 16 |
+               ((c >> 8 & 0xff) * keep >> 8) << 8 | ((c & 0xff) * keep >> 8);
+    }
+  }
+}
+
 static void DrawMenu(uint8 *pixels, int pitch, int width, int height, int scale, float open, bool map_screen) {
   // the page slide and the arrow push go on one step per game frame
   // (HdFx_GameSteps: also the game frames of the turbo)
@@ -1452,13 +1975,17 @@ static void DrawMenu(uint8 *pixels, int pitch, int width, int height, int scale,
   float e = open * open * (3 - 2 * open);
   // the game behind gets darker (the menu blur, if on, adds its own)
   int keep = (int)(256 - 92 * e);
-  for (int y = 0; y < height; y++) {
-    uint32 *row = (uint32 *)(pixels + y * pitch);
-    for (int x = 0; x < width; x++) {
-      uint32 c = row[x];
-      row[x] = (c & 0xff000000) | ((c >> 16 & 0xff) * keep >> 8) << 16 |
-               ((c >> 8 & 0xff) * keep >> 8) << 8 | ((c & 0xff) * keep >> 8);
-    }
+  DarkenGame(pixels, pitch, width, height, keep);
+  // 3:2 and 16:10: the same to the game under the interface. Only in the
+  // picture with the menu, the whole screen counted as interface, over the
+  // shader: its paint came back all at once when the menu had closed
+  if (HdView_Active()) {
+    int p;
+    uint8 *base = HdView_Base(&p);
+    DarkenGame(base, p, width, height, keep);
+    uint8 *scene = HdView_Scene(&p);
+    DarkenGame(scene, p, width, height, keep);
+    HdView_UiFade(e);
   }
   g_d = (Dst){ pixels, pitch, width, height, scale, 0, 0, width, height, e };
   float cw = (float)width / scale, ch = (float)height / scale;
@@ -1611,6 +2138,7 @@ void HdInv_MapBackdrop(uint8 *pixels, int pitch, int width, int height) {
   if (st == 0) {
     if (!g_map_shot_ok) {
       // the map opens: its floor is Link's, the cursor beat starts again
+      DungeonMap_SyncFloor();
       g_map_floor = (int8)dung_cur_floor;
       g_cursor_frames = 0;
     }
@@ -1770,6 +2298,7 @@ void HdInv_BeforeRender(Ppu *ppu) {
     g_open_page = -1;
     if (g_page >= NumPages())
       g_page = kPageItems;
+    DungeonMap_SyncFloor();
     g_map_floor = (int8)dung_cur_floor;
     // the free cursor starts on the item on Y
     g_icur = Hud_MenuSlotOf(hud_cur_item);
@@ -1777,7 +2306,9 @@ void HdInv_BeforeRender(Ppu *ppu) {
       g_icur = 0;
   }
   g_was_open = on;
-  if (!on && !HdInv_MapScreen())
+  // (the modern map closing without a frame kept: the game itself fades in,
+  // with its HUD)
+  if (!on && (!HdInv_MapScreen() || (overworld_map_state == 8 && !HdInv_MapHasGame())))
     return;
   // the original menu (and the classic HUD, in the same layer) is not drawn
   g_saved_tm[0] = ppu->screenEnabled[0];

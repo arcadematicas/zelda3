@@ -47,9 +47,16 @@ void HdText_BeforeRender(Ppu *ppu);
 void HdText_AfterRender(Ppu *ppu);
 // true mentre un dialogo e' mostrato con il testo moderno
 bool HdText_ModernActive(void);
+// Single rule for "a dialogue box of the game is on the screen": the
+// dialogues (14/2), those of the scenes (Agahnim beaten, Triforce) and the
+// intro story, by the presence of their text. Modern and sharp text use it
+bool HdText_DialogueShown(void);
 // Simbolo c del font del testo moderno (9 righe di bit, il bit alto della
 // larghezza a sinistra): larghezza, 0 se il simbolo e' quello del gioco
 int HdText_ModernGlyph(int c, const uint16 **bits);
+// The two rows above row 0 of symbol c (the mark of an accented capital,
+// as wide as the symbol), NULL if it has none
+const uint16 *HdText_ModernGlyphTop(int c);
 // Symbol of the modern font (US / Italian codes, from 105 the Spanish
 // letters) for code c of the dialogue font of the loaded language, -1 if none
 int HdText_ModernCode(int c);

@@ -31,8 +31,8 @@ enum {
   // i vasi (quelle d'argento tutti quelli sul percorso), il martello rompe
   // cespugli e rocce piccole chiare; la Lanterna ferisce i nemici davanti a
   // Link; la super bomba si gonfia e si sgonfia (hd_fx.c,
-  // HdFx_SuperBombBeforeRender). Danni dei nemici e immersione con le pinne
-  // sono opzioni a parte (g_config.gba_damage, g_config.flipper_dive)
+  // HdFx_SuperBombBeforeRender). The damage of the enemies is an option of its
+  // own (g_config.gba_damage)
   kFeatures0_SwordAndItems = 16,
   // Punto di volo 9 dell'uccello: in cima al Monte della Morte a est, sulla
   // piattaforma dei pioli della Roccia della Tartaruga
@@ -63,8 +63,7 @@ enum {
   // velocita' costante e la telecamera parte e frena dolcemente (hd_trans.c)
   kFeatures0_FastTransitions = 1 << 17,
   // Correzioni minori GBA: piccole differenze della versione GBA (suoni,
-  // grafica, errori corretti: Mothula, nuvole del Monte della Morte, scale
-  // della Torre di Ganon, super bomba che si gonfia...). Prima 1 << 18 era
+  // grafica, menu, super bomba che si gonfia...). Prima 1 << 18 era
   // ShowXLRItemsInHud, tolta
   kFeatures0_GbaMinorFixes = 1 << 18,
   // Pozione d'oro, da BS Zelda - Le Antiche Tavole di Pietra: quarto calderone

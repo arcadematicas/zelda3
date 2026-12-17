@@ -5,6 +5,7 @@
 #include "snes/snes_regs.h"
 #include "dungeon.h"
 #include "hud.h"
+#include "hud_it.h"
 #include "load_gfx.h"
 #include "dungeon.h"
 #include "overworld.h"
@@ -22,18 +23,24 @@
 #include "hd_hud.h"
 #include "hd_inv.h"
 #include "config.h"
+#include "select_file.h"
+#include "hd_stats.h"
+#include "hd_chime.h"
+#include "hd_fspalace.h"
 
 static void WorldMap_AddSprite(int spr, uint8 big, uint8 flags, uint8 ch, uint16 x, uint16 y);
 static bool WorldMap_CalculateOamCoordinates(Point16U *pt);
 
-static const int8 kDungMap_Tab0[14] = {-1, -1, -1, -1, -1, 2, 0, 10, 4, 8, -1, 6, 12, 14};
+// The tables of the dungeons have one entry more, 14: the Palace of the Four
+// Sword (kDungMap_FsPalace), which the GBA leaves without a map
+static const int8 kDungMap_Tab0[15] = {-1, -1, -1, -1, -1, 2, 0, 10, 4, 8, -1, 6, 12, 14, -1};
 static const uint16 kDungMap_Tab1[8] = {0x2108, 0x2109, 0x2109, 0x210a, 0x210b, 0x210c, 0x210d, 0x211d};
 static const uint16 kDungMap_Tab2[8] = {0x2118, 0x2119, 0xa109, 0x211a, 0x211b, 0x211c, 0x2118, 0xa11d};
 static const uint8 kDungMap_Tab3[14] = {0x60, 0x84, 0, 0xb, 0x32, 0x21, 0x33, 0x21, 0x38, 0x21, 0x3a, 0x21, 0x7f, 0x20};
 static const uint8 kDungMap_Tab4[14] = {0x60, 0xa4, 0, 0xb, 0x42, 0x21, 0x43, 0x21, 0x49, 0x21, 0x4a, 0x21, 0x7f, 0x20};
 static const uint16 kDungMap_Tab8[7] = {0x1b28, 0x1b29, 0x1b2a, 0x1b2b, 0x1b2c, 0x1b2d, 0x1b2e};
 static const uint16 kDungMap_Tab6[21] = {0xaa10, 0x100, 0x1b2f, 0xc910, 0x300, 0x1b2f, 0x1b2e, 0xe510, 0xb00, 0x1b2f, 0x1b2e, 0x5b2f, 0x1b2f, 0x1b2e, 0x1b2e, 0x311, 0x100, 0x1b2f, 0x411, 0xc40, 0x1b2e};
-static const uint16 kDungMap_Tab5[14] = {0x21, 0x23, 0x20, 0x21, 0x70, 0x12, 0x11, 0x212, 2, 0x217, 0x160, 0x12, 0x113, 0x171};
+static const uint16 kDungMap_Tab5[15] = {0x21, 0x23, 0x20, 0x21, 0x70, 0x12, 0x11, 0x212, 2, 0x217, 0x160, 0x12, 0x113, 0x171, 0x11};
 static const uint16 kDungMap_Tab7[9] = {0x1223, 0x1263, 0x12a3, 0x12e3, 0x1323, 0x11e3, 0x11a3, 0x1163, 0x1123};
 static const uint16 kDungMap_Tab9[8] = {0xf26, 0xf27, 0x4f27, 0x4f26, 0x8f26, 0x8f27, 0xcf27, 0xcf26};
 static const uint16 kDungMap_Tab10[4] = {0xe2, 0xf8, 0x3a2, 0x3b8};
@@ -43,7 +50,7 @@ static const uint16 kDungMap_Tab13[2] = {0x1f1a, 0x9f1a};
 static const uint16 kDungMap_Tab14[2] = {0x122, 0x138};
 static const uint16 kDungMap_Tab15[2] = {0x1f1b, 0x5f1b};
 static const uint16 kDungMap_Tab16[8] = {0x1f1e, 0x1f1f, 0x1f20, 0x1f21, 0x1f22, 0x1f23, 0x1f24, 0x1f25};
-static const uint16 kDungMap_Tab23[744] = {
+static const uint16 kDungMap_Tab23[744 + 13 * 4] = {
   0xb61, 0x5361, 0x8b61, 0x8b62, 0xb60, 0xb63, 0x8b60, 0xb64, 0xb00, 0xb00, 0xb65, 0xb66, 0xb67, 0x4b67, 0x9367, 0xd367, 0xb60, 0x5360, 0x8b60, 0xcb60, 0xb6a, 0x4b6a, 0x4b6d, 0xb6d, 0x1368, 0x1369, 0xb00, 0xb00, 0xb6a, 0x136b, 0xb6c, 0xb6d,
   0x136e, 0x4b6e, 0xb00, 0xb00, 0x136f, 0xb00, 0xb00, 0xb00, 0x1340, 0xb00, 0xb78, 0x1744, 0x536d, 0x136d, 0x4b76, 0xb76, 0xb70, 0xb71, 0xb72, 0x8b71, 0xb75, 0xb76, 0x8b75, 0x8b76, 0xb00, 0xb53, 0xb00, 0xb55, 0x1354, 0x5354, 0xb00, 0xb00,
   0x4b53, 0xb00, 0xb56, 0xb57, 0xb00, 0xb59, 0xb00, 0x135e, 0x135a, 0x135b, 0x135f, 0x535f, 0xb5c, 0xb5d, 0x535e, 0xcb58, 0xb50, 0x4b50, 0x1352, 0x5352, 0xb00, 0xb40, 0x1345, 0xb46, 0x8b42, 0xb47, 0xb42, 0xb49, 0x1348, 0x5348, 0x174a, 0x574a,
@@ -68,12 +75,50 @@ static const uint16 kDungMap_Tab23[744] = {
   0x139b, 0x539b, 0x139c, 0x539c, 0x138f, 0x138e, 0x5392, 0x5391, 0x138a, 0x538a, 0x138b, 0x538b, 0xb00, 0xcb5b, 0xb00, 0x8b54, 0x4b74, 0x13a6, 0xb00, 0x4b48, 0x13a0, 0x13a1, 0x538e, 0x138e, 0xd38e, 0x53a3, 0x13a4, 0xb00, 0x97aa, 0xb00, 0x538e, 0x1399,
   0x13a4, 0xb00, 0x138e, 0xb00, 0xb00, 0x5393, 0xb00, 0x574e, 0x4b7d, 0xb00, 0x8b7d, 0x139f, 0x97aa, 0x13a4, 0x13a9, 0x53a9, 0x13a5, 0x13a6, 0x93a5, 0xd3a5, 0xd38e, 0x938e, 0x13a4, 0x13aa, 0xb00, 0x13a6, 0xb00, 0x8b5f, 0x139b, 0x13a6, 0x139c, 0x53a2,
   0xb00, 0xb00, 0x138c, 0xb00, 0x9394, 0x139e, 0xb00, 0xb00,
+  // 186 on: the rooms of the Palace of the Four Sword, in the order of
+  // kFsPalaceMapRooms, made of the pieces of the other maps (the same 8x8
+  // tiles, flipped): each room in the quarters the game draws it in
+  0xb00, 0xb40, 0xb00, 0xb41,      // 0xAD: two quarters, a door between them and south
+  0xb40, 0xb00, 0xb41, 0xb00,      // 0xEC
+  0xb00, 0xb41, 0xb00, 0xb42,      // 0xBD
+  0x934d, 0x934d, 0xcb53, 0x8b53,  // 0xE9: two halves, a door on each outer side, stairs up
+  0xb41, 0xb00, 0x4b42, 0xb00,     // 0xFC
+  0xb00, 0xb00, 0xb00, 0xb40,      // 0x8A: a small room, its door to 0x9A
+  0xb00, 0xb40, 0xb00, 0xb41,      // 0xCD
+  0xb73, 0xb74, 0xbbb, 0x4bbb,     // 0x9A: the whole room (its bridge is in the dark, as
+                                   // room 0xB4 of Turtle Rock), doors to 0x78 and 0x8A
+  0xb40, 0xb00, 0xb41, 0xb00,      // 0x69
+  0xb00, 0x8b55, 0xb00, 0x8b53,    // 0xDD: the east half
+  0x13be, 0x53be, 0x8b4c, 0xcb4c,  // 0x78: the whole room, a door on each side, two stairs down
+  0xb41, 0xb00, 0x4b42, 0xb00,     // 0x79
+  0xcb57, 0x8b57, 0x13bf, 0x53bf,  // 0x88: narrow, in the middle of its square, the entrance
+};
+enum { kDungMap_FsPalace = 14 };
+// Its floors as kDungMap_FloorLayout has them (5x5 rooms each, 0x0F none):
+// B1, then 1F
+static const uint8 kFsPalaceMapFloors[2 * 25] = {
+  0x0f, 0x0f, 0x0f, 0x0f, 0x0f,
+  0x0f, 0xad, 0x0f, 0xec, 0x0f,
+  0x0f, 0xbd, 0xe9, 0xfc, 0x0f,
+  0x0f, 0x0f, 0x0f, 0x0f, 0x0f,
+  0x0f, 0x0f, 0x0f, 0x0f, 0x0f,
+
+  0x0f, 0x0f, 0x8a, 0x0f, 0x0f,
+  0x0f, 0xcd, 0x9a, 0x69, 0x0f,
+  0x0f, 0xdd, 0x78, 0x79, 0x0f,
+  0x0f, 0x0f, 0x88, 0x0f, 0x0f,
+  0x0f, 0x0f, 0x0f, 0x0f, 0x0f,
+};
+// The drawing of each room, in the order of the floors (kDungMap_Tiles):
+// entries of kDungMap_Tab23
+static const uint8 kFsPalaceMapRooms[13] = {
+  186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198,
 };
 static const uint16 kDungMap_Tab21[3] = {137, 167, 79};
 static const uint16 kDungMap_Tab22[3] = {169, 119, 190};
 static const uint16 kDungMap_Tab24[2] = {0x1f, 0x7f};
-static const uint16 kDungMap_Tab25[14] = {15, 15, 200, 51, 32, 6, 90, 144, 41, 222, 7, 172, 164, 13};
-static const int16 kDungMap_Tab28[14] = {-1, -1, 1, 1, 6, 0xff, 0xff, 0xff, 0xfe, 0xf9, 5, 0xff, 0xfd, 6};
+static const uint16 kDungMap_Tab25[15] = {15, 15, 200, 51, 32, 6, 90, 144, 41, 222, 7, 172, 164, 13, 0x8a};
+static const int16 kDungMap_Tab28[15] = {-1, -1, 1, 1, 6, 0xff, 0xff, 0xff, 0xfe, 0xf9, 5, 0xff, 0xfd, 6, -1};
 static PlayerHandlerFunc *const kDungMapInit[] = {
   &Module0E_03_01_00_PrepMapGraphics,
   &Module0E_03_01_01_DrawLEVEL,
@@ -90,7 +135,7 @@ static const uint8 kDungMap_Tab33[8] = {187, 171, 155, 139, 123, 107, 91, 75};
 static const uint8 kDungMap_Tab34[8] = {0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25};
 static const uint8 kDungMap_Tab35[2] = {0, 8};
 static const uint8 kDungMap_Tab36[4] = {0x37, 0x38, 0x38, 0x37};
-static const int16 kDungMap_Tab37[14] = { -1, -1, 0x808, 8, 0, 8, 0x808, 8, 0x808, 0x800, 0x404, 0x808, 8, 8 };
+static const int16 kDungMap_Tab37[15] = { -1, -1, 0x808, 8, 0, 8, 0x808, 8, 0x808, 0x800, 0x404, 0x808, 8, 8, -1 };
 static const int8 kDungMap_Tab39[2] = {-4, 4};
 static const int8 kDungMap_Tab40[2] = {4, -4};
 static const int16 kDungMap_Tab26[2] = {0x60, -0x60};
@@ -162,7 +207,13 @@ static const uint8 kBirdTravel_y_hi[8] = {3, 5, 7, 0xb, 0xb, 0xf, 0xf, 0xf};
 // Punto di volo 9 (kFeatures0_BirdTravel9): posizione sulla mappa come su GBA
 // (0x8170738). Come su GBA c'e' solo dopo aver aperto la Rocca della
 // Tartaruga col Medaglione Terremoto (0x80b3c14)
-static const uint16 kBirdTravel9_x = 0xf07, kBirdTravel9_y = 0x115;
+// The GBA map has its own perspective, so its world point (0xf07, 0x115) lands
+// elsewhere on our mountain. The 9 is drawn where the GBA shows it: on the top
+// edge of the mountain, the edge across its lower part, a little right of the
+// cleft. That spot is above the top of the world, which the map projection
+// doesn't take: a point on the edge, then a shift on the screen
+static const uint16 kBirdTravel9_map_x = 0xe5d, kBirdTravel9_map_y = 0x41;
+enum { kBirdTravel9_map_dx = 3, kBirdTravel9_map_dy = -4 };
 static bool BirdTravel9_Open() {
   return (enhanced_features0 & kFeatures0_BirdTravel9) && (save_ow_event_info[0x47] & 0x20);
 }
@@ -235,12 +286,81 @@ static PlayerHandlerFunc *const kModule_Death[16] = {
 };
 static const uint8 kLocationMenuStartPos[3] = {0, 1, 6};
 static void RunInterface();
+// Two pieces the other maps do not have, made in tiles 0x3BE-0x3BF (blank
+// and unused) of SNES pieces with the marks of the SNES maps, colour 2 that
+// palette 4 shows yellow: the top corner of a whole room (0x3BB) with the
+// stairs mark of 0x34D, the narrow room (0x36A) with the entrance cross of
+// 0x3BB. chr: VRAM words 0x5000-0x5FFF of the map
+enum { kFsMapChr_HallStairs = 0x3be, kFsMapChr_NarrowEntrance = 0x3bf };
+
+static int MapChr_Pixel(const uint16 *chr, int t, int r, int c) {
+  const uint16 *p = chr + t * 16 - 0x3000;
+  int bit = 7 - c;
+  return (p[r] >> bit & 1) | (p[r] >> (8 + bit) & 1) << 1 | (p[r + 8] >> bit & 1) << 2 | (p[r + 8] >> (8 + bit) & 1) << 3;
+}
+
+// Tile dst: tile src flipped vertically, its marks taken away, and the
+// marks of mark (a bit for each pixel, bit 7 the left one) drawn
+static void MapChr_Compose(uint16 *chr, int dst, int src, const uint8 mark[8]) {
+  uint16 *p = chr + dst * 16 - 0x3000;
+  for (int r = 0; r < 8; r++) {
+    uint16 w = 0;
+    for (int c = 0; c < 8; c++) {
+      int v = (mark[r] >> (7 - c) & 1) ? 2 : MapChr_Pixel(chr, src, 7 - r, c) ? 1 : 0;
+      w |= (v & 1) << (7 - c) | (v >> 1) << (15 - c);
+    }
+    p[r] = w;
+    p[r + 8] = 0;
+  }
+}
+
+void DungeonMap_PatchChr(int dung, uint16 *chr) {
+  if (dung != kDungMap_FsPalace)
+    return;
+  static const uint8 kStairs[8] = { 0, 0x18, 0, 0, 0, 0, 0, 0 };
+  static const uint8 kEntrance[8] = { 0, 0, 0, 0, 1, 3, 1, 1 };
+  MapChr_Compose(chr, kFsMapChr_HallStairs, 0x3bb, kStairs);
+  MapChr_Compose(chr, kFsMapChr_NarrowEntrance, 0x36a, kEntrance);
+}
+
+// The dungeon whose map is shown: the Palace of the Four Sword has no number
+// (cur_palace_index_x2 0xFF, as caves), its map is entry 14 of the tables
+int DungeonMap_Index(void) {
+  if ((uint8)cur_palace_index_x2 == 0xff && FsPalace_LinkInside())
+    return kDungMap_FsPalace;
+  return (uint8)cur_palace_index_x2 >> 1;
+}
+
+// A dungeon map to open here (Module07_00_PlayerControl): not in a cave
+bool DungeonMap_Available(void) {
+  return ((uint8)cur_palace_index_x2 != 0xff || FsPalace_LinkInside()) && (uint8)dungeon_room_index != 0;
+}
+
+// The floor of the room Link is in, from the map. The stairs keep
+// dung_cur_floor; the palace takes Link back from its bosses of B1 to room
+// 0x78 of 1F, where it stayed B1
+void DungeonMap_SyncFloor(void) {
+  if (DungeonMap_Index() != kDungMap_FsPalace)
+    return;
+  for (int i = 0; i < (int)sizeof(kFsPalaceMapFloors); i++)
+    if (kFsPalaceMapFloors[i] == (uint8)dungeon_room_index)
+      dung_cur_floor = (uint8)(i / 25 - (kDungMap_Tab5[kDungMap_FsPalace] & 0xf));
+}
+
+// The palace has no map to find (the GBA has no map chest in it): only the
+// rooms visited show, as in every dungeon without its map
+static bool DungeonMap_HaveMap(int dung) {
+  return dung != kDungMap_FsPalace && (link_dungeon_map & kUpperBitmasks[dung]);
+}
+
 const uint8 *GetDungmapFloorLayout() {
-  return kDungMap_FloorLayout(cur_palace_index_x2 >> 1).ptr;
+  int dung = DungeonMap_Index();
+  return dung == kDungMap_FsPalace ? kFsPalaceMapFloors : kDungMap_FloorLayout(dung).ptr;
 }
 
 uint8 GetOtherDungmapInfo(int count) {
-  const uint8 *p = kDungMap_Tiles(cur_palace_index_x2 >> 1).ptr;
+  int dung = DungeonMap_Index();
+  const uint8 *p = dung == kDungMap_FsPalace ? kFsPalaceMapRooms : kDungMap_Tiles(dung).ptr;
   return p[count];
 }
 
@@ -389,6 +509,8 @@ void Module0E_0B_SaveMenu() {  // 80f9fa
       index_of_changable_dungeon_objs[1] = 0;
     } else {
       choice_in_multiselect_box = choice_in_multiselect_box_bak;
+      if (enhanced_features0 & kFeatures0_GbaMinorFixes)
+        HdChime_SaveMenuClose();  // the box gone, back to the game: as on GBA
     }
   }
 }
@@ -731,6 +853,7 @@ void GameOver_SplatAndFade() {  // 89f3de
   for (int i = 0; i != 4; i++) {
     if (link_bottle_info[i] == 6) {
       link_bottle_info[i] = 2;
+      HdStats_Add(kStat_Fairy);  // the fairy saving Link, as on GBA
       some_menu_ctr = 12;
       load_chr_halfslot_even_odd = 15;
       Graphics_LoadChrHalfSlot();
@@ -831,13 +954,10 @@ void Death_Func15(bool count_as_death) {  // 89f50f
     follower_indicator = 0;
 
   death_var4 = kHealthAfterDeath[link_health_capacity >> 3];
-  // Salva stato cuori e magia: con Link vivo ("Salva ed esci") restano i cuori
-  // e la magia di adesso, compreso quello che si stava ancora riempiendo
-  if ((enhanced_features0 & kFeatures0_SaveHeartsAndMagic) && link_health_current != 0) {
-    link_health_current = IntMin(link_health_current + link_hearts_filler, link_health_capacity);
-    link_magic_power = IntMin(link_magic_power + link_magic_filler, 128);
-    link_hearts_filler = link_magic_filler = 0;
-  } else {
+  // Save hearts and magic: with Link alive the current hearts and magic stay,
+  // and as on the GBA what was still refilling is saved as it is and finishes
+  // refilling (with its animation) once the game starts again
+  if (!((enhanced_features0 & kFeatures0_SaveHeartsAndMagic) && link_health_current != 0)) {
     link_health_current = death_var4;
   }
   uint8 i = BYTE(cur_palace_index_x2);
@@ -851,7 +971,10 @@ void Death_Func15(bool count_as_death) {  // 89f50f
     if (!player_is_indoors)
       goto outdoors;
 
-    if (follower_indicator != 1 && BYTE(cur_palace_index_x2) != 255) {
+    if (follower_indicator == 1) {
+      // With Zelda nothing of this: the port took Link for outdoors, with no
+      // song playing
+    } else if (BYTE(cur_palace_index_x2) != 255) {
       death_var4 = 0;
     } else {
       queued_music_control = 0;
@@ -862,8 +985,10 @@ void Death_Func15(bool count_as_death) {  // 89f50f
     }
 
     if (sram_progress_indicator) {
-      if (subsubmodule_index == 0)
+      if (subsubmodule_index == 0) {
+        HdStats_Add(kStat_Saves);
         SaveGameFile();
+      }
       main_module_index = 5;
       submodule_index = 0;
       nmi_load_bg_from_vram = 0;
@@ -875,8 +1000,10 @@ void Death_Func15(bool count_as_death) {  // 89f50f
       CopySaveToWRAM();
     }
   } else {
-    if (sram_progress_indicator)
+    if (sram_progress_indicator) {
+      HdStats_Add(kStat_Saves);
       SaveGameFile();
+    }
     TM_copy = 16;
     player_is_indoors = 0;
     Death_Func31();
@@ -895,7 +1022,7 @@ void Death_Func15(bool count_as_death) {  // 89f50f
     BG2VOFS_copy = 0;
     memset(save_dung_info, 0, 256 * 5);
     flag_which_music_type = 0;
-    LoadOverworldSongs();
+    SnesLag_LoadOverworldSongsLater();  // after the SNES time, not to cut the save jingle
   }
 }
 
@@ -1050,10 +1177,11 @@ void FluteMenu_HandleSelection() {  // 8ab78b
   }
   // Il 9 non c'e' tra le cifre della mappa: e' il 6 capovolto
   if (BirdTravel9_Open()) {
-    link_x_coord_spexit = kBirdTravel9_x;
-    link_y_coord_spexit = kBirdTravel9_y;
+    link_x_coord_spexit = kBirdTravel9_map_x;
+    link_y_coord_spexit = kBirdTravel9_map_y;
     if (WorldMap_CalculateOamCoordinates(&pt))
-      WorldMap_AddSprite(8, 0, ((birdtravel_var1[0] == 8) ? sel_flags : 0x32) | 0xc0, kBirdTravel_tab1[5], pt.x, pt.y);
+      WorldMap_AddSprite(8, 0, ((birdtravel_var1[0] == 8) ? sel_flags : 0x32) | 0xc0, kBirdTravel_tab1[5],
+                         pt.x + kBirdTravel9_map_dx, pt.y + kBirdTravel9_map_dy);
   }
   link_x_coord_spexit = xbak;
   link_y_coord_spexit = ybak;
@@ -1081,7 +1209,7 @@ void FluteMenu_LoadSelectedScreen() {  // 8ab8c5
   Overworld_LoadOverlays2();
   submodule_index--;
   sound_effect_2 = 16;
-  uint8 m = overworld_music[BYTE(overworld_screen_index)];
+  uint8 m = Overworld_AreaMusic(BYTE(overworld_screen_index));
   sound_effect_ambient = m >> 4;
   music_control = ZeldaIsPlayingMusicTrack(m & 0xf) ? 0xf3 : m & 0xf;
 }
@@ -1777,13 +1905,40 @@ static void WorldMap_DrawHdSprites() {
     SetOamPlain(&oam_buf[kMapCursorOam], 124, 108, kOwMap_tab2[frame_counter >> 4 & 3], 0x36, 0);
 }
 
+// GbaMinorFixes: the map also closes with B, the sword, as on the GBA (the
+// map button keeps the original order: zoom first, then close). On the zoomed-in improved map B held scrolls
+// faster: there B closes when released without having scrolled
+static bool g_map_b_tap;
+
+static bool WorldMap_SwordClose(void) {
+  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes))
+    return false;
+  if (!overworld_map_flags || !(enhanced_features0 & kFeatures0_ImprovedWorldMap)) {
+    g_map_b_tap = false;
+    if (!(filtered_joypad_H & kJoypadH_B))
+      return false;
+    Joypad_IgnoreUntilReleased(0, kJoypadH_B);
+    return true;
+  }
+  if (filtered_joypad_H & kJoypadH_B) {
+    g_map_b_tap = true;
+  } else if (joypad1H_last & kJoypadH_B) {
+    if (joypad1H_last & 0xf)
+      g_map_b_tap = false;
+  } else if (g_map_b_tap) {
+    g_map_b_tap = false;
+    return true;
+  }
+  return false;
+}
+
 void WorldMap_PlayerControl() {  // 8abae6
   if (overworld_map_flags & 0x80) {
     overworld_map_flags &= ~0x80;
     OverworldMap_SetupHdma();
   }
 
-  if (!overworld_map_flags && DidPressButtonForMap()) { // X
+  if (!overworld_map_flags && DidPressButtonForMap() || WorldMap_SwordClose()) { // X
     // getout
     overworld_map_state++;
     return;
@@ -1885,7 +2040,7 @@ void WorldMap_ExitMap() {  // 8abc54
   submodule_index = 32;
   vram_upload_offset = 0;
   HDMAEN_copy = mapbak_HDMAEN;
-  sound_effect_ambient = overworld_music[BYTE(overworld_screen_index)] >> 4;
+  sound_effect_ambient = Overworld_AreaMusic(BYTE(overworld_screen_index)) >> 4;
   sound_effect_2 = 0x10;
   music_control = 0xf3;
 }
@@ -2186,12 +2341,14 @@ void Module0E_03_01_00_PrepMapGraphics() {  // 8ae0e4
   mapbak_TM = TM_copy;
   mapbak_TS = TS_copy;
   main_tile_theme_index = 32;
-  sprite_graphics_index = 0x80 | BYTE(cur_palace_index_x2) >> 1;
+  DungeonMap_SyncFloor();
+  sprite_graphics_index = 0x80 | DungeonMap_Index();
   aux_tile_theme_index = 64;
   TM_copy = 0x16;
   TS_copy = 1;
   EraseTileMaps_dungeonmap();
   InitializeTilesets();
+  DungeonMap_PatchChr(DungeonMap_Index(), &g_zenv.vram[0x5000]);
   overworld_palette_aux_or_main = 0x200;
   Palette_Load_DungeonMapBG();
   Palette_Load_DungeonMapSprite();
@@ -2207,7 +2364,7 @@ void Module0E_03_01_00_PrepMapGraphics() {  // 8ae0e4
 
 void Module0E_03_01_01_DrawLEVEL() {  // 8ae1a4
   // Display FLOOR instead of MAP
-  int i = kDungMap_Tab0[cur_palace_index_x2 >> 1] >> 1;
+  int i = kDungMap_Tab0[DungeonMap_Index()] >> 1;
   if (i >= 0) {
     uint8 *dst = (uint8 *)&vram_upload_data[0];
     dst[32] = 0xff;
@@ -2224,7 +2381,7 @@ void Module0E_03_01_01_DrawLEVEL() {  // 8ae1a4
 
 void Module0E_03_01_02_DrawFloorsBackdrop() {  // 8ae1f3
   int offs = 0;
-  uint16 t5 = kDungMap_Tab5[cur_palace_index_x2 >> 1];
+  uint16 t5 = kDungMap_Tab5[DungeonMap_Index()];
   if (t5 & 0x100) {
     for (int i = 0; i < 21; i++)
       vram_upload_data[offs++] = kDungMap_Tab6[i];
@@ -2277,7 +2434,7 @@ loop2:
 void Module0E_03_01_03_DrawRooms() {  // 8ae384
   dungmap_var2 = 0;
   dungmap_idx = 0;
-  uint8 t = -(kDungMap_Tab5[cur_palace_index_x2 >> 1] & 0xf);
+  uint8 t = -(kDungMap_Tab5[DungeonMap_Index()] & 0xf);
   if (WORD(dung_cur_floor) != t) {
     dungmap_cur_floor = dung_cur_floor;
   } else {
@@ -2325,6 +2482,14 @@ void DungeonMap_DrawFloorNumbersByRoom(uint16 pd, uint16 r8) {  // 8ae4f9
   int t = ((0x35e + pd) & 0xfff) >> 1;
   uint16 q1 = (dungmap_cur_floor & 0x80) ? 0x1F1C : kDungMap_Tab16[dungmap_cur_floor & 0xf];
   uint16 q2 = (dungmap_cur_floor & 0x80) ? kDungMap_Tab16[(uint8)~dungmap_cur_floor] : 0x1F1D;
+  if (HudLang_FrenchFloors() && !(dungmap_cur_floor & 0x80)) {
+    // French: RC, then 1e, 2e... (and -1 under the ground)
+    int f = dungmap_cur_floor & 0xf;
+    q1 = f ? kDungMap_Tab16[f - 1] : 0x1F1C;
+    q2 = f ? 0x1F18 : 0x1F1D;
+  } else if (HudLang_FrenchFloors()) {
+    q1 = 0x1F17;
+  }
   messaging_buf[t+0] = q1 & r8;
   messaging_buf[t+1] = q2 & r8;
 }
@@ -2337,8 +2502,8 @@ void DungeonMap_DrawDungeonLayout(int pd) {  // 8ae579
 // One row (i) of the rooms of a floor: 2x2 tile entries per room, rows of
 // stride entries (the floor number is passed: the modern map reads any floor)
 static void DungeonMap_RoomTilesRow(int floor, int i, uint16 *dst, int stride) {  // 8ae5bc
-  uint16 t5 = kDungMap_Tab5[cur_palace_index_x2 >> 1];
-  int dungmask = kUpperBitmasks[cur_palace_index_x2 >> 1];
+  uint16 t5 = kDungMap_Tab5[DungeonMap_Index()];
+  bool have_map = DungeonMap_HaveMap(DungeonMap_Index());
 
   for (int j = 0; j < 5; j++, dst += 2) {
     int r14 = (uint8)(floor + (t5 & 0xf));
@@ -2359,7 +2524,7 @@ static void DungeonMap_RoomTilesRow(int floor, int i, uint16 *dst, int stride) {
     if (r12 != 0xB00 && (r14 & 8) == 0) {
       if (!(r12 & 0x1000)) {
         r12 = 0x400;
-      } else if (link_dungeon_map & dungmask) {
+      } else if (have_map) {
         av = (r12 & ~0x1c00) | 0xc00;
         goto write_3;
       } else {
@@ -2368,7 +2533,7 @@ static void DungeonMap_RoomTilesRow(int floor, int i, uint16 *dst, int stride) {
     } else {
       r12 = 0;
     }
-    av = ((link_dungeon_map & dungmask) || (r14 & 8)) ? r12 + r12_org : 0xb00;
+    av = (have_map || (r14 & 8)) ? r12 + r12_org : 0xb00;
   write_3:
     dst[0] = av;
 
@@ -2376,7 +2541,7 @@ static void DungeonMap_RoomTilesRow(int floor, int i, uint16 *dst, int stride) {
     if (r12 != 0xB00 && (r14 & 4) == 0) {
       if (!(r12 & 0x1000)) {
         r12 = 0x400;
-      } else if (link_dungeon_map & dungmask) {
+      } else if (have_map) {
         av = (r12 & ~0x1c00) | 0xc00;
         goto write_4;
       } else {
@@ -2385,7 +2550,7 @@ static void DungeonMap_RoomTilesRow(int floor, int i, uint16 *dst, int stride) {
     } else {
       r12 = 0;
     }
-    av = ((link_dungeon_map & dungmask) || (r14 & 4)) ? r12 + r12_org : 0xb00;
+    av = (have_map || (r14 & 4)) ? r12 + r12_org : 0xb00;
   write_4:
     dst[1] = av;
 
@@ -2393,7 +2558,7 @@ static void DungeonMap_RoomTilesRow(int floor, int i, uint16 *dst, int stride) {
     if (r12 != 0xB00 && (r14 & 2) == 0) {
       if (!(r12 & 0x1000)) {
         r12 = 0x400;
-      } else if (link_dungeon_map & dungmask) {
+      } else if (have_map) {
         av = (r12 & ~0x1c00) | 0xc00;
         goto write_5;
       } else {
@@ -2402,7 +2567,7 @@ static void DungeonMap_RoomTilesRow(int floor, int i, uint16 *dst, int stride) {
     } else {
       r12 = 0;
     }
-    av = ((link_dungeon_map & dungmask) || (r14 & 2)) ? r12 + r12_org : 0xb00;
+    av = (have_map || (r14 & 2)) ? r12 + r12_org : 0xb00;
   write_5:
     dst[stride] = av;
 
@@ -2410,7 +2575,7 @@ static void DungeonMap_RoomTilesRow(int floor, int i, uint16 *dst, int stride) {
     if (r12 != 0xB00 && (r14 & 1) == 0) {
       if (!(r12 & 0x1000)) {
         r12 = 0x400;
-      } else if (link_dungeon_map & dungmask) {
+      } else if (have_map) {
         av = (r12 & ~0x1c00) | 0xc00;
         goto write_6;
       } else {
@@ -2419,7 +2584,7 @@ static void DungeonMap_RoomTilesRow(int floor, int i, uint16 *dst, int stride) {
     } else {
       r12 = 0;
     }
-    av = ((link_dungeon_map & dungmask) || (r14 & 1)) ? r12 + r12_org : 0xb00;
+    av = (have_map || (r14 & 1)) ? r12 + r12_org : 0xb00;
   write_6:
     dst[stride + 1] = av;
   }
@@ -2432,7 +2597,7 @@ void DungeonMap_DrawSingleRowOfRooms(int i, int arg_x) {
 // Modern dungeon map (hd_inv.c): what the original map shows, read for any
 // floor. Floors of the dungeon: lowest and highest (0 = 1F, -1 = B1)
 void DungeonMap_FloorRange(int *lo, int *hi) {
-  uint16 t5 = kDungMap_Tab5[cur_palace_index_x2 >> 1];
+  uint16 t5 = kDungMap_Tab5[DungeonMap_Index()];
   *lo = -(t5 & 0xf);
   *hi = (t5 >> 4 & 0xf) - 1;
 }
@@ -2446,27 +2611,67 @@ void DungeonMap_FloorTiles(int floor, uint16 *out) {
 // Link on the map of his floor (pixels of the 80x80 floor), as in
 // DungeonMap_DrawRoomMarkers
 bool DungeonMap_LinkSpot(int *x, int *y) {
-  int dung = cur_palace_index_x2 >> 1;
+  int col, row;
+  if (!DungeonMap_LinkRoom(&col, &row))
+    return false;
+  *x = col * 16 + ((link_x_coord & 0x1e0) >> 5);
+  *y = row * 16 + ((link_y_coord & 0x1e0) >> 5);
+  return true;
+}
+
+// Column and row (0-4) of Link's room on the map of his floor, as in
+// DungeonMap_DrawRoomMarkers
+bool DungeonMap_LinkRoom(int *col, int *row) {
+  return DungeonMap_LinkRoomOnFloor((int8)dung_cur_floor, col, row);
+}
+
+bool DungeonMap_LinkRoomOnFloor(int floor, int *col, int *row) {
+  int dung = DungeonMap_Index();
   uint16 room = dungeon_room_index;
   for (int i = 0; i != 3; i++) {
     if (room == kDungMap_Tab21[i])
       room = kDungMap_Tab22[i];
   }
-  const uint8 *curp = GetDungmapFloorLayout() + (uint8)((kDungMap_Tab5[dung] & 0xf) + dung_cur_floor) * 25;
+  const uint8 *curp = GetDungmapFloorLayout() + (uint8)((kDungMap_Tab5[dung] & 0xf) + floor) * 25;
   for (int i = 0; i < 25; i++) {
     if (curp[i] == (uint8)room) {
-      *x = (i % 5) * 16 + ((link_x_coord & 0x1e0) >> 5);
-      *y = (i / 5) * 16 + ((link_y_coord & 0x1e0) >> 5);
+      *col = i % 5;
+      *row = i / 5;
       return true;
     }
   }
   return false;
 }
 
+// The floor of Link's room, also while the game has not counted it yet:
+// falling through a pit the new room is on the screen while the fade in
+// runs, and dung_cur_floor goes down only at its end (Module07_07_0F_FallingFadeIn)
+bool DungeonMap_LinkRoomAnyFloor(int *floor, int *col, int *row) {
+  *floor = (int8)dung_cur_floor;
+  if (DungeonMap_LinkRoomOnFloor(*floor, col, row))
+    return true;
+  int lo, hi;
+  DungeonMap_FloorRange(&lo, &hi);
+  for (int f = hi; f >= lo; f--) {
+    if (f != *floor && DungeonMap_LinkRoomOnFloor(f, col, row)) {
+      *floor = f;
+      return true;
+    }
+  }
+  return false;
+}
+
+// Link is in the room of the boss of the dungeon (the room of the skull of
+// the map, DungeonMap_DrawBossIcon)
+bool DungeonMap_InBossRoom(void) {
+  int dung = DungeonMap_Index();
+  return kDungMap_Tab28[dung] >= 0 && (uint8)dungeon_room_index == kDungMap_Tab25[dung];
+}
+
 // The boss icon (compass, boss not beaten): its floor and the top left of
 // the icon on that floor, as in DungeonMap_DrawBossIcon
 bool DungeonMap_BossSpot(int *floor, int *x, int *y) {
-  int dung = cur_palace_index_x2 >> 1;
+  int dung = DungeonMap_Index();
   if (save_dung_info[kDungMap_Tab25[dung]] & 0x800 || !(link_compass & kUpperBitmasks[dung]) || kDungMap_Tab28[dung] < 0)
     return false;
   int f = (int8)kDungMap_Tab28[dung];
@@ -2484,7 +2689,7 @@ bool DungeonMap_BossSpot(int *floor, int *x, int *y) {
 }
 
 void DungeonMap_DrawRoomMarkers() {  // 8ae823
-  int dung = cur_palace_index_x2 >> 1;
+  int dung = DungeonMap_Index();
   uint8 t5 = (kDungMap_Tab5[dung] & 0xf);
   uint8 floor1 = t5 + dung_cur_floor;
 
@@ -2541,6 +2746,11 @@ void DungeonMap_HandleInputAndSprites() {  // 8ae954
 }
 
 static inline bool WantExitDungeonMap() {
+  // GbaMinorFixes: B, the sword, closes the map too, as on the GBA
+  if ((enhanced_features0 & kFeatures0_GbaMinorFixes) && (filtered_joypad_H & kJoypadH_B)) {
+    Joypad_IgnoreUntilReleased(0, kJoypadH_B);
+    return true;
+  }
   if (hud_cur_item_x != 0)
     return filtered_joypad_H & 0x20;  // Select
   else
@@ -2569,8 +2779,8 @@ void DungeonMap_HandleMovementInput() {  // 8ae979
 }
 
 void DungeonMap_HandleFloorSelect() {  // 8ae986
-  uint8 r2 = (kDungMap_Tab5[cur_palace_index_x2 >> 1] >> 4 & 0xf);
-  uint8 r3 = (kDungMap_Tab5[cur_palace_index_x2 >> 1] & 0xf);
+  uint8 r2 = (kDungMap_Tab5[DungeonMap_Index()] >> 4 & 0xf);
+  uint8 r3 = (kDungMap_Tab5[DungeonMap_Index()] & 0xf);
   if (r2 + r3 < 3 || dungmap_var2 || !(joypad1H_last & 0xc))
     return;
   dungmap_cur_floor &= 0xff;
@@ -2611,7 +2821,7 @@ void DungeonMap_ScrollFloors() {  // 8aea7f
 }
 
 void DungeonMap_DrawSprites() {  // 8aeab2
-  int dung = cur_palace_index_x2 >> 1;
+  int dung = DungeonMap_Index();
   uint8 r2 = (kDungMap_Tab5[dung] & 0xf);
   uint8 floor = r2 + dung_cur_floor;
 
@@ -2629,7 +2839,7 @@ void DungeonMap_DrawSprites() {  // 8aeab2
 }
 
 void DungeonMap_DrawLinkPointing(int spr_pos, uint8 r2, uint8 r3) {  // 8aeaf0
-  int dung = cur_palace_index_x2 >> 1;
+  int dung = DungeonMap_Index();
   uint8 t5 = kDungMap_Tab5[dung];
   if (4 - r2 >= 0) {
     r3 += 4 - r2;
@@ -2659,8 +2869,8 @@ int DungeonMap_DrawLocationMarker(int spr_pos, uint16 r14) {  // 8aeba8
 }
 
 int DungeonMap_DrawFloorNumberObjects(int spr_pos) {  // 8aec0a
-  uint8 r2 = (kDungMap_Tab5[cur_palace_index_x2 >> 1] >> 4 & 0xf);
-  uint8 r3 = (kDungMap_Tab5[cur_palace_index_x2 >> 1] & 0xf);
+  uint8 r2 = (kDungMap_Tab5[DungeonMap_Index()] >> 4 & 0xf);
+  uint8 r3 = (kDungMap_Tab5[DungeonMap_Index()] & 0xf);
   uint8 yv = 7;
   if (r2 + r3 != 8 && r2 < 4) {
     yv = 6;
@@ -2676,8 +2886,18 @@ int DungeonMap_DrawFloorNumberObjects(int spr_pos) {  // 8aec0a
   r2--;
   r3 = -r3;
   do {
-    SetOamPlain(&oam_buf[spr_pos + 0], 0x30, r4, sign8(r2) ? 0x1c : kDungMap_Tab34[r2], 0x3d, 0);
-    SetOamPlain(&oam_buf[spr_pos + 1], 0x38, r4, sign8(r2) ? kDungMap_Tab34[r2 ^ 0xff] : 0x1d, 0x3d, 0);
+    uint8 left = sign8(r2) ? 0x1c : kDungMap_Tab34[r2], right = sign8(r2) ? kDungMap_Tab34[r2 ^ 0xff] : 0x1d;
+    if (HudLang_FrenchFloors()) {
+      // the French version: -1 under the ground, RC (rez-de-chaussee), 1e
+      if (sign8(r2))
+        left = 0x17;
+      else if (r2 == 0)
+        left = 0x1c, right = 0x1d;
+      else
+        left = kDungMap_Tab34[r2 - 1], right = 0x18;
+    }
+    SetOamPlain(&oam_buf[spr_pos + 0], 0x30, r4, left, 0x3d, 0);
+    SetOamPlain(&oam_buf[spr_pos + 1], 0x38, r4, right, 0x3d, 0);
     r4 += 16;
   } while (spr_pos += 2, r2-- != r3);
   return spr_pos;
@@ -2685,7 +2905,7 @@ int DungeonMap_DrawFloorNumberObjects(int spr_pos) {  // 8aec0a
 
 void DungeonMap_DrawFloorBlinker() {  // 8aeccf
   uint8 floor = dungmap_cur_floor;
-  uint8 t5 = kDungMap_Tab5[cur_palace_index_x2 >> 1];
+  uint8 t5 = kDungMap_Tab5[DungeonMap_Index()];
   uint8 flag = ((t5 >> 4 & 0xf) + (t5 & 0xf) != 1);
   floor -= flag;
   uint8 r0;
@@ -2717,7 +2937,7 @@ void DungeonMap_DrawFloorBlinker() {  // 8aeccf
 }
 
 int DungeonMap_DrawBossIcon(int spr_pos) {  // 8aede4
-  int dung = cur_palace_index_x2 >> 1;
+  int dung = DungeonMap_Index();
   if (save_dung_info[kDungMap_Tab25[dung]] & 0x800 || !(link_compass & kUpperBitmasks[dung]) || kDungMap_Tab28[dung] < 0)
     return spr_pos;
   spr_pos = DungeonMap_DrawBossIconByFloor(spr_pos);
@@ -2729,7 +2949,7 @@ int DungeonMap_DrawBossIcon(int spr_pos) {  // 8aede4
 }
 
 int DungeonMap_DrawBossIconByFloor(int spr_pos) {  // 8aee95
-  int dung = cur_palace_index_x2 >> 1;
+  int dung = DungeonMap_Index();
   uint8 t5 = kDungMap_Tab5[dung];
   uint8 r2 = t5 & 0xf;
   uint8 r3 = r2 + kDungMap_Tab28[dung];
@@ -3242,7 +3462,8 @@ uint8 *Text_WritePlayerName(uint8 *p) {  // 8ec5b3
   for (int i = 0; i < 6; i++) {
     uint8 *pp = &g_zenv.sram[0x3d9 + offs + i * 2];
     uint16 a = WORD(*pp);
-    p[i] = Text_FilterPlayerNameCharacters(a & 0xf | (a >> 1) & 0xf0);
+    // also the accented letters of the French and German naming screens
+    p[i] = NameFile_DialogueChar(a);
   }
   int i = 6;
   while (i && p[i - 1] == 0x59)
@@ -3680,14 +3901,50 @@ void RenderText_Draw_Choose2HiOr3() {  // 8ece83
   }
 }
 
+// GbaMinorFixes: in the continue / save and quit menu B, the sword, cancels
+// as on the GBA: back to the game whatever the choice. A, X, Y and Start
+// still take the choice
+static void SaveMenu_SwordCancels(void) {
+  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes) || main_module_index != 14 ||
+      submodule_index != 11 || !(filtered_joypad_H & kJoypadH_B))
+    return;
+  choice_in_multiselect_box = 0;
+  Joypad_IgnoreUntilReleased(0, kJoypadH_B);
+}
+
+// GbaMinorFixes in the continue / save and quit menu
+static bool SaveMenu_AsGba(void) {
+  return (enhanced_features0 & kFeatures0_GbaMinorFixes) && main_module_index == 14 &&
+         submodule_index == 11;
+}
+
+// The keys that take the choice in a menu of choices. GbaMinorFixes: in the
+// continue / save and quit menu also Select, the key that opens it, as Start
+// there on the GBA (on "Continue" it so closes the menu)
+static uint8 ChoiceKeys(void) {
+  return SaveMenu_AsGba() ? 0xd0 | kJoypadH_Select : 0xd0;
+}
+
+// The choice taken in a menu of choices. GbaMinorFixes: back to the game from
+// the continue / save and quit menu the GBA has no confirming sound, only its
+// closing one when the box is gone (Module0E_0B_SaveMenu); saving keeps the
+// SNES sound alone
+static void ChoiceTaken(void) {
+  SaveMenu_SwordCancels();
+  if (!SaveMenu_AsGba() || choice_in_multiselect_box != 0)
+    sound_effect_1 = 43;
+  if (SaveMenu_AsGba() && (filtered_joypad_H & kJoypadH_Select))
+    Joypad_IgnoreUntilReleased(0, kJoypadH_Select);  // held, it would open the menu again
+  text_render_state = 4;
+}
+
 void RenderText_Draw_Choose3() {  // 8ecef7
   uint8 y;
   if (text_wait_countdown2 != 0) {
-    if (--text_wait_countdown2 == 1)
-      sound_effect_2 = 36;
-  } else if ((y = filtered_joypad_L & 0xc0 | filtered_joypad_H) & 0xd0) {
-    sound_effect_1 = 43;
-    text_render_state = 4;
+    if (--text_wait_countdown2 == 1 && !SaveMenu_AsGba())
+      sound_effect_2 = 36;  // GbaMinorFixes: the GBA's opening sound instead
+  } else if ((y = filtered_joypad_L & 0xc0 | filtered_joypad_H) & ChoiceKeys()) {
+    ChoiceTaken();
   } else if (y & 12) {
     int choice = choice_in_multiselect_box;
     if (y & 8)
@@ -3706,11 +3963,10 @@ void RenderText_Draw_Choose3() {  // 8ecef7
 void RenderText_Draw_Choose1Or2() {  // 8ecf72
   uint8 y;
   if (text_wait_countdown2 != 0) {
-    if (--text_wait_countdown2 == 1)
-      sound_effect_2 = 36;
-  } else if ((y = filtered_joypad_L & 0xc0 | filtered_joypad_H) & 0xd0) {
-    sound_effect_1 = 43;
-    text_render_state = 4;
+    if (--text_wait_countdown2 == 1 && !SaveMenu_AsGba())
+      sound_effect_2 = 36;  // GbaMinorFixes: the GBA's opening sound instead
+  } else if ((y = filtered_joypad_L & 0xc0 | filtered_joypad_H) & ChoiceKeys()) {
+    ChoiceTaken();
   } else if (y & 12) {
     int t = y & 8 ? 0 : 1;
     if (choice_in_multiselect_box == t)
@@ -3944,4 +4200,6 @@ void DisplaySelectMenu() {
   submodule_index = 11;
   saved_module_for_menu = main_module_index;
   main_module_index = 14;
+  if (enhanced_features0 & kFeatures0_GbaMinorFixes)
+    HdChime_SaveMenuOpen();  // as on GBA
 }

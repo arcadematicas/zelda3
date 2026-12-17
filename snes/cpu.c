@@ -1670,7 +1670,9 @@ RESTART:
       break;
     }
     case 0x80: { // bra rel
-      cpu->pc += (int8_t) cpu_readOpcode(cpu);
+      // the read moves pc: before the sum, whose order is up to the compiler
+      int8_t rel = (int8_t) cpu_readOpcode(cpu);
+      cpu->pc += rel;
       break;
     }
     case 0x81: { // sta idx
@@ -1680,7 +1682,9 @@ RESTART:
       break;
     }
     case 0x82: { // brl rll
-      cpu->pc += (int16_t) cpu_readOpcodeWord(cpu);
+      // the read moves pc: before the sum, whose order is up to the compiler
+      int16_t rel = (int16_t) cpu_readOpcodeWord(cpu);
+      cpu->pc += rel;
       break;
     }
     case 0x83: { // sta sr

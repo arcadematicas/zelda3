@@ -57,6 +57,7 @@ void Do3To4High(uint16 *vram_ptr, const uint8 *decomp_addr);
 void Do3To4Low(uint16 *vram_ptr, const uint8 *decomp_addr);
 void LoadSpriteGraphics(uint16 *vram_ptr, int gfx_pack, uint8 *decomp_addr);
 void LoadBackgroundGraphics(uint16 *vram_ptr, int gfx_pack, int slot, uint8 *decomp_addr);
+void LoadDoorTransitionBgSheets(void);
 void LoadCommonSprites();
 int Decomp_spr(uint8 *dst, int gfx);
 int Decomp_bg(uint8 *dst, int gfx);
@@ -194,6 +195,8 @@ uint8 GbaFlash_RainBlend(void);
 uint8 GbaFlash_RainLevel(void);
 // Notte dell'inizio come il GBA: colore della fusione (Ppu.gbaTint), 0 se no
 uint16 GbaFlash_NightTint(void);
+// and its weights (Ppu.gbaTintA, gbaTintB): it fades as Link wakes up
+void GbaFlash_NightWeights(uint8 *violet, uint8 *scene);
 // Numero scelto nella mappa dell'uccello: attributi dello sprite (palette)
 uint8 GbaFlash_FluteNumberFlags(void);
 

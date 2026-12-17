@@ -73,6 +73,15 @@ struct Ppu {
   uint8_t objShowF0[128];
   // Sprite sempre davanti agli strati (mentre il fondale arriva da altrove)
   bool objOnTop;
+  // Color math on the sprites of every palette, not only 4-7 (the dark rooms
+  // of the GBA palace cover all the sprites with their darkness)
+  bool objMathAll;
+  // Sprites ordered as on the GBA: where two overlap, the one with the higher
+  // priority is in front, the OAM slot decides only between equal ones (the
+  // SNES takes the first slot, then its priority puts it under the
+  // backgrounds: a piece in front with priority 0 hid a boss behind it),
+  // and with no limit of sprites on a line
+  bool objPrioGba;
   // Sprite-only copies (hd_world.c): each pixel also carries its priority
   // level in bits 28-31 (bits 12-15 of the z-buffer: 2, 6, 10 or 14), to put
   // it behind the high-priority tiles of the backgrounds drawn elsewhere
@@ -80,9 +89,15 @@ struct Ppu {
   // Cifre al massimo dell'HUD (BG3, palette 5, caselle 0x90-0x99): il colore 2
   // diventa il colore cgram[0x10], che nessuno strato mostra (vedi zelda_rtl.c)
   bool bg3MaxDigits;
+  // BG3 characters drawn with colours chosen one by one (hud.c: the swords of
+  // the Palace of the Four Swords in the item menu): a character in
+  // [bg3RemapFirst, bg3RemapFirst + bg3RemapCount) shows its colour v (1-3)
+  // with the CGRAM entry bg3RemapIdx[palette of the tile][v]. 0 = off
+  uint16_t bg3RemapFirst, bg3RemapCount;
+  uint8_t bg3RemapIdx[8][4];
   // HUD classico diviso ai lati dello schermo largo (hd_hud.c): 0 = spento,
   // altrimenti la larghezza di ogni fascia laterale (vedi PpuHudSplitSrc)
-  uint8_t hudSplitExt;
+  int16_t hudSplitExt;
   // distanza dell'HUD diviso dai due bordi (quella dell'HUD moderno)
   // empty pixels left and right of the split HUD (those of the original HUD)
   uint8_t hudSplitMargin, hudSplitMarginR;
@@ -94,6 +109,10 @@ struct Ppu {
   bool hudGba;
   // width of the counters in the map from x 64 (up to the last used tile)
   uint8_t hudGbaCountersW;
+  // 4 rupee digits in the classic HUD (Carry more rupees): the counters row
+  // is one tile wider; the rupee icon is drawn 4 px to the left, centred on
+  // the digits, and the other counters closer together (PpuHudRupeeSrc)
+  bool hudRupeesWide;
   // rows the GBA HUD pieces go down beyond the scroll of BG3 (START menu)
   uint8_t hudGbaDrop;
   // BG3 (the layer of the original HUD) shown on each line of the main
@@ -109,6 +128,35 @@ struct Ppu {
   uint8_t *objShadowOut;
   int objShadowStride;
   uint8_t objShadowLine[kPpuXPixels];
+  // Floor map (hd_fx.c): where a BG1/BG2 tile won the pixel, 1 with low
+  // priority (the floor), 2 with high priority: both cover the sprites of
+  // the lower floor (priority 0 and 1). Per pixel of the frame
+  // (floorCoverStride a row); NULL: not needed. A sprite pixel covered by
+  // the floor (1) casts no soft shadow either. Written only
+  // by floorCoverOwner: the copies of the PPU (hd_world.c) keep the pointer
+  uint8_t *floorCoverOut;
+  int floorCoverStride;
+  struct Ppu *floorCoverOwner;
+  // GBA night (gbaTint) laid over the finished picture instead (HdFx_Veil*):
+  // the pixels it covers keep their colour and are set to 1 here (rows of
+  // gbaTintStride bytes). NULL: mixed here. Only the PPU gbaTintOwner sets
+  // the bytes, a copy of it leaves them
+  uint8_t *gbaTintMask;
+  int gbaTintStride;
+  struct Ppu *gbaTintOwner;
+  // 3:2 and 16:10 (hd_view.c): BG3 stays out of the frame and the lines
+  // with it are drawn here too (packed rows). Only for the PPU bg3OutOwner, as
+  // above. bg3OutHide: the line is being drawn without BG3
+  uint8_t *bg3Out;
+  struct Ppu *bg3OutOwner;
+  bool bg3OutHide;
+  // the classic HUD in bg3Out is laid out on the width of the part shown:
+  // bg3OutHudExt more on each side than the 256 of the map (-8 = 240 wide),
+  // bg3OutHudBoxRow as hudBoxRow.
+  // bg3OutHudTop: for its lines, the screen line the map starts at
+  bool bg3OutHud, bg3OutHudBoxRow;
+  int16_t bg3OutHudExt;
+  int16_t bg3OutHudTop[240];
   // Ghiaccio (hd_fx.c): le voci OAM con objIce si disegnano con i blu dei
   // nemici congelati (palette 2), ogni colore v sostituito da iceRemap[objIce - 1][v]
   // (objIce - 1: the sprite palette whose brightness picks the blue)
@@ -271,6 +319,8 @@ struct Ppu {
   // colore fisso, il colore gbaTint (BGR555, 0 = spento) a 11/16 piu' la
   // scena a 10/16 (BLDALPHA 0x0a0b)
   uint16_t gbaTint;
+  // 11 and 10 at first (sixteenths), then they change as it fades
+  uint8_t gbaTintA, gbaTintB;
   uint8_t brightnessMultBlend[32 * 2];
   uint16_t cgram[0x100];
   uint8_t mosaicModulo[kPpuXPixels];

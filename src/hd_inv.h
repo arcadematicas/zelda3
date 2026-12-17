@@ -14,8 +14,12 @@ typedef struct Ppu Ppu;
 bool HdInv_Option(void);
 // Option on and START menu open during the game (also while it opens/closes)
 bool HdInv_Enabled(void);
+// The cursor is on a side arrow of the modern menu (A there changes page)
+bool HdInv_OnSideArrow(void);
+// The modern menu shows its map page
+bool HdInv_OnMapPage(void);
 // Pixels of BG3VOFS per frame while the menu opens and closes (the scroll of
-// the original menu only times the opening)
+// the original menu only times the opening); 8 with the original menu
 int HdInv_MenuStep(void);
 // From Hud_NormalMenu: page change and the Quest page; true = keys used
 bool HdInv_HandleInput(void);
@@ -41,5 +45,13 @@ bool HdInv_MapHandleInput(void);
 // From ZeldaDrawPpuFrame before the menu blur: keeps the game frame while
 // the map opens and puts it back while the map is on
 void HdInv_MapBackdrop(uint8 *pixels, int pitch, int width, int height);
+// Mini map in the bottom right corner (option ModernDungeonMap) while Link
+// plays in a dungeon; drawn by hd_hud.c with the HUD (same fades and
+// transitions), bri = brightness of the HUD (0-15);
+bool HdInv_MiniMapOn(void);
+// edge_r, edge_b: empty pixels right and below it, as the HUD shown; drop:
+// rows it has gone down with the START menu
+void HdInv_DrawMiniMap(uint8 *pixels, int pitch, int width, int height, int scale, int bri,
+                       int edge_r, int edge_b, int drop);
 
 #endif  // ZELDA3_HD_INV_H_

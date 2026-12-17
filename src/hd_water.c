@@ -27,6 +27,8 @@
 #include "variables.h"
 #include "dungeon.h"
 #include "snes/ppu.h"
+#include "hd_fspalace.h"
+#include "hd_trans.h"
 
 // The world the screen shows: at the start of a world change (portal, mirror)
 // the area index is already the new one while the old world is still drawn,
@@ -170,8 +172,15 @@ const uint8 *HdWater_AttrTable(void) {
 uint8 HdWater_DungAttr(int i, int wx, int wy) {
   i &= 0x1fff;
   int room = (wy >> 9 & 15) << 4 | (wx >> 9 & 15);
-  if (HdFx_DungeonPassing() && room == (g_attr_prev_room & 0xff) &&
-      room != (dungeon_room_index & 0xff))
+  // Vitreous' room: the tiles of his slime have the attributes of water,
+  // and the HD water drew a square of water over it
+  if (room == 0x90)
+    return 0;
+  // the room left is drawn in its square, the one beside the new room after
+  // a warp door (HdTrans_OldRoomSquare): its water vanished there
+  int sq = HdTrans_OldRoomSquare();
+  int prev = sq >= 0 ? sq : g_attr_prev_room & 0xff;
+  if (HdFx_DungeonPassing() && room == prev && room != (dungeon_room_index & 0xff))
     return g_attr_prev[i];
   // frozen water (hd_burn.c) is ice for the game: the HD water still flows
   // under the ice, and shows in the holes of the thaw
@@ -261,6 +270,10 @@ static float Noise(float x, float y) {
 }
 
 static uint32 g_water_rng = 0x9e3779b9u;  // (HdWater_RewindIO)
+// The area of the last frame of play outdoors, for the scroll to the next
+// one (left_area in HdWater_Apply). In the rewind and in quick saves: one
+// made during the scroll took the area of the session before
+static int s_rest_area = -1;
 static float Rand01(void) {
   uint32 s = g_water_rng;
   s ^= s << 13, s ^= s >> 17, s ^= s << 5;
@@ -642,18 +655,26 @@ static void ComputeAnimMask(void) {
   }
 }
 
-// Il pixel (x, y) dello schermo e' un pixel che cambia di una casella animata?
-static bool AnimWaterPixel(int x, int y, int cam_x, int cam_y, int ext) {
-  int wx = x - ext + cam_x, wy = y + cam_y;
+// The animated cell (g_cell_anim) under the pixel (x, y) of the screen, -1 if
+// none; in px, py the pixel of its tile, flips included
+static inline int AnimCellAt(int x, int y, int cam_x, int cam_y, int ext, int *px, int *py) {
   int cy, cx = CellXY(x, y, cam_x, cam_y, ext, &cy);
   if (cx < 0 || cy < 0 || cx >= kMaxCellsX || cy >= kMaxCellsY)
-    return false;
+    return -1;
   int a = g_cell_anim[cy][cx];
   if (a < 0)
+    return -1;
+  *px = (x - ext + cam_x) & 7, *py = (y + cam_y) & 7;
+  if (a & 0x100) *px = 7 - *px;
+  if (a & 0x200) *py = 7 - *py;
+  return a;
+}
+
+// Il pixel (x, y) dello schermo e' un pixel che cambia di una casella animata?
+static bool AnimWaterPixel(int x, int y, int cam_x, int cam_y, int ext) {
+  int px, py, a = AnimCellAt(x, y, cam_x, cam_y, ext, &px, &py);
+  if (a < 0)
     return false;
-  int px = wx & 7, py = wy & 7;
-  if (a & 0x100) px = 7 - px;
-  if (a & 0x200) py = 7 - py;
   return (g_anim_var[a & 0x1f][py] >> (7 - px) & 1) != 0;
 }
 
@@ -987,7 +1008,7 @@ static bool SameTint(uint32 a, uint32 b) {
 // (ShorePixels arriva a 48 pixel) con un alone di schiuma bianca
 static bool IsWaterTint(uint32 c);
 
-static void FindWaterColors(int n, int n_water, bool tint_only) {
+static void FindWaterColors(int n, int n_water, bool tint_only, bool prefer_tint) {
   uint32 col[kMaxColors];
   int cnt[kMaxColors], inner[kMaxColors], nc = 0, last = -1;
   for (int i = 0; i < n; i++) {
@@ -1014,13 +1035,24 @@ static void FindWaterColors(int n, int n_water, bool tint_only) {
   for (int j = 0; j < nc; j++)
     if (inner[j] * 10 < cnt[j] * 3)
       cnt[j] = 0;
+  // Dark World: with only a strip of water next to a cliff on screen, the
+  // cliff's dark base (211000) outnumbers the green water (005229) and became
+  // the first colour; the tint rule below then threw the green away and the
+  // water was painted almost black. The first colour must look like water
+  // when one of the frequent colours does
+  bool want_tint = false;
+  if (prefer_tint)
+    for (int j = 0; j < nc; j++)
+      if (cnt[j] > 0 && cnt[j] * 50 >= n_water && IsWaterTint(col[j]))
+        want_tint = true;
   g_num_water_colors = 0;
   g_water_min_luma = 1 << 30;
   int found[kMaxWaterColors];
   for (int k = 0; k < kMaxWaterColors; k++) {
     int best = -1;
     for (int j = 0; j < nc; j++)
-      if (cnt[j] > 0 && (best < 0 || cnt[j] > cnt[best]))
+      if (cnt[j] > 0 && (best < 0 || cnt[j] > cnt[best]) &&
+          !(want_tint && !g_num_water_colors && !IsWaterTint(col[j])))
         best = j;
     // solo i colori che fanno almeno il 2% dell'acqua
     if (best < 0 || cnt[best] * 50 < n_water)
@@ -1386,6 +1418,7 @@ typedef struct ClassJob {
   const uint8 *pixels;
   int pitch, w, cam_x, cam_y, ext;
   bool outdoors, falls, outside_area;
+  int left_area;  // area being scrolled away from (still on the screen), or -1
   bool stream;  // getto che scende nella vasca vuota (leva del Palazzo della Palude)
   bool hud_holes;  // ending: the place names are holes like the sprites
   int n_water[kHdParMaxParts], n_fall[kHdParMaxParts];
@@ -1466,7 +1499,8 @@ static void ClassifyRows(void *ctx, int part, int y0, int y1) {
         k[x] = 1, n_water++;  // acqua delle vasche
       } else if (cell == kCellBridge || (!outdoors && l <= 1 && FloodBridgeAt(x - ext + cam_x, y + cam_y))) {
         k[x] = 0;  // ponte: l'acqua passa sotto, non e' una riva
-      } else if (j->outside_area && !HdWorld_InsideCurrentArea(x - ext + cam_x, y + cam_y)) {
+      } else if (j->outside_area && !HdWorld_InsideCurrentArea(x - ext + cam_x, y + cam_y) &&
+                 !(j->left_area >= 0 && HdWorld_InsideArea(j->left_area, x - ext + cam_x, y + cam_y))) {
         k[x] = 0;  // fuori dall'area senza mondo continuo: nero, non e' una riva
       } else {
         // anche i pixel d'acqua delle caselle di riva (le onde animate dello
@@ -1517,16 +1551,9 @@ static void ClassifyRows(void *ctx, int part, int y0, int y1) {
 // il pixel e' nero (molto piu' scuro dell'acqua, non dei suoi colori e non
 // azzurro) e' riva: prima diventava acqua e la riva si staccava dai sassi
 static bool AnimPixelWaterish(int x, int y, int cam_x, int cam_y, int ext) {
-  int wx = x - ext + cam_x, wy = y + cam_y;
-  int cy, cx = CellXY(x, y, cam_x, cam_y, ext, &cy);
-  if (cx < 0 || cy < 0 || cx >= kMaxCellsX || cy >= kMaxCellsY)
-    return true;
-  int a = g_cell_anim[cy][cx];
+  int px, py, a = AnimCellAt(x, y, cam_x, cam_y, ext, &px, &py);
   if (a < 0)
     return true;
-  int px = wx & 7, py = wy & 7;
-  if (a & 0x100) px = 7 - px;
-  if (a & 0x200) py = 7 - py;
   int tile = a & 0x1f, pal = (a >> 10) & 7, s = 7 - px;
   for (int ph = 0; ph < 3; ph++) {
     int v = AnimTilePixel(ph, tile, py, s);
@@ -2347,6 +2374,8 @@ typedef struct PaintJob {
   int pitch, w, h, cam_x, cam_y, ext;
   float t;
   bool outdoors, see_floor, dark_shore;
+  float vflow_y;  // how far the water of effect 8 has run south (g_vflow_y)
+  bool old_vflow;  // the room left in a scroll has that current (g_old_vspeed)
 } PaintJob;
 
 // Il pavimento (BG2) nel punto del mondo, come lo disegnerebbe la PPU senza
@@ -2379,7 +2408,7 @@ static void PaintWaterRows(void *ctx, int part, int y0, int y1) {
   for (int y = y0; y < y1; y++) {
     uint32 *row = (uint32 *)(pixels + y * pitch);
     const uint32 *pre = g_pre + y * w;
-    float wy = (float)(y + cam_y);
+    float wy0 = (float)(y + cam_y);
     for (int x = 0; x < w; x++) {
       int i = y * w + x;
       if (g_kind[i] != 1)
@@ -2389,12 +2418,19 @@ static void PaintWaterRows(void *ctx, int part, int y0, int y1) {
       int s[6] = { ps[0] & 0xffff, ps[0] >> 16, ps[1] & 0xffff, ps[1] >> 16 & 0xff, ps[1] >> 24, ps[2] };
       float inv = 1.0f / (s[3] ? s[3] : 1);
       float br = s[0] * inv, bg = s[1] * inv, bb = s[2] * inv;
-      float wx = (float)(x - ext + cam_x);
+      float wx = (float)(x - ext + cam_x), wy = wy0;
       // nella corrente il disegno della superficie scorre (0.5 pixel per frame)
       int flow = j->outdoors ? 0 : FlowAt((int)wx, (int)wy);
       float px = wx;
       if (flow)
         wx -= flow * t * 0.5f;
+      // Water flowing south (room effect 8, Palace of the Four Swords): the
+      // surface runs down with the current (FsPalace_CurrentSpeed)
+      // (in a scroll the room left keeps its own current: its streaks went)
+      bool here = !HdFx_DungeonPassing() || InLoadedRoom((int)wx, (int)wy);
+      bool vflow = !j->outdoors && !flow && (here ? dung_hdr_collision_2 == 8 : j->old_vflow);
+      if (vflow)
+        wy -= j->vflow_y;
       float d = (float)g_dist[i] / kDistUnit;
       // quanta acqua c'e' nel quadrato della media (225 pixel), contando come
       // acqua la parte fuori dallo schermo: ai bordi dell'immagine il quadrato
@@ -2442,6 +2478,10 @@ static void PaintWaterRows(void *ctx, int part, int y0, int y1) {
         float sn = Noise(wx * (1 / 22.0f), wy * (1 / 3.5f)) * 0.7f + Noise(wx * (1 / 9.0f), wy * (1 / 2.5f) + 17) * 0.3f;
         float st = HdFx_Smooth(0.55f, 0.70f, sn) * 0.38f;
         r += (lr - r) * st, g += (lg - g) * st, b += (lb - b) * st;
+      } else if (vflow) {  // the same streaks, lengthwise along the current
+        float sn = Noise(wx * (1 / 3.5f), wy * (1 / 22.0f)) * 0.7f + Noise(wx * (1 / 2.5f) + 17, wy * (1 / 9.0f)) * 0.3f;
+        float st = HdFx_Smooth(0.55f, 0.70f, sn) * 0.38f;
+        r += (lr - r) * st, g += (lg - g) * st, b += (lb - b) * st;
       }
       // nei labirinti l'acqua profonda e' trasparente come nel gioco originale:
       // si vede il fondo, il pavimento senza l'acqua del gioco (FloorColor).
@@ -2449,9 +2489,14 @@ static void PaintWaterRows(void *ctx, int part, int y0, int y1) {
       if ((see_floor || (g_see_mixed && SeeFloorAt(i))) && s[5]) {
         // un po' scura: il fondo si intravede (meno limpida)
         float deepf = HdFx_Clamp01((float)(s[5] - s[4]) * inv), a = 0.35f * deepf, dark = 1 - 0.18f * deepf;
-        uint32 c = FloorColor((int)px, (int)wy);
-        if (c != kNoFloor)
-          r += ((c >> 16 & 0xff) - r) * a, g += ((c >> 8 & 0xff) - g) * a, b += ((c & 0xff) - b) * a;
+        uint32 c = FloorColor((int)px, (int)wy0);
+        // only the floor's light and shade, not its colour: the game's pixel
+        // has it already, and a brown floor turned the blue water grey
+        if (c != kNoFloor) {
+          float fl = (c >> 16 & 0xff) * 0.3f + (c >> 8 & 0xff) * 0.59f + (c & 0xff) * 0.11f;
+          float dl = (fl - (r * 0.3f + g * 0.59f + b * 0.11f)) * a;
+          r += dl, g += dl, b += dl;
+        }
         r *= dark, g *= dark, b *= dark;
       }
       // negli specchi d'acqua piccoli (fontane delle statue) le macchie non si
@@ -2564,6 +2609,13 @@ static bool FallLight(const uint8 *pixels, int pitch, int w, int h) {
 static uint8 g_last_frame;
 static int g_mist_place = -1;  // stanza o area della nebbia
 static uint32 g_time;  // frame di gioco con l'effetto attivo (anche nelle aree speciali)
+// How far the water of the current (room effect 8) has run south, in pixels:
+// 2 a frame, half a pixel while the torch slows it down, as Link is pushed.
+// It went one pixel a frame at all times
+static float g_vflow_y;
+// Speed of the current of the room being left (0 none), kept from before the
+// scroll: the new room's header takes its place as the scroll starts
+static float g_old_vspeed;
 
 void HdWater_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, int bias_y) {
   int mod;
@@ -2589,6 +2641,12 @@ void HdWater_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
   int step = HdFx_GameSteps(&g_last_frame);  // game frames since the last draw (turbo)
   g_time += step;
   float t = (float)g_time;
+  float vspeed = FsPalace_CurrentSpeed();
+  if (!player_is_indoors || !HdFx_DungeonPassing())
+    g_old_vspeed = vspeed;
+  else if (!vspeed)
+    vspeed = g_old_vspeed;
+  g_vflow_y = vspeed ? g_vflow_y + step * vspeed : 0;
   int ext = (width - 256) / 2;
   // (screen row 0 is background row 1, as in HdWorld_Composite)
   int cam_x = BG2HOFS_copy2 + bias_x, cam_y = BG2VOFS_copy2 + bias_y + 1;
@@ -2613,6 +2671,14 @@ void HdWater_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
   // col mondo non continuo oltre il bordo dell'area lo schermo e' nero: non
   // deve fare schiuma come una riva
   bool outside_area = mod == 9 && !HdWorld_Active() && overworld_screen_index < 0x80;
+  // While the screen scrolls from one area to the next the area index is
+  // already the new one, yet most of the screen still shows the area left:
+  // its pixels are not black, and its shore lost the foam (the SNES ripples
+  // came back) until the scroll was over
+  if (main_module_index == 9 && submodule_index == 0)
+    s_rest_area = overworld_screen_index;
+  int left_area = main_module_index == 9 && submodule_index != 0 && s_rest_area >= 0 &&
+      s_rest_area != overworld_screen_index ? s_rest_area : -1;
   // leva che accende l'acqua (Module07_0C, fase 10): la finestra dell'acqua
   // e' una colonna stretta che scende dalla bocca fino al fondo della vasca
   bool stream = !outdoors && main_module_index == 7 && submodule_index == 12 && subsubmodule_index == 10;
@@ -2620,7 +2686,7 @@ void HdWater_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
   // the place names of the ending (BG3, over the scene): the water goes on
   // under them as under the sprites, they made a shore and a hole in it
   bool hud_holes = HdFx_EndingScene() != 0;
-  ClassJob cj = { pixels, pitch, w, cam_x, cam_y, ext, outdoors, falls, outside_area, stream, hud_holes };
+  ClassJob cj = { pixels, pitch, w, cam_x, cam_y, ext, outdoors, falls, outside_area, left_area, stream, hud_holes };
   HdPar_For(ClassifyRows, &cj, h);
   g_spr_src_ready = false;  // g_spr is new: the first fill looks for the sources
   FillSpriteHoles(w, h);
@@ -2672,7 +2738,7 @@ void HdWater_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
   bool dist_done = n_water && see_floor;
   if (n_water) {
     ComputeDistance(w, h, 2, 3, dist_done ? 27 : 5);
-    FindWaterColors(w * h, n_water, !outdoors && !see_floor);
+    FindWaterColors(w * h, n_water, !outdoors && !see_floor, outdoors && DarkWorldShown());
   }
   if (n_water && !see_floor) {
     // nelle caselle d'acqua della riva i pixel che non sono acqua (linee della
@@ -2723,7 +2789,8 @@ void HdWater_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
   // 1 e 2: acqua
   if (g_num_see_through)
     SeeThroughLight(pixels, pitch, w, h);
-  PaintJob pj = { pixels, pitch, w, h, cam_x, cam_y, ext, t, outdoors, see_floor, dark_shore };
+  PaintJob pj = { pixels, pitch, w, h, cam_x, cam_y, ext, t, outdoors, see_floor, dark_shore, g_vflow_y,
+                  player_is_indoors && HdFx_DungeonPassing() && g_old_vspeed != 0 };
   HdPar_For(PaintWaterRows, &pj, h);
   if (g_num_see_through)
     AddSeeThroughSprites(pixels, pitch, w, h);
@@ -2815,7 +2882,7 @@ void HdWater_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
 // go back with the game; the same calls save and load
 void HdWater_RewindIO(SaveLoadFunc *func, void *ctx) {
 #define F(v) func(ctx, &v, sizeof(v));
-  F(g_water_rng) F(g_last_frame) F(g_time) F(g_mist_place)
+  F(g_water_rng) F(g_last_frame) F(g_time) F(g_mist_place) F(s_rest_area)
   F(g_mist) F(g_num_mist) F(g_base_x) F(g_base_y) F(g_num_bases) F(g_small_mist)
 #undef F
 }

@@ -234,6 +234,11 @@
     <ClCompile Include="src\hd_menu.c" />
     <ClCompile Include="src\hd_light.c" />
     <ClCompile Include="src\hd_burn.c" />
+    <ClCompile Include="src\hd_gbashop.c" />
+    <ClCompile Include="src\hd_lumber.c" />
+    <ClCompile Include="src\hd_stats.c" />
+    <ClCompile Include="src\hd_fspalace.c" />
+    <ClCompile Include="src\hd_fsending.c" />
     <ClCompile Include="src\hd_icegba.c" />
     <ClCompile Include="src\hud_it.c" />
     <ClCompile Include="src\screens_it.c" />
@@ -241,8 +246,11 @@
     <ClCompile Include="src\hd_water.c" />
     <ClCompile Include="src\hd_pit.c" />
     <ClCompile Include="src\hd_par.c" />
+    <ClCompile Include="src\hd_view.c" />
     <ClCompile Include="src\hd_cheats.c" />
     <ClCompile Include="src\hd_rumble.c" />
+    <ClCompile Include="src\hd_achieve.c" />
+    <ClCompile Include="src\hd_chime.c" />
     <ClCompile Include="src\hd_art.c" />
     <ClCompile Include="src\hd_hud.c" />
     <ClCompile Include="src\hd_inv.c" />

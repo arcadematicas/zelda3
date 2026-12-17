@@ -36,6 +36,10 @@ bool Host_HasShader();
 bool Host_ReloadShader();
 uint32 Host_GetPpuRenderFlags();
 void Host_SetPpuRenderFlags(uint32 flags);
+// Stretch and linear filtering of g_config applied at once
+void Host_ApplyScreenOptions(void);
+// Another GLSL shader at once (NULL = none), with OpenGL only
+void Host_SetShader(const char *path);
 void Host_ClearInputs();
 // game paused with the dimmed pause (HdMenu_Draw darkens the game, HUD and texts)
 bool Host_PauseDimmed();
@@ -61,8 +65,11 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale);
 
 // Mostra un breve messaggio in basso sullo schermo
 void HdMenu_ShowMessage(const char *msg);
-// Aviso de logro (prefijo traducido + titulo)
-void HdMenu_ShowAchievement(const char *title, uint32_t id);
+// An achievement just unlocked (hd_achieve.c): a card on the left under the
+// magic bar with its name, one after the other, with the chime of a secret found
+void HdMenu_ShowAchievement(const char *name);
+// Aviso local de RetroAchievements (prefijo traducido + titulo + badge)
+void HdMenu_ShowRAAchievement(const char *title, uint32_t id);
 // Rewind key held (main.c): a card says so while the game goes back
 void HdMenu_SetRewinding(bool on);
 // Suggerimenti dei tasti accesi e disegnabili (solo con le fasce del 16:9 o 16:10)
@@ -72,12 +79,15 @@ bool HdMenu_ButtonHintsOn(void);
 void HdMenu_ShowDungeonName(void);
 // Name of dungeon d (cur_palace_index_x2 / 2), NULL out of range
 const char *HdMenu_DungeonName(int d);
-// Scritta del dungeon visibile: i nemici restano fermi finche' Link non si muove
+// Scritta del dungeon visibile
 bool HdMenu_FreezeEnemies(void);
+// Dungeon name on the screen (or just removed): the game is paused as for a
+// text message, as on GBA (Module07_Dungeon)
+bool HdMenu_DungeonNamePause(void);
 // The last button pressed was on a pad (not on the keyboard)
 bool HdMenu_LastInputPad(void);
-// Input del fotogramma con la scritta del dungeon: tutto fermo, il primo tasto
-// toglie solo la scritta
+// Input del fotogramma con la scritta del dungeon: as on GBA any button pressed
+// removes it
 int HdMenu_FilterInput(int inputs);
 
 // Da chiamare dopo ogni frame di gioco (con l'audio bloccato)

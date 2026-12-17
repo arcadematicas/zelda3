@@ -9,6 +9,7 @@
 #include "hd_menu.h"
 #include "hd_fx.h"
 #include "hd_triforce.h"
+#include "hd_view.h"
 
 #define CODE(...) #__VA_ARGS__
 
@@ -20,7 +21,7 @@ static unsigned int g_program, g_VAO, g_VBO;
 static GlTextureWithSize g_texture;
 static GlslShader *g_glsl_shader;
 static bool g_opengl_es;
-static unsigned int g_overlay_texture, g_tri_texture;
+static unsigned int g_overlay_texture, g_tri_texture, g_ui_texture, g_veil_texture;
 
 static void GL_APIENTRY MessageCallback(GLenum source,
                 GLenum type,
@@ -39,6 +40,28 @@ static void GL_APIENTRY MessageCallback(GLenum source,
     Die("OpenGL error!\n");
 }
 
+// The pictures are BGRA in memory. OpenGL ES has no such format (only an
+// extension, with its own rules: some drivers refused it and the screen stayed
+// black), so there they are sent as RGBA and the texture swaps red and blue
+// when it is read. The alpha stays: it is the layer of each pixel (shaders)
+#ifndef GL_TEXTURE_SWIZZLE_R
+#define GL_TEXTURE_SWIZZLE_R 0x8E42
+#define GL_TEXTURE_SWIZZLE_B 0x8E44
+#endif
+static void TexImageBgra(int width, int height, const void *pixels, bool same_size) {
+  uint format = g_opengl_es ? GL_RGBA : GL_BGRA;
+  uint type = g_opengl_es ? GL_UNSIGNED_BYTE : GL_UNSIGNED_INT_8_8_8_8_REV;
+  if (same_size) {
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, format, type, pixels);
+    return;
+  }
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, format, type, pixels);
+  if (g_opengl_es) {
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_BLUE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED);
+  }
+}
+
 static bool OpenGLRenderer_Init(SDL_Window *window) {
   g_window = window;
   SDL_GLContext context = SDL_GL_CreateContext(window);
@@ -50,13 +73,17 @@ static bool OpenGLRenderer_Init(SDL_Window *window) {
 
   if (!g_opengl_es) {
     if (!ogl_IsVersionGEQ(3, 3))
-      Die("You need OpenGL 3.3");
+      DieCode("opengl", NULL, "You need OpenGL 3.3");
   } else {
     int majorVersion = 0, minorVersion = 0;
     SDL_GL_GetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, &majorVersion);
     SDL_GL_GetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, &minorVersion);
     if (majorVersion < 3)
-      Die("You need OpenGL ES 3.0");
+      DieCode("opengl", NULL, "You need OpenGL ES 3.0");
+    // OpenGL ES converts to sRGB by itself when the window is of that kind, and
+    // the picture came out washed out: its colors are already sRGB
+    if (SDL_GL_ExtensionSupported("GL_EXT_sRGB_write_control"))
+      glDisable(GL_FRAMEBUFFER_SRGB);
 
   }
 
@@ -128,24 +155,30 @@ static bool OpenGLRenderer_Init(SDL_Window *window) {
   }
 
   // fragment shader
+  // The picture is a quad of two triangles. Without linear filtering, at a
+  // scale such as 4.5x some screen pixels fall exactly on the edge between
+  // two game pixels, and each triangle rounds its interpolated coordinate to
+  // a different side: a diagonal seam where the lines of the picture jump by
+  // one pixel. A thousandth of a texel decides those ties the same way for
+  // both triangles and changes nothing else.
   const GLchar *fs_code_core = "#version 330 core\n" CODE(
   out vec4 FragColor;
   in vec2 TexCoord;
   // texture samplers
   uniform sampler2D texture1;
   void main() {
-    FragColor = texture(texture1, TexCoord);
+    FragColor = texture(texture1, TexCoord + 0.001 / vec2(textureSize(texture1, 0)));
   }
 );
 
   const GLchar *fs_code_es = "#version 300 es\n" CODE(
-  precision mediump float;
+  precision highp float;
   out vec4 FragColor;
   in vec2 TexCoord;
   // texture samplers
   uniform sampler2D texture1;
   void main() {
-    FragColor = texture(texture1, TexCoord);
+    FragColor = texture(texture1, TexCoord + 0.001 / vec2(textureSize(texture1, 0)));
   }
 );
 
@@ -495,29 +528,33 @@ void OpenGLRenderer_MotionPresent(int64 cycle, float raster, float fph, bool whi
 }
 
 // A picture of (rw * scale) x (rh * scale) premultiplied pixels over the
-// frame rectangle rx, ry, rw, rh, after the shader (sharp text, Triforce)
+// rectangle rx, ry, rw, rh of the picture shown (fw x fh), after the shader
+// (sharp text, Triforce, HUD and menus of the GBA view)
 static void DrawOverlay(unsigned int *tex, const uint32 *pixels, int rx, int ry, int rw, int rh, int scale,
-                        int viewport_x, int viewport_y, int viewport_width, int viewport_height) {
+                        int fw, int fh, int filter, int viewport_x, int viewport_y, int viewport_width, int viewport_height) {
   if (!*tex)
     glGenTextures(1, tex);
   glBindTexture(GL_TEXTURE_2D, *tex);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, rw * scale, rh * scale, 0, GL_BGRA,
-               g_opengl_es ? GL_UNSIGNED_BYTE : GL_UNSIGNED_INT_8_8_8_8_REV, pixels);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  TexImageBgra(rw * scale, rh * scale, pixels, false);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  int x0 = viewport_x + rx * viewport_width / g_draw_width;
-  int x1 = viewport_x + (rx + rw) * viewport_width / g_draw_width;
-  int y0 = viewport_y + (g_draw_height - ry - rh) * viewport_height / g_draw_height;
-  int y1 = viewport_y + (g_draw_height - ry) * viewport_height / g_draw_height;
+  int x0 = viewport_x + rx * viewport_width / fw;
+  int x1 = viewport_x + (rx + rw) * viewport_width / fw;
+  int y0 = viewport_y + (fh - ry - rh) * viewport_height / fh;
+  int y1 = viewport_y + (fh - ry) * viewport_height / fh;
   glViewport(x0, y0, x1 - x0, y1 - y0);
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, *tex);
+  // a rectangle partly outside the picture stays inside the window's part
+  glScissor(viewport_x, viewport_y, viewport_width, viewport_height);
+  glEnable(GL_SCISSOR_TEST);
   glEnable(GL_BLEND);
   glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);  // i trasparenti sono neri: colori premoltiplicati
   DrawQuad();
   glDisable(GL_BLEND);
+  glDisable(GL_SCISSOR_TEST);
   glBindTexture(GL_TEXTURE_2D, g_texture.gl_texture);
 }
 
@@ -536,10 +573,14 @@ static void OpenGLRenderer_EndDraw() {
   int viewport_width = drawable_width, viewport_height = drawable_height;
 
   if (!g_config.ignore_aspect_ratio) {
-    if (viewport_width * g_draw_height < viewport_height * g_draw_width)
-      viewport_height = viewport_width * g_draw_height / g_draw_width;  // limit height
+    // with a part of the frame shown its ratio: the 16:10 frame without
+    // extend_y is 358 x 224, two pixels short on 1280 x 800
+    int ratio_w = g_config.view_w ? g_config.view_w : g_draw_width;
+    int ratio_h = g_config.view_w ? g_config.view_h : g_draw_height;
+    if (viewport_width * ratio_h < viewport_height * ratio_w)
+      viewport_height = viewport_width * ratio_h / ratio_w;  // limit height
     else
-      viewport_width = viewport_height * g_draw_width / g_draw_height;  // limit width
+      viewport_width = viewport_height * ratio_w / ratio_h;  // limit width
   }
 
   int viewport_x = (drawable_width - viewport_width) >> 1;
@@ -552,19 +593,17 @@ static void OpenGLRenderer_EndDraw() {
   g_mc_game[0] = (float)(g_draw_width / game_scale), g_mc_game[1] = (float)lines;
 
   glBindTexture(GL_TEXTURE_2D, g_texture.gl_texture);
-  if (g_draw_width == g_texture.width && g_draw_height == g_texture.height) {
-    if (!g_opengl_es)
-      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, g_draw_width, g_draw_height, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, g_screen_buffer);
-    else
-      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, g_draw_width, g_draw_height, GL_BGRA, GL_UNSIGNED_BYTE, g_screen_buffer);
-  } else {
-    g_texture.width = g_draw_width;
-    g_texture.height = g_draw_height;
-    if (!g_opengl_es)
-      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, g_draw_width, g_draw_height, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, g_screen_buffer);
-    else
-      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, g_draw_width, g_draw_height, 0, GL_BGRA, GL_UNSIGNED_BYTE, g_screen_buffer);
-  }
+  // GBA view (hd_view.c): only the part shown, HUD and menus go over it later
+  int part_x = 0, part_y = 0, part_w = g_draw_width, part_h = g_draw_height;
+  const void *picture = HdView_Crop(g_screen_buffer, g_draw_width * 4);
+  if (picture)
+    HdView_Rect(&part_x, &part_y, &part_w, &part_h);
+  else
+    picture = g_screen_buffer;
+  bool same_size = part_w == g_texture.width && part_h == g_texture.height;
+  g_texture.width = part_w;
+  g_texture.height = part_h;
+  TexImageBgra(part_w, part_h, picture, same_size);
 
   glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
   glClear(GL_COLOR_BUFFER_BIT);
@@ -588,26 +627,43 @@ static void OpenGLRenderer_EndDraw() {
       glBlendColor(0, 0, 0, plain);
       glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
     }
+    // the alpha (the layer of the pixel) stays out of the window: some systems
+    // would show what is behind it
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
     DrawQuad();
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDisable(GL_BLEND);
   }
 
+  // GBA night: its violet veil over the scene, the paint of the shader too
+  const uint32 *veil = HdFx_VeilOverlay(g_screen_buffer, g_draw_width * 4, part_x, part_y, part_w, part_h);
+  if (veil)
+    DrawOverlay(&g_veil_texture, veil, 0, 0, part_w, part_h, 1, part_w, part_h, GL_NEAREST,
+                viewport_x, viewport_y, viewport_width, viewport_height);
+
   // Sharp Triforce (hd_triforce.c): drawn at about one pixel per screen pixel
   int rx, ry, rw, rh;
-  int tri_scale = (viewport_width + g_draw_width - 1) / g_draw_width;
+  int tri_scale = (viewport_width + part_w - 1) / part_w;
   const uint32 *tri_pixels = HdTri_Overlay(g_draw_width, g_draw_height, tri_scale, &rx, &ry, &rw, &rh);
   if (tri_pixels)
-    DrawOverlay(&g_tri_texture, tri_pixels, rx, ry, rw, rh, IntMin(IntMax(tri_scale, 1), 8),
+    DrawOverlay(&g_tri_texture, tri_pixels, rx - part_x, ry - part_y, rw, rh, IntMin(IntMax(tri_scale, 1), 8),
+                part_w, part_h, GL_LINEAR, viewport_x, viewport_y, viewport_width, viewport_height);
+
+  // HUD, texts and menus over the GBA view
+  if (HdView_Ui())
+    DrawOverlay(&g_ui_texture, HdView_Ui(), 0, 0, g_draw_width, g_draw_height, 1, g_draw_width, g_draw_height,
+                g_config.linear_filtering ? GL_LINEAR : GL_NEAREST,
                 viewport_x, viewport_y, viewport_width, viewport_height);
 
   // Testo nitido: il riquadro dei dialoghi viene ridisegnato sopra, ingrandito
   // 4x con un algoritmo per pixel art e senza passare dallo shader.
   const uint32 *overlay_pixels = NULL;
   if (HdText_GetRect(g_draw_width, g_draw_height, &rx, &ry, &rw, &rh))
-    overlay_pixels = HdText_Scale4x(g_screen_buffer, g_draw_width * 4, rx, ry, rw, rh);
+    overlay_pixels = HdText_Scale4x(HdView_Frame() ? (const uint8 *)HdView_Frame() : g_screen_buffer,
+                                    g_draw_width * 4, rx, ry, rw, rh);
   if (overlay_pixels)
     DrawOverlay(&g_overlay_texture, overlay_pixels, rx, ry, rw, rh, 4,
-                viewport_x, viewport_y, viewport_width, viewport_height);
+                g_draw_width, g_draw_height, GL_LINEAR, viewport_x, viewport_y, viewport_width, viewport_height);
 
   if (compose) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -632,19 +688,21 @@ bool OpenGLRenderer_HasShader(void) {
   return g_glsl_shader != NULL;
 }
 
+// The shader changed by the menu: the old one goes, the new one (NULL = none)
+// is loaded as at the start
+void OpenGLRenderer_SetShader(const char *path) {
+  if (g_glsl_shader)
+    GlslShader_Destroy(g_glsl_shader);
+  g_glsl_shader = path ? GlslShader_CreateFromFile(path, g_opengl_es) : NULL;
+}
+
 // Loads the shader chosen in the menu, replacing the current one. Returns
 // false only when a non-empty path cannot be loaded (an empty path means no
 // shader). MIT CRT preset, Four Swords or the user's own .glsl/.glslp.
 bool OpenGLRenderer_ReloadShader(void) {
-  if (g_glsl_shader) {
-    GlslShader_Destroy(g_glsl_shader);
-    g_glsl_shader = NULL;
-  }
-  if (g_config.shader && *g_config.shader) {
-    g_glsl_shader = GlslShader_CreateFromFile(g_config.shader, g_opengl_es);
-    return g_glsl_shader != NULL;
-  }
-  return true;
+  const char *path = (g_config.shader && *g_config.shader) ? g_config.shader : NULL;
+  OpenGLRenderer_SetShader(path);
+  return path == NULL || g_glsl_shader != NULL;
 }
 
 void OpenGLRenderer_Create(struct RendererFuncs *funcs, bool use_opengl_es) {

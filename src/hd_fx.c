@@ -4,6 +4,7 @@
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
+#include "hd_fsending.h"
 #include "hd_fx.h"
 #include "hd_inv.h"
 #include "tile_detect.h"
@@ -15,6 +16,7 @@
 #include "overworld.h"
 #include "hd_burn.h"
 #include "hd_water.h"
+#include "hd_fspalace.h"
 #include "tagalong.h"
 #include "ancilla.h"
 #include "sprite.h"
@@ -22,6 +24,15 @@
 #include "load_gfx.h"
 #include "player_oam.h"
 #include "player.h"
+
+static bool FloorCovers(int x, int y);
+static int SuperBombScale(uint8 fc);
+static int SuperBombPulse(uint8 fc);
+// The big bombs of the ending after the palace drawn this frame: OAM entry
+// and the bomb sprite (-1: held by a Hinox, not lit)
+static uint8 g_big_bomb_oam[4];
+static int8 g_big_bomb_owner[4];
+static int g_num_big_bombs;
 
 const uint16 *Dungeon_GetObjectTiles(int subtype, int idx);
 
@@ -67,14 +78,16 @@ static inline void MarkSharp(uint32 *p) {
 // - Triforce room (module 25): a special area (11), shown from step 5 on
 //   (steps 2-4 load it with the screen off);
 // - ending (26): steps 0-31 show the places of the world, outdoors or in a
-//   room (2-3 Sanctuary, 20-21 fairy fountain, 22-23 smithy).
+//   room (2-3 Sanctuary, 20-21 fairy fountain, 22-23 smithy); after the
+//   Palace of the Four Swords also steps 0x28-0x4B (hd_fsending.c), the
+//   boss rooms from 0x3A.
 int HdFx_EndingScene(void) {
   int sub = submodule_index;
   if (main_module_index == 25)
     return subsubmodule_index >= 5 ? 11 : 0;
-  if (main_module_index != 26 || sub >= 32)
+  if (main_module_index != 26 || !Credits_StepIsScene(sub))
     return 0;
-  return sub == 2 || sub == 3 || (sub >= 20 && sub <= 23) ? 7 : 9;
+  return Credits_SceneIndoors(sub) ? 7 : 9;
 }
 
 // Agahnim beaten (module 21), steps 1-4: the mirror waves the screen and
@@ -82,6 +95,12 @@ int HdFx_EndingScene(void) {
 // the rest); the HD additions start after the wave, when the text comes
 static bool InAgahnimWave(void) {
   return main_module_index == 21 && submodule_index < 5;
+}
+
+// The same wave once the Pyramid is drawn (AnimateMirrorWarp, step 7 on):
+// the rest of the wave and its dewaving show the outdoor area
+static bool AgahnimWaveOutdoors(void) {
+  return InAgahnimWave() && submodule_index >= 2 && overworld_map_state >= 8 && !player_is_indoors;
 }
 
 // Si vede il gioco: dentro (7), fuori (9) o in un'area speciale (11: Dominio
@@ -99,7 +118,7 @@ bool HdFx_InGameplay(int *mod_out) {
   // ending (26), even steps: the next place is being loaded with the screen
   // black, and its tile map still holds the previous place (a room's tiles
   // read as outdoor map16 numbers went past the end of the map8 table)
-  if (main_module_index == 26 && submodule_index < 32 && !(submodule_index & 1))
+  if (main_module_index == 26 && Credits_StepIsScene(submodule_index) && !(submodule_index & 1))
     return false;
   return mod == 7 || mod == 9 || mod == 11;
 }
@@ -131,7 +150,11 @@ void HdFx_AreaEdgeLine(int line, bool before) {
   int mod = HdFx_SceneModule();
   if (mod == 14)
     mod = saved_module_for_menu;
-  if (!HdFx_OutdoorScene(mod) || (main_module_index != 14 && submodule_index != 0))
+  // (not while the game scrolls or changes area, phases != 0 of 9 and 11;
+  // the still scenes of other modules, iris, death, save and quit, falling
+  // into a hole, have phases != 0 too and kept the stray line before)
+  if (!HdFx_OutdoorScene(mod) ||
+      ((main_module_index == 9 || main_module_index == 11) && submodule_index != 0))
     return;
   saved[0] = ppu->bgLayer[0].vScroll, saved[1] = ppu->bgLayer[1].vScroll;
   ppu->bgLayer[0].vScroll = (saved[0] - 1) & 0x3ff;
@@ -293,6 +316,7 @@ typedef struct BoomGhost {
   int16 x, y;           // world position of the top left corner
   uint8 age;
   bool on;
+  bool low;             // thrown on the lower floor: hidden where the floor covers
   uint16 col[16 * 16];  // 0 = transparent, else 0x8000 | BGR555 of the sprite pixel
 } BoomGhost;
 
@@ -348,6 +372,7 @@ void HdFx_BoomerangGhost(int wx, int wy, int tile, uint8 flags) {
   g->x = (int16)wx, g->y = (int16)wy;
   g->age = 0;
   g->on = any;
+  g->low = HdFx_UnderFloor(link_is_on_lower_level);  // Link's boomerang, on his floor
 }
 
 static void DrawBoomerangGhosts(uint8 *pixels, int pitch, int width, int height, int bias_x, int bias_y) {
@@ -386,7 +411,7 @@ static void DrawBoomerangGhosts(uint8 *pixels, int pitch, int width, int height,
       for (int c = 0; c < 16; c++) {
         int x = sx + c;
         uint16 col = g->col[r * 16 + c];
-        if (!col || x < 0 || x >= width || HdFx_IsHudOrSprite(row[x]))
+        if (!col || x < 0 || x >= width || HdFx_IsHudOrSprite(row[x]) || (g->low && FloorCovers(x, y)))
           continue;
         // the sprite colour plus 127 per channel (FSA), drawn after the lights
         // and marked as a sprite (layer 4): neither the light nor the Four
@@ -523,6 +548,7 @@ typedef struct HammerWave {
   uint8 age;
   bool on;
   bool charged;
+  bool low;  // on the lower floor: no cloud where the floor covers (the wave stays)
 } HammerWave;
 
 static HammerWave g_hammer_wave[kHammerWaves];
@@ -645,13 +671,15 @@ static void DrawChargedBlow(HammerWave *w, uint32 *src, uint8 *pixels, int pitch
       if (HdFx_IsHudOrSprite(c))
         continue;
       // the ripple of light, lit from the top left, and the fast thin ring
+      // (on the lower floor not over the floor tiles, as the cloud)
+      bool covered = w->low && FloorCovers(px, py);
       float v = 0;
-      if (amp > 0 && d > 1) {
+      if (amp > 0 && d > 1 && !covered) {
         float iso, dir;
         ChargedRipple(d - crest, &iso, &dir);
         v = amp * (iso + dir * (dx + dy) * 0.70710678f / d);
       }
-      if (fast_v > 0) {
+      if (fast_v > 0 && !covered) {
         float e = (d - fast_r) / 2.5f;
         if (e > -4 && e < 4)
           v += fast_v * expf(-0.5f * e * e);
@@ -659,11 +687,11 @@ static void DrawChargedBlow(HammerWave *w, uint32 *src, uint8 *pixels, int pitch
       if (v > 0.5f || v < -0.5f)
         c = AddBrightness(c, v);
       float a = 0;
-      if (puff_a > 0 && d < 40)
+      if (puff_a > 0 && d < 40 && !covered)
         a += puff_a * expf(-(d / 14) * (d / 14));
       if (a > 0.003f)
         c = HdFx_MixRgb(c, 255, 255, 255, a > 1 ? 1 : a);
-      if (flash_a > 0 && d < 60)
+      if (flash_a > 0 && d < 60 && !covered)
         c = HdFx_MixRgb(c, 255, 250, 225, flash_a * expf(-(d / 18) * (d / 18)));
       row[px] = c;
     }
@@ -685,6 +713,7 @@ void HdFx_HammerWave(int wx, int wy, bool charged) {
   w->age = 0;
   w->on = true;
   w->charged = charged;
+  w->low = HdFx_UnderFloor(link_is_on_lower_level);
 }
 
 // Drawn after the HD water, the fog and the other HD effects (zelda_rtl.c):
@@ -788,19 +817,22 @@ void HdFx_HammerWaves(uint8 *pixels, int pitch, int width, int height, int bias_
           continue;  // the disc, the ring and the cloud only on the ground
         // disc: brighter towards its edge, soft outside it
         float a = 0;
-        if (disc) {
+        // on the lower floor the white of the blow (disc, ring, cloud) stays
+        // under the floor tiles: only the jolt of the ground goes over them
+        bool covered = w->low && FloorCovers(px, py);
+        if (disc && !covered) {
           float e = d - kHammerDiscRadius;
           if (e < 3)
             a = kHammerDiscAlpha * (e >= 0 ? 1 - e / 3 :
                 HdFx_Smooth(0.3f * kHammerDiscRadius, kHammerDiscRadius, d));
         }
-        if (ring && ring_a > 0.003f) {
+        if (ring && ring_a > 0.003f && !covered) {
           float e = (d - ring_r) / ring_s;
           if (e > -3 && e < 3)
             a += ring_a * expf(-0.5f * e * e);
         }
         // cloud on the hit
-        if (puff_a > 0 && d < 20)
+        if (puff_a > 0 && d < 20 && !covered)
           a += puff_a * expf(-(d / 7) * (d / 7));
         row[px] = a > 0.003f ? HdFx_MixRgb(c, 255, 255, 255, a > 1 ? 1 : a) : c;
       }
@@ -827,7 +859,34 @@ typedef struct Particle {
   uint16 age, life;
   uint8 kind;  // 0 = brace, 1 = pulviscolo, 2 = spruzzo di pioggia, 3 = fumo dell'incendio, 4 = bagliore di un vortice, 5 = scintilla di un portale, 6 = bomb fuse smoke puff, 7 = bomb fuse spark
   int8 dir;    // brace di una torcia: a sinistra (-1) o a destra (1) dalle pareti laterali, in basso (2) dalla parete sud
+  bool low;    // from something of the lower floor: hidden where the floor covers it (FloorCovers)
 } Particle;
+
+// Floor map of the last frame drawn (Ppu.floorCoverOut, filled while the PPU
+// draws the game): where the tiles of the floor above (low or high priority)
+// cover the sprites of the lower floor
+static uint8 *g_floor_cover;
+static int g_floor_cover_cap, g_floor_cover_w, g_floor_cover_h;
+static bool g_floor_cover_valid;
+
+static bool FloorCovers(int x, int y) {
+  return g_floor_cover_valid && x >= 0 && y >= 0 && x < g_floor_cover_w && y < g_floor_cover_h &&
+         g_floor_cover[y * g_floor_cover_w + x];
+}
+
+// A high priority tile of the floor above (a tree top, a wall top) is drawn
+// here: it covers the sprites of OBJ priority 0-2
+static bool FloorCoversHigh(int x, int y) {
+  return g_floor_cover_valid && x >= 0 && y >= 0 && x < g_floor_cover_w && y < g_floor_cover_h &&
+         g_floor_cover[y * g_floor_cover_w + x] == 2;
+}
+
+// Something of the lower floor (Link, his items, a bomb) is drawn under the
+// floor tiles (priority 1), except where that layer is over the floor
+// (FsPalace_LowerLayerOverFloor): its HD effects as well
+bool HdFx_UnderFloor(bool lower_floor) {
+  return player_is_indoors && lower_floor && !FsPalace_LowerLayerOverFloor();
+}
 
 enum { kMaxParticles = 700 };
 static Particle g_particles[kMaxParticles];
@@ -890,15 +949,18 @@ static const float kFuseSmokeAlpha = 0.5f;
 typedef struct SmokeCanvas {
   uint32 *col;  // colour, bit 24 = sharp line
   uint8 *a;     // coverage 0-255
+  uint8 *lo;    // 1: painted only by puffs of the lower floor (Particle.low)
   int size, w, h, x0, y0, x1, y1;
 } SmokeCanvas;
 static SmokeCanvas g_smoke;
+static bool g_smoke_low;  // the puff being painted is of the lower floor
 
 static void SmokePut(int qx, int qy, int r, int g, int b, float a, bool sharp) {
   SmokeCanvas *s = &g_smoke;
   int i = qy * s->w + qx;
   uint8 na = (uint8)(a * 255.0f + 0.5f);
   s->col[i] = (uint32)r << 16 | (uint32)g << 8 | (uint32)b | (sharp ? 1u << 24 : 0);
+  s->lo[i] = s->a[i] ? s->lo[i] & g_smoke_low : g_smoke_low;
   if (s->a[i] < na)
     s->a[i] = na;
   if (qx < s->x0) s->x0 = qx;
@@ -949,12 +1011,13 @@ static void DrawFuseSmoke(uint8 *pixels, int pitch, int width, int height, int c
     return;
   SmokeCanvas *s = &g_smoke;
   if (s->size < width * height) {
-    free(s->col), free(s->a);
+    free(s->col), free(s->a), free(s->lo);
     s->size = width * height;
     s->col = (uint32 *)malloc(s->size * sizeof(uint32));
     s->a = (uint8 *)calloc(s->size, 1);
-    if (!s->col || !s->a) {
-      free(s->col), free(s->a);
+    s->lo = (uint8 *)calloc(s->size, 1);
+    if (!s->col || !s->a || !s->lo) {
+      free(s->col), free(s->a), free(s->lo);
       memset(s, 0, sizeof(*s));
       return;
     }
@@ -966,9 +1029,11 @@ static void DrawFuseSmoke(uint8 *pixels, int pitch, int width, int height, int c
   for (int pass = 0; pass < 2; pass++) {
     for (int i = 0; i < g_num_particles; i++) {
       Particle *p = &g_particles[i];
-      if (p->kind == 6)
+      if (p->kind == 6) {
+        g_smoke_low = p->low;
         DrawFusePuff((int)floorf(p->x - cam_x + ext + 0.5f), (int)floorf(p->y - cam_y + 0.5f),
                      (float)p->age / p->life, pass);
+      }
     }
   }
   for (int y = s->y0; y <= s->y1; y++) {
@@ -980,7 +1045,7 @@ static void DrawFuseSmoke(uint8 *pixels, int pitch, int width, int height, int c
       uint32 c = s->col[i];
       float a = s->a[i] * (kFuseSmokeAlpha / 255.0f);
       s->a[i] = 0;
-      if (IsHud(row[x]))
+      if (IsHud(row[x]) || (s->lo[i] && FloorCovers(x, y)))
         continue;
       MixPixel(&row[x], c >> 16 & 255, c >> 8 & 255, c & 255, a);
       if (c >> 24)
@@ -989,12 +1054,46 @@ static void DrawFuseSmoke(uint8 *pixels, int pitch, int width, int height, int c
   }
 }
 
-// Once per game frame: every bomb of Link with a burning fuse (also carried
-// or thrown) sends up a puff every kFusePuffEvery frames and a few sparks.
-// The fuse bends to the right: its tip is 6 pixels right of and 6 up from
-// the bomb's point (Bomb_Draw, sprite pixels measured with ztest)
+// The burning fuse with its tip at world tx, ty: a puff every kFusePuffEvery
+// frames (seed: the bomb's slot, so the bombs do not puff together) and a
+// few sparks. false when there is no room for more particles
+static bool SpawnFuse(float tx, float ty, bool low, int seed) {
+  if ((g_step_frame + seed) % kFusePuffEvery == 0) {
+    Particle *p = NewParticle();
+    if (!p)
+      return false;
+    p->kind = 6;
+    p->low = low;
+    p->life = kFusePuffLife;
+    p->x = tx + (Rand01() - 0.5f), p->y = ty;
+    p->vx = (Rand01() - 0.5f) * 0.2f;
+    p->vy = -0.48f - Rand01() * 0.1f;
+  }
+  for (int i = 0; i < 2; i++) {
+    Particle *p = NewParticle();
+    if (!p)
+      return false;
+    float ang = Rand01() * 6.2832f, sp = 0.3f + Rand01() * 0.4f;
+    p->kind = 7;
+    p->low = low;
+    p->life = 5 + (int)(Rand01() * 5);
+    p->x = tx, p->y = ty;
+    p->vx = cosf(ang) * sp, p->vy = sinf(ang) * sp - 0.1f;
+  }
+  return true;
+}
+
+// Once per game frame: every bomb with a burning fuse (also carried or
+// thrown) sends up a puff every kFusePuffEvery frames and a few sparks.
+// Link's: the fuse bends to the right, its tip is 6 pixels right of and 6
+// up from the bomb's point (Bomb_Draw, sprite pixels measured with ztest).
+// The enemies' (sprite 0x4a with sprite_C 1, SpriteBomb_ExplosionIncoming)
+// are the same 16x16 picture (char 0x6e) drawn from the sprite's point: the
+// tip is 14 right of and 2 down from it. The blasts with no bomb (sprite_C
+// 3, Sprite_SpawnSuperficialBombBlast: Helmasaur's mask...) have no fuse
 static void SpawnFuseSmoke(void) {
-  if (submodule_index)
+  // (the scenes of the ending after the palace run in its steps)
+  if (submodule_index && !FsEnding_InScenes())
     return;
   for (int k = 0; k < kAncilla_Slots; k++) {
     if (ancilla_type[k] != 7 || ancilla_item_to_link[k] != 0 || g_bomb_frozen[k])
@@ -1006,26 +1105,63 @@ static void SpawnFuseSmoke(void) {
       continue;  // in deep water the fuse is out
     float tx = (float)(ancilla_x_hi[k] << 8 | ancilla_x_lo[k]) + 6;
     float ty = (float)(ancilla_y_hi[k] << 8 | ancilla_y_lo[k]) - z - 6;
-    if ((g_step_frame + k) % kFusePuffEvery == 0) {
-      Particle *p = NewParticle();
-      if (!p)
-        return;
-      p->kind = 6;
-      p->life = kFusePuffLife;
-      p->x = tx + (Rand01() - 0.5f), p->y = ty;
-      p->vx = (Rand01() - 0.5f) * 0.2f;
-      p->vy = -0.48f - Rand01() * 0.1f;
+    if (!SpawnFuse(tx, ty, HdFx_UnderFloor(ancilla_floor[k] != 0), k))
+      return;
+  }
+  for (int k = 0; k < 16; k++) {
+    // on the ground, carried or thrown (9, 10); frozen by the Ice Rod
+    // (sprite_unk5, SpriteBomb_Frozen) the fuse is out
+    if (sprite_state[k] < 9 || sprite_type[k] != 0x4a || sprite_C[k] != 1 || sprite_unk5[k])
+      continue;
+    // the big bomb a Hinox throws in the ending: its own fuse, below
+    if (sprite_graphics[k] == 1 && FsEnding_InScenes())
+      continue;
+    float tx = (float)Sprite_GetX(k) + 14;
+    float ty = (float)(Sprite_GetY(k) - sprite_z[k]) + 2;
+    if (!SpawnFuse(tx, ty, HdFx_UnderFloor(sprite_floor[k] != 0), k + kAncilla_Slots))
+      return;
+  }
+  // The super bomb (follower 13, its 16x16 picture 0x22 in the OAM the game
+  // wrote this frame, Tagalong_Draw), only once set down with its timer
+  // running (follower_dropped, super_bomb_indicator_unk2 3 -> 0): while it
+  // follows Link the fuse is not lit. The tip of
+  // its fuse is 5.5 pixels above the middle of the picture and 5.5 to the
+  // right, to the left when it is drawn mirrored (OAM flag 0x40, as the game
+  // draws it behind Link; measured with ztest). With the GBA
+  // fixes the picture swells and shrinks around its middle (SuperBombScale):
+  // the tip moves with it (checked at 1.21x and 1.35x). Outdoors only: no
+  // lower floor
+  if (follower_indicator == 13 && follower_dropped && !sign8(super_bomb_indicator_unk2) &&
+      g_super_bomb_oam < 128) {
+    const OamEnt *o = (const OamEnt *)&g_ram[0x800] + g_super_bomb_oam;
+    if (o->charnum == 0x22 && o->y != 0xf0) {
+      int x9 = o->x | (bytewise_extended_oam[g_super_bomb_oam] & 1) << 8;
+      if (x9 >= 0x180)
+        x9 -= 512;  // left of the screen
+      int s = SuperBombScale(frame_counter);
+      float f = s ? s / 256.0f : 1.0f;
+      float mx = x9 + 8.0f, my = o->y + 1 + 8.0f;  // middle (OAM y: the line above)
+      float dx = (o->flags & 0x40) ? -5.5f : 5.5f;
+      float tx = BG2HOFS_copy2 + mx + dx * f - 0.5f, ty = BG2VOFS_copy2 + my - 5.5f * f - 0.5f;
+      SpawnFuse(tx, ty, false, 2 * kAncilla_Slots + 16);
     }
-    for (int i = 0; i < 2; i++) {
-      Particle *p = NewParticle();
-      if (!p)
-        return;
-      float ang = Rand01() * 6.2832f, sp = 0.3f + Rand01() * 0.4f;
-      p->kind = 7;
-      p->life = 5 + (int)(Rand01() * 5);
-      p->x = tx, p->y = ty;
-      p->vx = cosf(ang) * sp, p->vy = sinf(ang) * sp - 0.1f;
-    }
+  }
+  // The big bomb a Hinox throws in the ending after the palace: lit as the
+  // other bombs, its fuse as the follower's (not mirrored)
+  for (int j = 0; j < g_num_big_bombs && FsEnding_InScenes(); j++) {
+    int k = g_big_bomb_owner[j], i = g_big_bomb_oam[j];
+    if (k < 0 || sprite_state[k] < 9 || sprite_type[k] != 0x4a)
+      continue;
+    const OamEnt *o = (const OamEnt *)&g_ram[0x800] + i;
+    if (o->charnum != 0x22 || o->y == 0xf0)
+      continue;
+    int x9 = o->x | (bytewise_extended_oam[i] & 1) << 8;
+    if (x9 >= 0x180)
+      x9 -= 512;
+    float f = (enhanced_features0 & kFeatures0_GbaMinorFixes) ? SuperBombPulse(frame_counter) / 256.0f : 1.0f;
+    float mx = x9 + 8.0f, my = o->y + 1 + 8.0f;
+    SpawnFuse(BG2HOFS_copy2 + mx + 5.5f * f - 0.5f, BG2VOFS_copy2 + my - 5.5f * f - 0.5f,
+              false, k + kAncilla_Slots);
   }
 }
 
@@ -1080,6 +1216,8 @@ static void DrawParticles(uint8 *pixels, int pitch, int width, int height, int c
     int x = (int)floorf(p->x - cam_x + ext + 0.5f), y = (int)floorf(p->y - cam_y + 0.5f);
     if (p->kind == 6 || x < 1 || y < 1 || x >= width - 1 || y >= height - 1)
       continue;
+    if (p->low && FloorCovers(x, y))
+      continue;  // under the floor, as what it comes from
     // le fasce nere fuori dalla stanza si ripuliscono dopo (ClearHiddenBands)
     float k = (float)p->age / p->life;
     uint32 *c = (uint32 *)(pixels + y * pitch) + x;
@@ -1150,6 +1288,7 @@ static void SpawnEmbers(int cam_x, int cam_y, int ext) {
     if (!p)
       return;
     p->kind = 0;
+    p->low = f->low;  // embers of something of the lower floor: under the floor tiles
     p->dir = f->dir;
     p->life = 45 + (int)(Rand01() * 55);
     if (f->dir == 2) {
@@ -1367,14 +1506,38 @@ static int SmallSpritePixels(int k, int g) {
   return n;
 }
 
+// Animation clock of each sprite slot: it only advances on the game frames
+// where the game moves that sprite (as Sprite_ReturnIfPaused: no frozen
+// game, no stairs or transition, the sprite not paused). The HD animations
+// tied to a sprite (lights, flickers, glows) use it instead of frame_counter,
+// so they stop when the sprite stops (Bari's sparks while Link takes the
+// stairs). Not in the saves: after a load only the phase changes
+static uint32 g_sprite_clock[16];
+static bool g_sprite_moving[16];  // the game moved it in the last frame
+
+void HdFx_TickSpriteClocks(void) {
+  for (int k = 0; k < 16; k++) {
+    g_sprite_moving[k] = sprite_state[k] && !Sprite_ReturnIfPaused(k);
+    g_sprite_clock[k] += g_sprite_moving[k];
+  }
+}
+
+uint32 HdFx_SpriteClock(int k) {
+  return (unsigned)k < 16 ? g_sprite_clock[k] : g_fx_frames;
+}
+
+bool HdFx_SpriteMoving(int k) {
+  return (unsigned)k < 16 && g_sprite_moving[k];
+}
+
 // Flicker of the hobo's campfire (sprite k), in step with its flame: the
 // game swaps two pictures every 8 frames (Sprite_Hobo_Fire); the light is
 // strong with the tall one, weaker with the low one, and goes from one to
-// the other in the first 3 frames of each picture
+// the other in the first 3 frames of each picture. The picture is the one
+// the sprite shows (it stays when the sprite is frozen)
 float HdFx_CampfirePulse(int k) {
-  int fc = frame_counter;
   int tall = SmallSpritePixels(k, 1) > SmallSpritePixels(k, 0) ? 1 : 0;
-  int g = fc >> 3 & 1, p = fc & 7;
+  int g = sprite_graphics[k] & 1, p = HdFx_SpriteMoving(k) ? frame_counter & 7 : 7;
   float now = g == tall ? 1.0f : 0.72f, before = g == tall ? 0.72f : 1.0f;
   float w = p >= 2 ? 1.0f : (p + 1) / 3.0f;
   return before + (now - before) * w;
@@ -1483,6 +1646,12 @@ static void TrackMovingBg1(int room) {
   } else if ((dx != g_bg1_dx || dy != g_bg1_dy)) {
     g_bg1_moves = true;
   }
+  // The room's layer effect already says BG1 moves by itself (2 scrolling
+  // floors or walls, 4 Trinexx's body): before it moves (the start of the
+  // fight, the ending scene where the body stays still) its tiles are not
+  // windows either
+  if (dung_hdr_collision_2 == 2 || dung_hdr_collision_2 == 4)
+    g_bg1_moves = true;
 }
 
 static void ScanWindows() {
@@ -1950,8 +2119,23 @@ int HdFx_LoadedRoom(void) {
   return g_hd_loaded_room;
 }
 
+// Warp door: Link and the camera moved by (dx, dy) next to the room he goes
+// to, while the room left (still loaded) is on the screen until the scroll
+// ends: its world goes along with them (see HdFx_WarpShift)
+static int g_warp_room = -1, g_warp_dx, g_warp_dy;
+
+void HdFx_WarpShift(int dx, int dy) {
+  g_warp_room = HdFx_LoadedRoom(), g_warp_dx = dx, g_warp_dy = dy;
+  HdLight_ShiftKept(dx, dy);
+  ZeldaSeamWarpShift(dx, dy);
+}
+
 void HdFx_RoomOrigin(int room, int *ox, int *oy) {
   *ox = (room & 15) << 9, *oy = (room >> 4 & 0x1f) << 9;
+  if (!HdFx_DungeonPassing())
+    g_warp_room = -1;
+  else if (room == g_warp_room)
+    *ox += g_warp_dx, *oy += g_warp_dy;
 }
 
 bool HdFx_RoomScroll(void) {
@@ -2191,6 +2375,10 @@ static void StepLightning(int steps) {
     if (v > f)
       f = v;
   }
+  // Fewer flashes (VC): as faint as the VC's flash, which adds 2 instead of
+  // 14 to the colours (Filter_Majorly_Whiten_Color)
+  if (enhanced_features0 & kFeatures0_DimFlashes)
+    f *= 2.0f / 14.0f;
   g_flash = f, g_flash_rise = false;
 }
 
@@ -2792,7 +2980,7 @@ void HdFx_AfterLight(uint8 *pixels, int pitch, int width, int height, int bias_x
       SpawnEmbers(cam_x, cam_y, ext);
     if (g_config.fx_whirlpool && mod == 9)
       SpawnWhirlpoolSparkles();
-    if (g_config.fsa_items && (mod == 9 || mod == 7))
+    if (g_config.fsa_items && (mod == 9 || mod == 7 || FsEnding_InScenes()))
       SpawnFuseSmoke();
     if (g_config.fx_heat && (mod == 9 || mod == 7))
       StepPortals(cam_x, cam_y + 1, ext, width, height, s == 0);
@@ -3126,7 +3314,6 @@ void HdFx_Fog(uint8 *pixels, int pitch, int width, int height, int bias_x, int b
 // entrano nella media, cosi' i riquadri non "sbavano" sul gioco.
 
 bool HdMenu_IsOpen();
-int HdMenu_DimSteps(void);
 bool Host_PauseDimmed();
 bool Host_Paused();
 
@@ -3223,7 +3410,7 @@ static const int32 *BlurRect(const uint8 *pixels, int pitch, int x0, int y0, int
 // Dialoghi: dentro il riquadro (trasparente) il gioco si sfoca, testo e
 // cornice (interfaccia, strato 2) restano nitidi. Solo con la cornice: la
 // telepatia di Zelda non ha riquadro e resta com'e'.
-static void DialogGlass(uint8 *pixels, int pitch, int width, int height) {
+void HdFx_DialogGlass(uint8 *pixels, int pitch, int width, int height) {
   if (!g_config.fx_menu_blur || main_module_index != 14 || submodule_index != 2)
     return;
   // riquadro del dialogo (come HdText_GetRect): 24 x 8 caselle di BG3
@@ -3313,7 +3500,7 @@ float HdFx_GameBlur(void) {
 
 void HdFx_MenuBlur(uint8 *pixels, int pitch, int width, int height) {
   g_blur_applied = 0, g_blur_dark = 1.0f;
-  DialogGlass(pixels, pitch, width, height);
+  HdFx_DialogGlass(pixels, pitch, width, height);
   float amount = g_blur_amount;
   static uint8 last_frame;
   int mod = main_module_index, sub = submodule_index;
@@ -3592,6 +3779,131 @@ void HdFx_FadePost(uint8 *pixels, int pitch, int width, int height) {
 }
 
 // ---------------------------------------------------------------------------
+// Violet night of the GBA over the whole scene (GbaFlash_NightTint). Mixed by
+// the PPU, the HD effects and the paint of the shader came over it at full
+// strength; on the GBA it is a layer over everything but the texts. The PPU
+// only says which pixels it covers, and it is laid over the finished picture,
+// with the GBA's weights (GbaFlash_NightWeights).
+static uint8 *g_veil_mask;
+static uint32 *g_veil, *g_veil_ref, *g_veil_out;
+static int g_veil_cap, g_veil_w, g_veil_h;
+static bool g_veil_on;     // for the frame being drawn
+static bool g_veil_ready;  // for the frame to be shown
+static uint16 g_veil_tint;
+static uint8 g_veil_a, g_veil_b;  // sixteenths of its colour and of the scene
+static float g_veil_keep;
+
+void HdFx_VeilBeforeRender(Ppu *ppu, int width, int height, bool later) {
+  g_veil_on = g_veil_ready = false;
+  ppu->gbaTintMask = NULL;
+  if (!ppu->gbaTint || !later || ppu->mode == 7)
+    return;
+  int n = width * height;
+  if (n > g_veil_cap) {
+    free(g_veil_mask), free(g_veil), free(g_veil_ref), free(g_veil_out);
+    g_veil_mask = malloc(n);
+    g_veil = malloc(n * sizeof(uint32));
+    g_veil_ref = malloc(n * sizeof(uint32));
+    g_veil_out = malloc(n * sizeof(uint32));
+    g_veil_cap = g_veil_mask && g_veil && g_veil_ref && g_veil_out ? n : 0;
+    if (!g_veil_cap)
+      return;  // mixed by the PPU
+  }
+  memset(g_veil_mask, 0, n);
+  g_veil_w = width, g_veil_h = height;
+  g_veil_tint = ppu->gbaTint;
+  g_veil_a = ppu->gbaTintA, g_veil_b = ppu->gbaTintB;
+  ppu->gbaTintMask = g_veil_mask;
+  ppu->gbaTintStride = width;
+  ppu->gbaTintOwner = ppu;
+  g_veil_on = true;
+}
+
+void HdFx_VeilAfterRender(Ppu *ppu) {
+  ppu->gbaTintMask = NULL;
+}
+
+void HdFx_VeilReady(const uint8 *pixels, int pitch, int width, int height, int bri) {
+  if (!g_veil_on || width != g_veil_w || height != g_veil_h)
+    return;
+  uint32 c = (uint32)((16 - g_veil_b) * 255 + 8) / 16 << 24;  // what goes of the scene
+  for (int i = 0; i < 3; i++) {
+    int v = g_veil_tint >> (i * 5) & 31;
+    c |= (uint32)((v << 3 | v >> 2) * g_veil_a >> 4) << (16 - i * 8);
+  }
+  for (int i = 0; i < width * height; i++)
+    g_veil[i] = g_veil_mask[i] ? c : 0;
+  // it goes dark with the picture
+  HdFx_SoftIris((uint8 *)g_veil, width * 4, width, height);
+  if (bri < 15)
+    for (int i = 0; i < width * height; i++)
+      g_veil[i] = HdFx_DimRgb(g_veil[i], bri);
+  for (int y = 0; y < height; y++)
+    memcpy(g_veil_ref + y * width, pixels + y * pitch, width * 4);
+  g_veil_keep = 1.0f;
+  g_veil_ready = true;
+}
+
+void HdFx_VeilDark(float keep) {
+  g_veil_keep = keep;
+}
+
+// The part of the veil left under a see-through black over the scene (shadow of
+// the texts), 0 if now is something else
+static uint32 VeilUnderShadow(uint32 now, uint32 was, uint32 veil) {
+  int s0 = HdFx_Luma(now), s1 = HdFx_Luma(was);
+  if (s1 == 0 || s0 >= s1)
+    return 0;
+  for (int s = 0; s < 24; s += 8)
+    if (abs((int)(now >> s & 255) - (int)(was >> s & 255) * s0 / s1) > 3)
+      return 0;
+  // the alpha is what is taken from the scene: it stays whole
+  return HdFx_ScaleRgb(veil, (float)s0 / s1);
+}
+
+// Not over what was drawn in the picture since (HUD, texts, menus)
+static uint32 VeilAt(uint32 now, int i) {
+  uint32 was = g_veil_ref[i];
+  if (now >> 24 == 2 && (was >> 24 != 2 || (g_veil_keep == 1.0f && now != was)))
+    return g_veil[i] ? VeilUnderShadow(now, was, g_veil[i]) : 0;
+  return g_veil_keep < 1.0f ? HdFx_ScaleRgb(g_veil[i], g_veil_keep) : g_veil[i];
+}
+
+static uint32 VeilMix(uint32 c, uint32 v) {
+  if (!v)
+    return c;
+  uint32 out = c & 0xff000000;
+  for (int s = 0; s < 24; s += 8)
+    out |= (uint32)IntMin((int)((c >> s & 255) * g_veil_b >> 4) + (int)(v >> s & 255), 255) << s;
+  return out;
+}
+
+uint32 HdFx_VeilPixel(uint32 c, int x, int y) {
+  return g_veil_ready ? VeilMix(c, VeilAt(c, y * g_veil_w + x)) : c;
+}
+
+const uint32 *HdFx_VeilOverlay(const uint8 *pixels, int pitch, int x, int y, int w, int h) {
+  if (!g_veil_ready || x < 0 || y < 0 || x + w > g_veil_w || y + h > g_veil_h)
+    return NULL;
+  for (int yy = 0; yy < h; yy++) {
+    const uint32 *row = (const uint32 *)(pixels + (y + yy) * pitch) + x;
+    for (int xx = 0; xx < w; xx++)
+      g_veil_out[yy * w + xx] = VeilAt(row[xx], (y + yy) * g_veil_w + x + xx);
+  }
+  return g_veil_out;
+}
+
+void HdFx_VeilApply(uint8 *pixels, int pitch) {
+  if (!g_veil_ready)
+    return;
+  for (int y = 0; y < g_veil_h; y++) {
+    uint32 *row = (uint32 *)(pixels + y * pitch);
+    for (int x = 0; x < g_veil_w; x++)
+      row[x] = VeilMix(row[x], VeilAt(row[x], y * g_veil_w + x));
+  }
+}
+
+// ---------------------------------------------------------------------------
 // White lift of the scene, whatever the game uses for it (palettes going
 // white, fixed color added by color math, palette flashes): every scenery
 // pixel gets at least that much white, so the darkest one on screen tells how
@@ -3853,11 +4165,21 @@ void HdFx_SoftIris(uint8 *pixels, int pitch, int width, int height) {
 // lo sprite (objShadowOut).
 
 static float *g_shadow, *g_shadow_tmp;
+// shadows of who is drawn under the floor tiles (OBJ priority 0-1: the lower
+// floor): they fall only where the floor does not cover (FloorCovers)
+static float *g_shadow_lo;
+static bool g_cast_low[256];  // by code of who casts, from HdFx_ShadowMarks
+// shadows of who is drawn over the high priority tiles too (OBJ priority 3):
+// they fall on everything. The others (priority 2, Link as a rule) stay under
+// the high priority tiles that cover them, a tree top or a wall top
+// (FloorCoversHigh)
+static float *g_shadow_top;
+static bool g_cast_top[256];
 static int g_shadow_cap;
 // rectangle written in the maps by the last frame (x0, y0, x1, y1) and the
 // width it refers to (HdFx_SpriteShadows)
 static int g_shadow_dirty[4], g_shadow_dirty_w;
-static uint8 *g_shadow_src;   // 1 = lo sprite di questo pixel fa ombra
+static uint8 *g_shadow_src;   // who casts from this pixel (HdFx_ShadowMarks), 0 nobody
 static int g_shadow_src_cap;
 static bool g_shadow_src_valid;
 static uint16 g_hidden_oam[128];
@@ -3942,12 +4264,35 @@ static bool DisguisedAsScenery(int k) {
   case 0xd3: return ai == 0;             // Stal, il sasso a teschio, mentre dorme
   case 0xa1: return ai < 2;              // Freezor: statua nel muro finche' non si stacca
   case 0x51: return ai == 0;             // Armos: a statue until it wakes up and hops
-  case 0x83: case 0x84: return ai != 2;  // Eyegore: a statue except while it walks
+  // Eyegore: a statue except while it walks. In some rooms the same sprites
+  // are Goriyas (sprite_B set by SpritePrep_Eyegore): ordinary enemies
+  case 0x83: case 0x84: return ai != 2 && !sprite_B[k];
   // Desert Palace statues: still until the Book of Mudora is read, then they
   // shake and slide away (ai = byte_7E02F0) and stop for good (ai 128)
   case 0x57: return ai == 0 || (ai & 0x80);
+  // Canopy of the lumberjacks' tree, part of the tree until a dash shakes it
+  // (ai 1); the falling leaves (subtype2 from 1) are not
+  case 0x3b: return ai == 0 && !sprite_subtype2[k];
+  // Medallion tablet (Ether, Bombos): a monolith of the scenery until Link
+  // reads it with the Master Sword (ai 1, it starts to sink); its dust
+  // clouds (subtype2 1) are not
+  case 0xf2: return ai == 0 && !sprite_subtype2[k];
   }
   return false;
+}
+
+// Scenery sprites that still cast the soft shadow: the medallion tablet
+// stands on the ground, while still and while it sinks (not once flat, ai 3)
+static bool SceneryWithShadow(int k) {
+  return sprite_type[k] == 0xf2 && !sprite_subtype2[k] && sprite_ai_state[k] < 3;
+}
+
+// Items for sale with their price digits below: no soft shadow, they lie on
+// the counter (sprite 0xBB from 7 on, every shop including the GBA one of
+// hd_gbashop.c; the bombs of the bomb shop, 0xB5 1-2). The clerks keep it
+static bool ShopItem(int k) {
+  uint8 t = sprite_subtype2[k];
+  return (sprite_type[k] == 0xbb && t >= 7) || (sprite_type[k] == 0xb5 && (t == 1 || t == 2));
 }
 
 static bool HiddenEnemy(int k) {
@@ -3960,6 +4305,13 @@ static bool HiddenEnemy(int k) {
   case 0x73: return sprite_E[k] == 2;    // non e' un nemico: il blocco del Santuario
   case 0x56: return sprite_B[k] < 2;     // walking Zora under water or surfacing: its whirlpool
                                          // is the river Zora's (Zora_Draw), no shadow as 0x55
+  // only sand while they come out or go back under it (as the Zol)
+  case 0x4c: return ai != 3;             // Geldman: a sand mound
+  case 0x71: return ai != 2;             // Leever: sand and rings
+  // Agahnim (both fights, his copies too) as a shadow on the floor when he
+  // vanishes, slides and comes back, or dark when beaten (frames 12-17): the
+  // game draws no shadow under them, they are one
+  case 0x7a: return sprite_graphics[k] >= 12;
   }
   return false;
 }
@@ -3972,10 +4324,14 @@ static int OamScreenY(Ppu *ppu, int i, int bottom) {
 }
 
 // The soft shadow rule for the OAM entries of ppu, from the sprites now in RAM:
-// cast[i] = entry i casts the soft shadow, hide[i] = entry i is the game's
+// cast[i] = entry i casts the soft shadow (0 no, else who: kCastLink or
+// kCastEnemy + the enemy's slot, so each one's shadow starts from its own
+// feet even when it touches another sprite), hide[i] = entry i is the game's
 // shadow of an enemy on the ground (it goes). owner = enemy of each entry
 // (0xff none), link = Link's entries (NULL: no Link, a neighbour area's
 // copy). False when the soft shadows are off
+enum { kCastLink = 1, kCastEnemy = 2 };
+
 bool HdFx_ShadowMarks(Ppu *ppu, int height, const uint8 *owner, const uint8 *link, uint8 *cast, bool *hide) {
   int mod;
   if (!g_config.fx_sprite_shadows || !HdFx_InGameplay(&mod) || ppu->mode == 7)
@@ -4007,29 +4363,37 @@ bool HdFx_ShadowMarks(Ppu *ppu, int height, const uint8 *owner, const uint8 *lin
   // The ending's characters (ending.c marks their entries): their sprite
   // state and type are leftovers, so only the air mark counts (birds, the
   // ones that hop or rise: g_sprite_hop_age)
-  bool ending = main_module_index == 26;
+  // (the palace scenes run the game's own enemies: the rule of the game)
+  bool ending = main_module_index == 26 && !FsEnding_InScenes();
   bool ground[16];
   for (int k = 0; k < 16; k++)
     ground[k] = ending ? !g_sprite_hop_age[k] && sprite_z[k] == 0 &&
                          (shadow_top[k] == (1 << 20) || shadow_top[k] <= body_bottom[k] + 2) :
-                (sprite_state[k] == 9 || sprite_state[k] == 11) && sprite_type[k] < 0xd8 &&
+                ((sprite_state[k] == 9 || sprite_state[k] == 11) && sprite_type[k] < 0xd8 &&
                 !IsNotWalkingType(sprite_type[k]) && sprite_z[k] == 0 && !Hopping(k) &&
-                !HiddenEnemy(k) &&
-                (shadow_top[k] == (1 << 20) || shadow_top[k] <= body_bottom[k] + 2);
+                !HiddenEnemy(k) && !ShopItem(k) &&
+                (shadow_top[k] == (1 << 20) || shadow_top[k] <= body_bottom[k] + 2)) ||
+                (sprite_state[k] == 9 && sprite_z[k] == 0 && SceneryWithShadow(k));
+  memset(g_cast_low, 0, sizeof(g_cast_low));
+  memset(g_cast_top, 0, sizeof(g_cast_top));
   for (int i = 0; i < 128; i++) {
     bool shadow = IsGameShadowTile(ppu->oam[i * 2 + 1]);
     int o = owner[i];
     cast[i] = 0, hide[i] = false;
     if (link && link[i]) {
-      cast[i] = !shadow && link_on_ground && !(g_link_dive_timer && player_is_indoors);  // sott'acqua al chiuso niente ombra, come su GBA
+      cast[i] = !shadow && link_on_ground && !(g_link_dive_timer && player_is_indoors) ? kCastLink : 0;  // sott'acqua al chiuso niente ombra, come su GBA
     } else if (o < 16 && shadow && !ending && DisguisedAsScenery(o)) {
       hide[i] = true;  // a statue has no shadow: the game's one would give it away
     } else if (o < 16 && ground[o]) {
       if (shadow)
         hide[i] = true;
       else
-        cast[i] = !IsWaterRippleTile(ppu->oam[i * 2 + 1]);
+        cast[i] = !IsWaterRippleTile(ppu->oam[i * 2 + 1]) ? kCastEnemy + o : 0;
     }
+    if (cast[i] && (ppu->oam[i * 2 + 1] >> 12 & 3) <= 1 && !ppu->objOnTop)
+      g_cast_low[cast[i]] = true;  // under the floor tiles: the lower floor
+    if (cast[i] && ((ppu->oam[i * 2 + 1] >> 12 & 3) == 3 || ppu->objOnTop))
+      g_cast_top[cast[i]] = true;  // over the high priority tiles as well
   }
   return true;
 }
@@ -4059,7 +4423,27 @@ uint8 *HdFx_ShadowSource(void) {
   return g_shadow_src_valid ? g_shadow_src : NULL;
 }
 
+// The floor map the PPU fills while it draws the game (FloorCovers)
+static void FloorCoverBeforeRender(Ppu *ppu, int width, int height) {
+  ppu->floorCoverOut = NULL;
+  g_floor_cover_valid = false;
+  int n = width * height;
+  if (n > g_floor_cover_cap) {
+    free(g_floor_cover);
+    g_floor_cover = malloc(n);
+    g_floor_cover_cap = g_floor_cover ? n : 0;
+    if (!g_floor_cover)
+      return;
+  }
+  memset(g_floor_cover, 0, n);
+  g_floor_cover_w = width, g_floor_cover_h = height;
+  ppu->floorCoverOut = g_floor_cover;
+  ppu->floorCoverStride = width;
+  ppu->floorCoverOwner = ppu;
+}
+
 void HdFx_ShadowsBeforeRender(Ppu *ppu, int width, int height) {
+  FloorCoverBeforeRender(ppu, width, height);
   ppu->objShadowOut = NULL;
   g_num_hidden = 0;
   g_shadow_src_valid = false;
@@ -4172,43 +4556,66 @@ void HdFx_IceBeforeRender(Ppu *ppu) {
 // colour math), and the grey goes into colour 0 of sprite palettes 0/1 and 4/5.
 // The same writer moves every piece (shadow included) of an enemy whose hit
 // timer runs 2 pixels right on the frames the timer is odd: it shakes (objShake)
+extern uint8 g_sprite_oam_bits[128];  // sprite.c
 static const uint8 kGreyCgram[4] = { 0x80, 0x90, 0xc0, 0xd0 };
 static uint16 g_grey_saved[4];
 static bool g_grey_set;
 
-void HdFx_GreyBeforeRender(Ppu *ppu) {
-  memset(ppu->objGrey, 0, sizeof(ppu->objGrey));
-  memset(ppu->objShake, 0, sizeof(ppu->objShake));
-  g_grey_set = false;
+// The one rule for who is grey and shakes, for every drawing of the enemies:
+// the game, those drawn apart and the areas around (hd_world.c). Only marks
+// the entries; link: those of Link, NULL for the copy of an area around.
+// True with a grey one
+bool HdFx_GreyMarks(const Ppu *ppu, const uint8 *link, uint8 *grey, uint8 *shake) {
+  memset(grey, 0, 128);
+  memset(shake, 0, 128);
   if (!(enhanced_features0 & kFeatures0_DimFlashesGba) || ppu->mode == 7)
-    return;
+    return false;
   bool any = false;
-  for (int i = 0; i < 128; i++) {
-    int o = g_sprite_oam_owner[i];
-    if (o >= 16 || g_link_oam_mask[i])
-      continue;
-    if (sprite_hit_timer[o])
-      ppu->objShake[i] = (sprite_hit_timer[o] & 1) * 2;
-    if (!(sprite_obj_prio[o] & 0xe))
-      continue;
-    int pal = (ppu->oam[i * 2 + 1] >> 9 & 7) ^ (sprite_obj_prio[o] >> 1 & 7);
-    ppu->objGrey[i] = pal >= 4 ? 2 : 1;
+  // the hit enchanted rock (Garnish17_GbaRockFlash, palette 6: upper half)
+  if (link && g_gba_rock_flash_frame == (frame_counter | 0x100) && g_gba_rock_flash_oam < 128) {
+    grey[g_gba_rock_flash_oam] = 2;
     any = true;
   }
-  if (!any)
-    return;
+  for (int i = 0; i < 128; i++) {
+    int o = g_sprite_oam_owner[i];
+    if (o >= 16 || (link && link[i]))
+      continue;
+    if (sprite_hit_timer[o])
+      shake[i] = (sprite_hit_timer[o] & 1) * 2;
+    // the bits the piece was drawn with: the enemy may have changed them since
+    if (!(sprite_obj_prio[o] & 0xe) && !sprite_hit_timer[o])
+      continue;
+    int bits = g_sprite_oam_bits[i];
+    if (!bits)
+      continue;
+    int pal = (ppu->oam[i * 2 + 1] >> 9 & 7) ^ (bits >> 1);
+    grey[i] = pal >= 4 ? 2 : 1;
+    any = true;
+  }
+  return any;
+}
+
+void HdFx_GreyColors(Ppu *ppu, uint16 saved[4]) {
   for (int i = 0; i < 4; i++) {
-    g_grey_saved[i] = ppu->cgram[kGreyCgram[i]];
+    saved[i] = ppu->cgram[kGreyCgram[i]];
     ppu->cgram[kGreyCgram[i]] = (i & 1) ? 0x39ce : 0x5ad6;
   }
-  g_grey_set = true;
+}
+
+void HdFx_GreyColorsBack(Ppu *ppu, const uint16 saved[4]) {
+  for (int i = 0; i < 4; i++)
+    ppu->cgram[kGreyCgram[i]] = saved[i];
+}
+
+void HdFx_GreyBeforeRender(Ppu *ppu) {
+  g_grey_set = HdFx_GreyMarks(ppu, g_link_oam_mask, ppu->objGrey, ppu->objShake);
+  if (g_grey_set)
+    HdFx_GreyColors(ppu, g_grey_saved);
 }
 
 void HdFx_GreyAfterRender(Ppu *ppu) {
-  if (!g_grey_set)
-    return;
-  for (int i = 0; i < 4; i++)
-    ppu->cgram[kGreyCgram[i]] = g_grey_saved[i];
+  if (g_grey_set)
+    HdFx_GreyColorsBack(ppu, g_grey_saved);
   g_grey_set = false;
 }
 
@@ -4256,19 +4663,53 @@ void HdFx_DiveBeforeRender(Ppu *ppu) {
 // segue Link gonfiandosi e sgonfiandosi con il contatore dei fotogrammi,
 // lato = (288 -/+ seno / 4) / 256 (0,875x - 1,375x, periodo 256 fotogrammi);
 // posata, nell'ultimo secondo prima dello scoppio cresce da 1x a 2x
-void HdFx_SuperBombBeforeRender(Ppu *ppu) {
-  memset(ppu->objScale, 0, sizeof(ppu->objScale));
-  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes) || follower_indicator != 13 ||
-      g_super_bomb_oam >= 128 || (ppu->oam[g_super_bomb_oam * 2 + 1] & 0xff) != 0x22)
-    return;
+// The size of the super bomb (256 = 1x) for frame_counter fc, around the
+// middle of its 16x16 picture; 0 when it is not scaled (GBA fixes off)
+// The GBA swelling and shrinking: (288 -/+ sine / 4) / 256, 256 frames
+static int SuperBombPulse(uint8 fc) {
+  int v = (int)(256 * sinf((fc & 127) * 3.14159265f / 128)) >> 2;
+  return fc & 128 ? 288 + v : 288 - v;
+}
+
+static int SuperBombScale(uint8 fc) {
+  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes))
+    return 0;
   int s;
   if (super_bomb_indicator_unk2 <= 1) {
     s = 512 - super_bomb_indicator_unk1 * 256 / 62;
   } else {
-    int v = (int)(256 * sinf((frame_counter & 127) * 3.14159265f / 128)) >> 2;
-    s = frame_counter & 128 ? 288 + v : 288 - v;
+    s = SuperBombPulse(fc);
   }
-  ppu->objScale[g_super_bomb_oam] = (uint16)IntMax(s, 1);
+  return IntMax(s, 1);
+}
+
+void HdFx_MarkBigBomb(int oam_index, int k) {
+  if (g_num_big_bombs < 4 && oam_index >= 0 && oam_index < 128) {
+    g_big_bomb_oam[g_num_big_bombs] = (uint8)oam_index;
+    g_big_bomb_owner[g_num_big_bombs++] = (int8)k;
+  }
+}
+
+void HdFx_ClearBigBombs(void) {
+  g_num_big_bombs = 0;
+}
+
+void HdFx_SuperBombBeforeRender(Ppu *ppu) {
+  memset(ppu->objScale, 0, sizeof(ppu->objScale));
+  // the ending after the palace (GBA 0x8116afc there too): it only swells
+  // and shrinks, with the GBA fixes; without them it stays as it is
+  if (FsEnding_InScenes() && (enhanced_features0 & kFeatures0_GbaMinorFixes)) {
+    for (int j = 0; j < g_num_big_bombs; j++) {
+      int i = g_big_bomb_oam[j];
+      if ((ppu->oam[i * 2 + 1] & 0xff) == 0x22)
+        ppu->objScale[i] = (uint16)SuperBombPulse(frame_counter);
+    }
+    return;
+  }
+  if (follower_indicator != 13 ||
+      g_super_bomb_oam >= 128 || (ppu->oam[g_super_bomb_oam * 2 + 1] & 0xff) != 0x22)
+    return;
+  ppu->objScale[g_super_bomb_oam] = (uint16)SuperBombScale(frame_counter);
 }
 
 void HdFx_ShadowsAfterRender(Ppu *ppu) {
@@ -4277,6 +4718,8 @@ void HdFx_ShadowsAfterRender(Ppu *ppu) {
   g_num_hidden = 0;
   g_shadow_src_valid = ppu->objShadowOut != NULL;
   ppu->objShadowOut = NULL;
+  g_floor_cover_valid = ppu->floorCoverOut != NULL;
+  ppu->floorCoverOut = NULL;
 }
 
 // Blur of the rectangle [x0, x1) x [y0, y1) of a w x h map
@@ -4300,10 +4743,12 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
     return;
   int n = width * height;
   if (n > g_shadow_cap) {
-    free(g_shadow), free(g_shadow_tmp);
+    free(g_shadow), free(g_shadow_tmp), free(g_shadow_lo), free(g_shadow_top);
     g_shadow = malloc(n * sizeof(float));
     g_shadow_tmp = malloc(n * sizeof(float));
-    g_shadow_cap = g_shadow && g_shadow_tmp ? n : 0;
+    g_shadow_lo = malloc(n * sizeof(float));
+    g_shadow_top = malloc(n * sizeof(float));
+    g_shadow_cap = g_shadow && g_shadow_tmp && g_shadow_lo && g_shadow_top ? n : 0;
     g_shadow_dirty_w = 0;  // new maps: cleared whole
     if (!g_shadow_cap)
       return;
@@ -4317,14 +4762,23 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
   if (g_shadow_dirty_w != width) {
     memset(g_shadow, 0, n * sizeof(float));
     memset(g_shadow_tmp, 0, n * sizeof(float));
+    memset(g_shadow_lo, 0, n * sizeof(float));
+    memset(g_shadow_top, 0, n * sizeof(float));
     g_shadow_dirty_w = width, dx0 = dy0 = dx1 = dy1 = 0;
   }
   for (int y = dy0; y < dy1; y++) {
     memset(g_shadow + y * width + dx0, 0, (dx1 - dx0) * sizeof(float));
     memset(g_shadow_tmp + y * width + dx0, 0, (dx1 - dx0) * sizeof(float));
+    memset(g_shadow_lo + y * width + dx0, 0, (dx1 - dx0) * sizeof(float));
+    memset(g_shadow_top + y * width + dx0, 0, (dx1 - dx0) * sizeof(float));
   }
   memset(g_shadow_dirty, 0, sizeof(g_shadow_dirty));
+  // and the lowest row of each one who casts: its feet, for the columns
+  // where a sprite in front of it hides them
   int sx0 = width, sx1 = 0, sy0 = height, sy1 = 0;
+  int feet[256];
+  for (int i = 0; i < 256; i++)
+    feet[i] = -1;
   for (int y = 0; y < height; y++) {
     const uint8 *src = g_shadow_src + y * width;
     for (int x = 0; x < width; x++)
@@ -4333,32 +4787,51 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
         if (x >= sx1) sx1 = x + 1;
         if (y < sy0) sy0 = y;
         sy1 = y + 1;
+        feet[src[x]] = y;
       }
   }
-  bool any = false;
+  bool any = false, any_lo = false, any_top = false;
   int mx0 = width, mx1 = 0, my0 = height, my1 = 0;
   // In the ending the place names are drawn over the characters: a piece of
   // a character under a letter still casts its shadow (it went when a name
   // passed over Link and his uncle)
   bool ending = HdFx_EndingScene() != 0;
-#define CASTS(p) (IsSprite(p) || (ending && IsHud(p)))
+  // a sprite painted as the scenery (layer kPpuLayerObjAsBg) casts too when
+  // its entry is marked (SceneryWithShadow: the medallion tablet)
+#define CASTS(p) (IsSprite(p) || (p) >> 24 == kPpuLayerObjAsBg || (ending && IsHud(p)))
+  // Each column is cut where who casts changes: a sprite touching another
+  // one (an enemy behind Link, two soldiers side by side) keeps its own
+  // shadow, from its own feet. Before, the two shapes were one and the shadow
+  // of the one behind started from the feet of the one in front, under that
+  // one's shadow: it was gone as soon as a sprite came near
   for (int x = sx0; x < sx1; x++) {
     int y = sy0;
     while (y < sy1) {
-      if (!CASTS(*(uint32 *)(pixels + y * pitch + x * 4)) || !g_shadow_src[y * width + x]) {
+      int who = g_shadow_src[y * width + x];
+      if (!who || !CASTS(*(uint32 *)(pixels + y * pitch + x * 4))) {
         y++;
         continue;
       }
       int y0 = y;
-      while (y < sy1 && CASTS(*(uint32 *)(pixels + y * pitch + x * 4)) && g_shadow_src[y * width + x])
+      while (y < sy1 && CASTS(*(uint32 *)(pixels + y * pitch + x * 4)) && g_shadow_src[y * width + x] == who)
         y++;
       int foot = y - 1;
+      // cut by another sprite that casts, in front of this one's feet: the
+      // feet are this one's lowest row
+      if (y < sy1 && g_shadow_src[y * width + x] && feet[who] > foot)
+        foot = feet[who];
       // ogni pixel alto h sopra i piedi finisce spostato a destra e in basso
       for (int yy = y0; yy <= foot; yy++) {
         int h = foot - yy;
         int sx = x + (h * 5 + 5) / 10, sy = foot + (h * 3 + 10) / 20;
         if (sx < width && sy < height) {
-          g_shadow[sy * width + sx] = 1, any = true;
+          if (g_cast_low[who])
+            g_shadow_lo[sy * width + sx] = 1, any_lo = true;
+          else if (g_cast_top[who])
+            g_shadow_top[sy * width + sx] = 1, any_top = true;
+          else
+            g_shadow[sy * width + sx] = 1;
+          any = true;
           if (sx < mx0) mx0 = sx;
           if (sx >= mx1) mx1 = sx + 1;
           if (sy < my0) my0 = sy;
@@ -4376,14 +4849,26 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
   for (int pass = 0; pass < 2; pass++) {
     BoxBlurF(g_shadow, g_shadow_tmp, width, height, 1, 0, dx0, dy0, dx1, dy1);
     BoxBlurF(g_shadow_tmp, g_shadow, width, height, 0, 1, dx0, dy0, dx1, dy1);
+    if (any_lo) {
+      BoxBlurF(g_shadow_lo, g_shadow_tmp, width, height, 1, 0, dx0, dy0, dx1, dy1);
+      BoxBlurF(g_shadow_tmp, g_shadow_lo, width, height, 0, 1, dx0, dy0, dx1, dy1);
+    }
+    if (any_top) {
+      BoxBlurF(g_shadow_top, g_shadow_tmp, width, height, 1, 0, dx0, dy0, dx1, dy1);
+      BoxBlurF(g_shadow_tmp, g_shadow_top, width, height, 0, 1, dx0, dy0, dx1, dy1);
+    }
   }
   for (int y = dy0; y < dy1; y++) {
     uint32 *row = (uint32 *)(pixels + y * pitch);
-    const float *m = g_shadow + y * width;
+    const float *m = g_shadow + y * width, *ml = g_shadow_lo + y * width, *mt = g_shadow_top + y * width;
     for (int x = dx0; x < dx1; x++) {
-      if (m[x] < 0.01f || IsSprite(row[x]) || IsHud(row[x]))
+      // priority 2 shadows go under the high priority tiles (a tree top),
+      // the lower floor's under every floor tile, priority 3 ones on all
+      float v = (FloorCoversHigh(x, y) ? 0 : m[x]) + (any_lo && !FloorCovers(x, y) ? ml[x] : 0) +
+                (any_top ? mt[x] : 0);
+      if (v < 0.01f || IsSprite(row[x]) || IsHud(row[x]))
         continue;
-      float k = 1.0f - 0.42f * (m[x] > 1 ? 1 : m[x]);
+      float k = 1.0f - 0.42f * (v > 1 ? 1 : v);
       row[x] = ScaleUnderWhite(row[x], k);
     }
   }
@@ -4423,7 +4908,13 @@ static void Integral(int *s, int w, int h, const uint8 *m) {
 
 void HdFx_MarkBackdrop(uint8 *pixels, int pitch, int width, int height, int bias_x, int bias_y) {
   int mod;
-  if (!HdFx_InGameplay(&mod) || mod != 9 || !IsBackdropScene())
+  // the sky behind the Pyramid stays without brush strokes during the wave
+  // after Agahnim too, as in the mirror's (only a mark on the pixels: the
+  // wave stays the game's)
+  bool live = HdFx_InGameplay(&mod);
+  if (!live && AgahnimWaveOutdoors())
+    live = true, mod = 9;
+  if (!live || mod != 9 || !IsBackdropScene())
     return;
   // World-anchored 8x8 tiles whose visible part has no terrain (only
   // backdrop, HUD or sprites) are sky too: the square test alone failed on a
@@ -4513,4 +5004,55 @@ void HdFx_RewindIO(SaveLoadFunc *func, void *ctx) {
   F(g_drops) F(g_drops_init) F(g_flash) F(g_flash_rise)
   F(g_fog_t) F(g_fog_last_frame) F(g_blur_amount) F(g_white_floor)
 #undef F
+}
+
+// GBA minor fixes: on GBA the light cone of a dark room is a layer in front of
+// the sprites, so no sprite shows in the dark. The SNES darkens only the
+// sprites of palettes 4-7 (color math): the others (the Bumpers, the
+// anti-fairies...) stayed in sight. While Link passes to another room the one
+// left stays dark until it has faded out, also when the new room is lit
+// (dung_want_lights_out_copy, as in DungeonTransition_RunFiltering)
+bool HdFx_DarkCoversSprites(void) {
+  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes) || main_module_index != 7)
+    return false;
+  return dung_want_lights_out || (dung_want_lights_out_copy && submodule_index != 0);
+}
+
+// The fade of the game to and from a dark room leaves out the colors of Link,
+// his sword and his shield (0xD8-0xDF, 0xF0-0xFF): on the SNES Link stays in
+// sight in the black; with the darkness over the sprites a strip of him
+// showed beside a warp door while the camera moved (0xE9 to 0xFC of the
+// Palace of the Four Swords). On GBA the darkness covers him too.
+// His colors take the level that a color at full intensity has at that point
+// of the fade, from the aux palette each time (not step by step), so a fade
+// that does not end where it began (spiral stairs between a lit and a dark
+// room) cannot leave them wrong; HdFx_DarkPaletteFilterCheck puts them back
+// once the fade is over
+static bool g_dark_faded;
+
+static void DarkSetFadedColors(int level) {
+  for (int i = 0xd8; i < 0x100; i++) {
+    if (i == 0xe0)
+      i = 0xf0;
+    uint16 a = aux_palette_buffer[i];
+    main_palette_buffer[i] = ((a & 0x1f) * level / 31) | ((a >> 5 & 0x1f) * level / 31) << 5 |
+                             ((a >> 10 & 0x1f) * level / 31) << 10;
+  }
+  flag_update_cgram_in_nmi++;
+}
+
+void HdFx_DarkPaletteFilterStep(int level) {
+  if (!HdFx_DarkCoversSprites()) {
+    HdFx_DarkPaletteFilterCheck();
+    return;
+  }
+  g_dark_faded = true;
+  DarkSetFadedColors(level);
+}
+
+void HdFx_DarkPaletteFilterCheck(void) {
+  if (g_dark_faded && !HdFx_DarkCoversSprites()) {
+    g_dark_faded = false;
+    DarkSetFadedColors(31);
+  }
 }

@@ -8,6 +8,11 @@
 #include "assets.h"
 #include "hd_art.h"
 #include "config.h"
+#include "hud_it.h"
+#include "hd_fspalace.h"
+#include "messaging.h"
+#include "dungeon.h"
+#include "hd_fx.h"
 
 // Allow this to be overwritten
 uint16 kGlovesColor[2] = {0x52f6, 0x376};
@@ -327,10 +332,25 @@ static const int8 kGraphicsLoadSp6[20] = {
 static const uint8 kMirrorWarp_LoadNext_NmiLoad[15] = {0, 14, 15, 16, 17, 0, 0, 0, 0, 0, 0, 18, 19, 20, 0};
 
 static const uint8 *GetCompSpritePtr(int i) {
-  return kSprGfx(i).ptr;
+  // French and German: the sheets with words of their official version
+  const uint8 *lang = HudLang_SpriteSheet(i);
+  return lang ? lang : kSprGfx(i).ptr;
+}
+
+// Level (0-31) of a color at full intensity after the first steps of a
+// darkening fade (the lightening one goes back the same way)
+static int PaletteFilter_FullLevel(int steps) {
+  int v = 31;
+  for (int s = 0; s < steps; s++)
+    if (!(kPaletteFilteringBits[(s >= 0x10) + 31 * 2] & kUpperBitmasks[s & 0xf]))
+      v--;
+  return v;
 }
 
 void ApplyPaletteFilter_bounce() {
+  // GBA minor fixes: in a fade to or from a dark room Link's colors follow it
+  HdFx_DarkPaletteFilterStep(PaletteFilter_FullLevel(
+      (palette_filter_countdown & 0xff) + (darkening_or_lightening_screen ? 0 : 1)));
 
   const uint16 *load_ptr = kPaletteFilteringBits + (palette_filter_countdown >= 0x10);
 
@@ -584,7 +604,7 @@ void Expand3To4High(uint8 *dst, const uint8 *src, const uint8 *base, int num) { 
 
 void LoadTransAuxGFX() {  // 80d66e
   uint8 *dst = &g_ram[0x6000];
-  const uint8 *p = kAuxTilesets[aux_tile_theme_index];
+  const uint8 *p = FsPalace_AuxTileset(aux_tile_theme_index, kAuxTilesets[aux_tile_theme_index]);
   int len;
 
   if (p[0]) {
@@ -610,12 +630,34 @@ void LoadTransAuxGFX() {  // 80d66e
   Gfx_LoadSpritesInner(dst + 0x600 * 4 );
 }
 
+// A door between two rooms whose tile sets differ (rooms 0x9A and 0x8A of the
+// Palace of the Four Swords: the SNES never has such a door, its rooms joined
+// by doors share their tiles): the background sheets that change are loaded
+// at once with the tile attributes of the set (the room left does not use
+// the tiles that change)
+void LoadDoorTransitionBgSheets(void) {
+  const uint8 *mt = kMainTilesets[main_tile_theme_index];
+  const uint8 *at = FsPalace_AuxTileset(aux_tile_theme_index, kAuxTilesets[aux_tile_theme_index]);
+  uint8 *cur[4] = { &aux_bg_subset_0, &aux_bg_subset_1, &aux_bg_subset_2, &aux_bg_subset_3 };
+  bool changed = false;
+  for (int i = 0; i < 4; i++) {
+    uint8 s = at[i] ? at[i] : mt[3 + i];
+    if (s == *cur[i])
+      continue;
+    *cur[i] = s;
+    LoadBackgroundGraphics(&g_zenv.vram[0x2c00 + i * 0x400], s, 4 - i, &g_ram[0x6000 + i * 0x600]);
+    changed = true;
+  }
+  if (changed)
+    Dungeon_LoadCustomTileAttr();
+}
+
 void LoadTransAuxGFX_sprite() {  // 80d6f9
   Gfx_LoadSpritesInner(&g_ram[0x7800]);
 }
 
 void Gfx_LoadSpritesInner(uint8 *dst) {  // 80d706
-  const uint8 *p = kSpriteTilesets[sprite_graphics_index];
+  const uint8 *p = FsPalace_SpriteTileset(sprite_graphics_index, kSpriteTilesets[sprite_graphics_index]);
   int len;
 
   if (p[0])
@@ -740,14 +782,14 @@ void AnimateMirrorWarp() {  // 80d864
 
 void AnimateMirrorWarp_DecompressNewTileSets() {  // 80d8fe
   const uint8 *mt = kMainTilesets[main_tile_theme_index];
-  const uint8 *at = kAuxTilesets[aux_tile_theme_index];
+  const uint8 *at = FsPalace_AuxTileset(aux_tile_theme_index, kAuxTilesets[aux_tile_theme_index]);
 
   aux_bg_subset_0 = at[0] ? at[0] : mt[3];
   aux_bg_subset_1 = at[1] ? at[1] : mt[4];
   aux_bg_subset_2 = at[2] ? at[2] : mt[5];
   aux_bg_subset_3 = at[3] ? at[3] : mt[6];
 
-  const uint8 *p = kSpriteTilesets[sprite_graphics_index];
+  const uint8 *p = FsPalace_SpriteTileset(sprite_graphics_index, kSpriteTilesets[sprite_graphics_index]);
   if (p[0]) sprite_gfx_subset_0 = p[0];
   if (p[1]) sprite_gfx_subset_1 = p[1];
   if (p[2]) sprite_gfx_subset_2 = p[2];
@@ -784,6 +826,7 @@ void PrepTransAuxGfx() {  // 80df1a
   } else {
     Do3To4Low16Bit(&g_ram[0x10800], &g_ram[0x6600], 0xC0);
   }
+  FsPalace_SheetHighColors(&g_ram[0x11800], aux_bg_subset_3);  // fourth sheet: low half
 }
 
 void Do3To4High16Bit(uint8 *dst, const uint8 *src, int num) {  // 80df4f
@@ -826,7 +869,7 @@ void LoadNewSpriteGFXSet() {  // 80e031
 void InitializeTilesets() {  // 80e19b
   LoadCommonSprites();
 
-  const uint8 *p = kSpriteTilesets[sprite_graphics_index];
+  const uint8 *p = FsPalace_SpriteTileset(sprite_graphics_index, kSpriteTilesets[sprite_graphics_index]);
   if (p[0]) sprite_gfx_subset_0 = p[0];
   if (p[1]) sprite_gfx_subset_1 = p[1];
   if (p[2]) sprite_gfx_subset_2 = p[2];
@@ -838,7 +881,7 @@ void InitializeTilesets() {  // 80e19b
   LoadSpriteGraphics(&g_zenv.vram[0x5c00], sprite_gfx_subset_3, &g_ram[0x8a00]);
 
   const uint8 *mt = kMainTilesets[main_tile_theme_index];
-  const uint8 *at = kAuxTilesets[aux_tile_theme_index];
+  const uint8 *at = FsPalace_AuxTileset(aux_tile_theme_index, kAuxTilesets[aux_tile_theme_index]);
 
   aux_bg_subset_0 = at[0] ? at[0] : mt[3];
   aux_bg_subset_1 = at[1] ? at[1] : mt[4];
@@ -864,6 +907,7 @@ void LoadDungeonMapChr(int dung, uint16 *dst) {
   const uint8 *p = kSpriteTilesets[0x80 | dung];
   for (int i = 0; i < 4; i++)
     LoadSpriteGraphics(dst + i * 0x400, p[i], tmp);
+  DungeonMap_PatchChr(dung, dst);
 }
 
 void LoadDefaultGraphics() {  // 80e2d0
@@ -995,8 +1039,10 @@ void LoadBackgroundGraphics(uint16 *vram_ptr, int gfx_pack, int slot, uint8 *dec
   Decomp_bg(decomp_addr, gfx_pack);
   if ((main_tile_theme_index >= 0x20) ? (slot == 7 || slot == 2 || slot == 3 || slot == 4) : (slot >= 4))
     Do3To4High(vram_ptr, decomp_addr);
-  else
+  else {
     Do3To4Low(vram_ptr, decomp_addr);
+    FsPalace_SheetHighColors((uint8 *)vram_ptr, gfx_pack);
+  }
 }
 
 void LoadCommonSprites() {  // 80e6b7
@@ -1016,14 +1062,21 @@ int Decomp_spr(uint8 *dst, int gfx) {  // 80e772
     gfx = 12; // ensure it wont decode bad sheets.
   MemBlk blk = kSprGfx(gfx);
   const uint8 *sprite_data = GetCompSpritePtr(gfx);
+  // French and German: the sheet of the official version, already decompressed
+  if (sprite_data != blk.ptr) {
+    memcpy(dst, sprite_data, 0x600);
+    return 0x600;
+  }
   // If the size is not 0x600 then it's compressed
   if (gfx >= 103 || blk.size != 0x600)
     return Decompress(dst, blk.ptr);
-  memcpy(dst, blk.ptr, 0x600);
+  memcpy(dst, sprite_data, 0x600);
   return 0x600;
 }
 
 int Decomp_bg(uint8 *dst, int gfx) {  // 80e78f
+  if (gfx == kFsPalace_Sheet115 || gfx == kFsPalace_Sheet116)
+    return FsPalace_DecompSheet(dst, gfx);  // Palace of the Four Swords
   int len = Decompress(dst, kBgGfx(gfx).ptr);
   HdArt_PatchBgSheet(dst, gfx);
   return len;
@@ -1129,8 +1182,8 @@ void PaletteFilter_SP5F() {  // 80ec0d
 }
 
 void KholdstareShell_PaletteFiltering() {  // 80ec79
-  // Guscio che si dissolve fino in fondo (Correzioni minori GBA)
-  int t = (enhanced_features0 & kFeatures0_GbaMinorFixes) ? 0x50 : 0x40;
+  // Guscio che si dissolve fino in fondo (misc bug fixes, as on GBA)
+  int t = (enhanced_features0 & kFeatures0_MiscBugFixes) ? 0x50 : 0x40;
   if (subsubmodule_index == 0) {
     memcpy(main_palette_buffer + t, aux_palette_buffer + t, 8 * sizeof(uint16));
     palette_filter_countdown = 0;
@@ -1153,6 +1206,14 @@ void AgahnimWarpShadowFilter(int k) {  // 80ecca
   palette_filter_countdown = agahnim_pal_setting[k];
   darkening_or_lightening_screen = agahnim_pal_setting[k + 3];
   int t = kPaletteFilter_Agahnim_Tab[k] >> 1;
+  // Misc bug fixes (SNES bug): the filter steps the shown colours by the
+  // reference ones (aux), which must be Agahnim's. On top of Ganon's Tower the
+  // room's sprite palette 5 (Palette_Load_Sp5L, loaded just after
+  // Palette_LoadAgahnim) overwrites the reference of the clone with palette
+  // 5: its channels go below 0 and wrap round, so that clone takes wrong
+  // colours while turning from shadow to person and back
+  if (enhanced_features0 & kFeatures0_MiscBugFixes)
+    memcpy(&aux_palette_buffer[t + 1], HdArt_AgahnimPalette(kPalette_SpriteAux1 + 14 * 7), 7 * sizeof(uint16));
   for (int i = 0; i < 2; i++) {
     PaletteFilter_Range(t, t + 8);
     if (++palette_filter_countdown == 0x1f) {
@@ -1532,7 +1593,7 @@ void IrisSpotlight_ConfigureTable() {  // 80f312
 
   if (main_module_index == 7 || main_module_index == 16) {
     if (!player_is_indoors)
-      sound_effect_ambient = overworld_music[BYTE(overworld_screen_index)] >> 4;
+      sound_effect_ambient = Overworld_AreaMusic(BYTE(overworld_screen_index)) >> 4;
     if (queued_music_control != 0xff)
       music_control = queued_music_control;
   }
@@ -1728,7 +1789,7 @@ void Dungeon_HandleTranslucencyAndPalette() {  // 82a1e9
     CGADSUB_copy = a;
     torch = 3;
   }
-  overworld_fixed_color_plusminus = kLitTorchesColorPlus[torch];
+  overworld_fixed_color_plusminus = Dungeon_LitTorchesColor(torch);
   palette_filter_countdown = 31;
   mosaic_target_level = 0;
   darkening_or_lightening_screen = 2;
@@ -1737,6 +1798,7 @@ void Dungeon_HandleTranslucencyAndPalette() {  // 82a1e9
   Palette_Load_Sp0L();
   Palette_Load_Sp5L();
   Palette_Load_Sp6L();
+  FsPalace_AfterTransitionPalette();
   subsubmodule_index += 1;
 }
 
@@ -1855,10 +1917,23 @@ void Overworld_LoadPalettes(uint8 bg, uint8 spr) {  // 8ed5a8
   // Out of a Dark World palace (Palace of Darkness, Misery Mire, Turtle Rock,
   // Ganon's Tower) the green soldiers of the Light World came out gold,
   // purple or orange
+  // The first sprite colors (the soldiers') of such an area are the usual ones
+  // of its world, those most of its areas have: entering the area south of
+  // the village (0x32) from the desert the green soldiers came out orange
   int w = (overworld_screen_index & 0x40) ? 2 : 0;
   if (enhanced_features0 & kFeatures0_MiscBugFixes) {
-    if (d[0] < 0 && g_world_sprite_pal[w])
-      palette_sp5l = g_world_sprite_pal[w] - 1;
+    if (d[0] < 0) {
+      int n[20] = { 0 }, best = -1;
+      for (int i = 0; i < 64; i++) {
+        int v = kOwSprPalInfo[overworld_sprite_palettes[(overworld_screen_index & 0x40) + i] * 2];
+        if (v >= 0 && v < 20 && ++n[v] > (best < 0 ? 0 : n[best]))
+          best = v;
+      }
+      if (best >= 0)
+        palette_sp5l = best;
+      else if (g_world_sprite_pal[w])
+        palette_sp5l = g_world_sprite_pal[w] - 1;
+    }
     if (d[1] < 0 && g_world_sprite_pal[w + 1])
       palette_sp6l = g_world_sprite_pal[w + 1] - 1;
   }
@@ -2071,7 +2146,7 @@ void Palette_Load_Sp0L() {  // 9bec77
 }
 
 void Palette_Load_SpriteMain() {  // 9bec9e
-  const uint16 *src = kPalette_MainSpr + (overworld_screen_index & 0x40 ? 60 : 0);
+  const uint16 *src = kPalette_MainSpr + (overworld_screen_index & 0x40 || FsPalace_DarkSprites() ? 60 : 0);
   Palette_LoadMultiple(src, kPal_sp1to4, 14, 3);
 }
 
@@ -2149,7 +2224,7 @@ void Palette_Load_HUD() {  // 9bee52
 }
 
 void Palette_Load_DungeonSet() {  // 9bee74
-  const uint16 *src = kPalette_DungBgMain + (palette_main_indoors >> 1) * 90;
+  const uint16 *src = FsPalace_MainPalette(palette_main_indoors >> 1, kPalette_DungBgMain + (palette_main_indoors >> 1) * 90);
   Palette_LoadMultiple(src, 0x42, 14, 5);
   Palette_LoadSingle(src, palette_swap_flag ? kPal_sp7r : kPal_sp0r, 6);
 }
@@ -2236,10 +2311,10 @@ void Palette_LoadAgahnim() {  // 9bf0c2
   flag_update_cgram_in_nmi++;
 }
 
-// Meno lampi come su GBA (ita.gba): niente bianco a intermittenza. La GBA
-// scurisce lo sfondo poco a poco (Etere, telewarp di Agahnim, introduzione:
-// 0x8134a58 e 0x81333ec), per i fulmini di Agahnim lo scurisce e lo rischiara
-// (0x80cb1b8) e il lampo del pipistrello resta bianco fisso (0x80cb398)
+// Meno lampi come su GBA: niente bianco a intermittenza. La GBA
+// scurisce lo sfondo poco a poco (Etere, telewarp di Agahnim, introduzione),
+// per i fulmini di Agahnim lo scurisce e lo rischiara
+// e il lampo del pipistrello resta bianco fisso
 // g_gba_dim_timer, g_gba_bolt_timer, g_gba_bolt_len: in free RAM (variables.h)
 
 static uint16 GbaFlash_DarkenColor(uint16 c) {  // 0x8133374
@@ -2363,10 +2438,21 @@ uint8 GbaFlash_RainBlend(void) {
 // (0x8070f6c) lays a violet layer (colour 0x580c) over it at 11/16 with the
 // scene at 10/16 (BLDCNT 0x3c42, BLDALPHA 0x0a0b): violet pink
 uint16 GbaFlash_NightTint(void) {
-  if (!(enhanced_features0 & kFeatures0_DimFlashesGba) || !player_is_indoors || sram_progress_indicator ||
+  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes) || !player_is_indoors || sram_progress_indicator ||
       (sram_progress_flags & 0x10) || CGWSEL_copy != 2 || CGADSUB_copy != 0xb3)
     return 0;
   return 0x580c;
+}
+
+// Its weights in sixteenths, of the violet and of the scene: 11 and 10, then,
+// as Link wakes up, one less and one more every 4 frames down to none and up
+// to the whole scene. Seen on the GBA: the same 16 steps the SNES takes the
+// fixed colour away with (Uncle_AtHouse, 0x30 to 0x20)
+void GbaFlash_NightWeights(uint8 *violet, uint8 *scene) {
+  int step = 0x30 - COLDATA_copy0;
+  step = step < 0 ? 0 : step > 16 ? 16 : step;
+  *violet = step < 11 ? 11 - step : 0;
+  *scene = step < 6 ? 10 + step : 16;
 }
 
 uint8 GbaFlash_RainLevel(void) {

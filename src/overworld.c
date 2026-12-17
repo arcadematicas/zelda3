@@ -22,6 +22,10 @@
 #include "hd_trans.h"
 #include "hd_cheats.h"
 #include "tile_detect.h"
+#include "hd_lumber.h"
+#include "hd_gbashop.h"
+#include "hd_fspalace.h"
+#include "hd_fsending.h"
 
 const uint16 kOverworld_OffsetBaseX[64] = {
   0,     0, 0x400, 0x600, 0x600, 0xa00, 0xa00, 0xe00,
@@ -260,14 +264,20 @@ const uint8 *GetMap8toTileAttr() {
 
 // Correzioni minori GBA: blocchi (map16) che la GBA aggiunge allo SNES.
 // Le caselle 8x8 sono quelle della VRAM GBA, nel formato dello SNES
-enum { kMap16_GbaBridge = 0xea8, kMap16_Count = 0xeac };
-static const uint16 kMap16_GbaExtra[4][4] = {
+enum { kMap16_GbaBridge = 0xea8, kMap16_GbaLedge = 0xeac, kMap16_FsWall = 0xead, kMap16_Count = 0xeae };
+static const uint16 kMap16_GbaExtra[6][4] = {
   // ponticello in rovina dell'area 0x5d (sopra a sinistra, sopra a destra,
   // sotto a sinistra, sotto a destra)
   { 0x0921, 0x4921, 0x4995, 0x092a },
   { 0x4921, 0x48b5, 0x092a, 0x488e },
   { 0xc995, 0x092a, 0x0921, 0x4921 },
   { 0x092a, 0x488e, 0x4921, 0x48a5 },
+  // graveyard 0x14: the grass of map16 0xe1 on top, the south ledge 0x1dd
+  // (attribute 0x29, as in map16 0x66b) at the bottom
+  { 0x15db, 0x488b, 0x09dd, 0x09dd },
+  // Palace of the Four Swords: the Pyramid wall 0xa14 in front of Link (high
+  // priority), above the doorway, so that he goes in under it
+  { 0x3d07, 0x3d08, 0x3d12, 0x3d13 },
 };
 
 const uint16 *GetMap16toMap8Table() {
@@ -302,6 +312,64 @@ static void Overworld_GbaAddTiles(bool live) {
     if (live)
       nmi_load_bg_from_vram = 1;
   }
+  // Graveyard (area 0x14): inside the fence of the stairway with the hammer
+  // pegs, the ground above the two posts beside the pegs is a ledge on GBA
+  // (map8 0x1dd): pushing down Link hops over the
+  // post; on SNES the posts only block him
+  if (overworld_screen_index == 0x14 && dung_bg2[XY(24, 13)] != kMap16_GbaLedge) {
+    PutMap16(XY(24, 13) * 2, kMap16_GbaLedge, live);
+    PutMap16(XY(27, 13) * 2, kMap16_GbaLedge, live);
+    if (live)
+      nmi_load_bg_from_vram = 1;
+  }
+}
+
+// Dark World shops as on GBA (option DarkWorldShopsGba): in the Village of
+// Outcasts (area 0x58) the ruined house is a shop, the
+// same building as the village shop (map16 of columns 49-55, rows 36-41)
+// moved to columns 37-43, with the door at 39-40 and bare ground beside the
+// steps as on GBA (hd_gbashop.c). The door is the closed one of the other
+// houses of the village (0x0fb/0x0fc), Link opens it walking up to it
+static void Overworld_DarkWorldShopsGba(bool live) {
+  if (!g_config.dark_world_shops_gba)
+    return;
+  if (overworld_screen_index == 0x58 && dung_bg2[XY(37, 36)] != 0x3f7) {
+    static const uint16 kShop[6][7] = {
+      { 0x3f7, 0x3f8, 0x3f9, 0x3f9, 0x3fa, 0x3fb, 0x0ec },
+      { 0x3fc, 0x3fd, 0x3fe, 0x3fe, 0x3ff, 0x400, 0x0f0 },
+      { 0x402, 0x403, 0x404, 0x404, 0x405, 0x406, 0x0f0 },
+      { 0x40a, 0x40b, 0x40c, 0x40d, 0x40b, 0x40e, 0x0f0 },
+      { 0x0f9, 0x0fa, 0x0fb, 0x0fc, 0x0fd, 0x0fe, 0x0ff },
+      { 0x034, 0x034, 0x414, 0x415, 0x034, 0x034, 0x034 },
+    };
+    for (int y = 0; y < 6; y++)
+      for (int x = 0; x < 7; x++)
+        PutMap16(XY(37 + x, 36 + y) * 2, kShop[y][x], live);
+    if (live)
+      nmi_load_bg_from_vram = 1;
+  }
+}
+
+// Palace of the Four Swords (option FourSwordsPalace): as on GBA a dark
+// doorway opens in the upper wall of the Pyramid (area 0x5B). Its two map16
+// are in the game already (0xA25 and its mirror 0xA26); the wall above it is
+// drawn in front of Link (two rows), as above the doorway of the Pyramid
+// fairy, so that he walks in and out under it. Overworld_UseEntrance takes Link in (hd_fspalace.c)
+static void Overworld_FourSwordsPalace(bool live) {
+  if (!FsPalace_On() || overworld_screen_index != kFsPalace_DoorArea)
+    return;
+  if (dung_bg2[XY(kFsPalace_DoorX, kFsPalace_DoorY)] != 0xa25) {
+    PutMap16(XY(kFsPalace_DoorX, kFsPalace_DoorY) * 2, 0xa25, live);
+    PutMap16(XY(kFsPalace_DoorX + 1, kFsPalace_DoorY) * 2, 0xa26, live);
+    PutMap16(XY(kFsPalace_DoorX, kFsPalace_DoorY - 1) * 2, kMap16_FsWall, live);
+    PutMap16(XY(kFsPalace_DoorX + 1, kFsPalace_DoorY - 1) * 2, 0xa1c, live);  // 0xa03 in front
+    // two rows, as at the fairy: coming out Link starts 16 pixels up
+    PutMap16(XY(kFsPalace_DoorX, kFsPalace_DoorY - 2) * 2, 0xa1c, live);
+    PutMap16(XY(kFsPalace_DoorX + 1, kFsPalace_DoorY - 2) * 2, 0xa1d, live);  // 0xa04 in front
+    if (live)
+      nmi_load_bg_from_vram = 1;
+  }
+  FsPalace_DoorwayDrawn();
 }
 
 // Radura sotto il lago a sud del castello (opzione LakeClearing): tolta la fila
@@ -430,7 +498,8 @@ void Overworld_Func1E() {
 }
 
 uint16 Overworld_GetSignText(int area) {
-  return kOverworld_SignText[area];
+  // the sign of the House of Lumberjacks names the third brother (HurricaneSpin)
+  return HdLumber_SignText(kOverworld_SignText[area]);
 }
 
 const uint8 *GetOverworldSpritePtr(int area) {
@@ -448,6 +517,20 @@ const uint8 *GetOverworldSpritePtr(int area) {
     memcpy(buf, src, n);
     buf[n] = 57, buf[n + 1] = 1, buf[n + 2] = 0x3f;  // y, x (blocchi di 16 px), tipo
     buf[n + 3] = 0xff;
+    return buf;
+  }
+  // Dark World shops as on GBA: the chicken of the Village of Outcasts starts
+  // inside the ruined house, now the shop building, and stayed stuck in it
+  if (g_config.dark_world_shops_gba && area == 0x58) {
+    static uint8 buf[3 * 32 + 1];
+    int n = 0;
+    for (; src[0] != 0xff && n < 3 * 32; src += 3) {
+      if (src[2] == 0x0b && src[0] >= 36 && src[0] <= 41 && src[1] >= 37 && src[1] <= 43)
+        continue;
+      memcpy(buf + n, src, 3);
+      n += 3;
+    }
+    buf[n] = 0xff;
     return buf;
   }
   return src;
@@ -589,7 +672,8 @@ void PreOverworld_LoadProperties() {  // 8283c7
     xt = 9;
   } else if (ow_anim_tiles = 0x5a, sc >= 0x40) {
     goto dark;
-  } else if (dr == 0xe3 || dr == 0x18 || dr == 0x2f || dr == 0x1f && sc == 0x18) {
+  } else if ((dr == 0xe3 || dr == 0x18 || dr == 0x2f || dr == 0x1f && sc == 0x18) &&
+             !Overworld_GbaLightWorldMusic(sc)) {
     xt = sram_progress_indicator < 3 ? 7 : 2;
   } else {
     xt = savegame_has_master_sword_flags & 0x40 ? 2 : 5;
@@ -855,6 +939,21 @@ void ResetAncillaAndCutscene() {  // 829e6e
 static bool InstantWorldTransition(void);
 static bool SmoothWorldTransition(void);
 
+// Frames between the fade-out of the old music and the start of the new
+// area's one, as with the fast transitions (35); the original scroll takes 50
+enum { kWorldMusicWait = 35 };
+
+// Continuous world: starts the music of the area Link is in once the pause
+// after the fade-out is over (Overworld_FinalizeEntryOntoScreen), unless
+// something else has played meanwhile
+static void WorldMusic_Step(void) {
+  if (!g_world_music_wait || --g_world_music_wait)
+    return;
+  if (main_module_index == 9 && music_unk1 == 0xf1 && music_control == 0 &&
+      BYTE(overworld_screen_index) < 0x80)
+    music_control = Overworld_AreaMusic(BYTE(overworld_screen_index)) & 0xf;
+}
+
 void Module09_Overworld() {  // 82a475
   uint8 prev_submodule = submodule_index;
   kOverworldSubmodules[submodule_index]();
@@ -864,6 +963,7 @@ void Module09_Overworld() {  // 82a475
   if (main_module_index == 9 && submodule_index == 1 &&
       (InstantWorldTransition() || (prev_submodule == 0 && SmoothWorldTransition())))
     kOverworldSubmodules[submodule_index]();
+  WorldMusic_Step();
 
   int bg2x = BG2HOFS_copy2;
   int bg2y = BG2VOFS_copy2;
@@ -940,10 +1040,37 @@ void Overworld_GbaBridgeChars(Ppu *ppu, int head) {
     memcpy(BridgeChar(ppu, kGbaBridgeDst[i]), BridgeChar(ppu, kSrc[i]), 32);
 }
 
+// While the screen scrolls from area 0x5d to the next one the area index is
+// already the new one, yet the bridge is still on the screen: it lost its
+// planks at the start of the scroll. The chars stay copied then, if the map
+// of the next area (already loaded in dung_bg2) does not use them
+static int g_gba_rest_area = -1;
+
+static bool MapUsesBridgeChars(void) {
+  static int s_area = -1;
+  static bool s_uses;
+  if (s_area != overworld_screen_index) {
+    const uint16 *m8 = GetMap16toMap8Table();
+    s_area = overworld_screen_index, s_uses = false;
+    for (int i = 0; i < 64 * 64 && !s_uses; i++)
+      for (int k = 0; k < 4; k++) {
+        int c = m8[dung_bg2[i] * 4 + k] & 0x3ff;
+        if (c == kGbaBridgeDst[0] || c == kGbaBridgeDst[1])
+          s_uses = true;
+      }
+  }
+  return s_uses;
+}
+
 void Overworld_GbaCharsBeforeRender(Ppu *ppu) {
   g_gba_bridge_chars = false;
-  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes) || player_is_indoors || ppu->mode != 1 ||
-      overworld_screen_index != 0x5d)
+  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes) || player_is_indoors || ppu->mode != 1)
+    return;
+  if (main_module_index == 9 && submodule_index == 0)
+    g_gba_rest_area = overworld_screen_index;
+  bool left_bridge = main_module_index == 9 && submodule_index != 0 && g_gba_rest_area == 0x5d &&
+      overworld_screen_index < 0x80 && !MapUsesBridgeChars();
+  if (overworld_screen_index != 0x5d && !left_bridge)
     return;
   uint8 m = main_module_index == 14 ? saved_module_for_menu : main_module_index;
   if (m != 9 && m != 11)
@@ -976,7 +1103,7 @@ static void Overworld_LakeGuard(void) {
 
 void Module09_00_PlayerControl() {  // 82a53c
   if (!nmi_load_bg_from_vram)
-    Overworld_GbaAddTiles(true), Overworld_LakeClearing(true);
+    Overworld_GbaAddTiles(true), Overworld_LakeClearing(true), Overworld_DarkWorldShopsGba(true), Overworld_FourSwordsPalace(true);
   Overworld_LakeGuard();
   if (!(flag_custom_spell_anim_active | flag_is_link_immobilized | flag_block_link_menu | trigger_special_entrance)) {
     if (filtered_joypad_H & 0x10) {
@@ -1111,11 +1238,32 @@ compare:
   return;
 after:
   HdWorld_LeaveArea();  // mondo unico: le caselle dell'area che si lascia
+  // (scroll passage: the old area keeps its graphics while in sight)
+  if (!InstantWorldTransition())
+    HdTrans_OwAreaLeaving();
   y >>= 1;
   ResetAncillaKeepThrown();
+  // Leaving a small area, the map strips keep their row (column) and add the
+  // half of the big area Link enters (0x1000 lower, 0x40 right). A camera
+  // left above the small area's top (coming from a big area near the seam:
+  // 10 pixels above area 0x65 from the pyramid) has its strips on row 31,
+  // one row above the top: entering the lower half of the next big area
+  // they came from its bottom rows, and the whole area showed wrong tiles.
+  // In a small area the strips never go past row (column) 18 otherwise: 24
+  // or more is a row above (left of) its edge, also once the continuous
+  // world has moved the camera in (Overworld_CameraIntoArea)
+  uint16 strips_at = map16_load_src_off;
+  bool small_area = kOverworldMapIsSmall[BYTE(overworld_screen_index) & 0x3f] != 0;
   map16_load_src_off &= kSwitchAreaTab0[y];
   int pushed = ((current_area_of_player + kSwitchAreaTab3[y]) >> 1) & 0x3f;
   map16_load_src_off += kSwitchAreaTab1[y * 64 + pushed];
+  if (small_area) {
+    int add = kSwitchAreaTab1[y * 64 + pushed];
+    if (y < 2 && (add & 0x1000) && (strips_at >> 7 & 31) >= 24)
+      map16_load_src_off -= 0x1000;
+    if (y >= 2 && (add & 0x40) && (strips_at >> 1 & 31) >= 24)
+      map16_load_src_off -= 0x40;
+  }
 
   uint8 old_screen = overworld_screen_index;
   if (old_screen == 0x2a)
@@ -1125,7 +1273,7 @@ after:
   BYTE(overworld_screen_index) = new_area;
   BYTE(overworld_area_index) = new_area;
   if (!savegame_is_darkworld || link_item_moon_pearl) {
-    uint8 music = overworld_music[new_area];
+    uint8 music = Overworld_AreaMusic(new_area);
     if ((music & 0xf0) == 0)
       sound_effect_ambient = 5;
     if (!ZeldaIsPlayingMusicTrack(music & 0xf))
@@ -1278,6 +1426,13 @@ void Module09_LoadNewMapAndGFX() {  // 82abc6
   nmi_disable_core_updates++;
   CreateInitialNewScreenMapToScroll();
   LoadNewSpriteGFXSet();
+  // The new area's sprite sheets went to the VRAM a piece per scroll step
+  // (Graphics_IncrementalVRAMUpload), while its sprites could already be in
+  // sight: the canopy of the lumberjacks' tree showed in strips during the
+  // scroll. All of them now; the old area, still in sight, keeps its own
+  // (HdTrans_OldAreaRender)
+  while (incremental_counter_for_vram < 16)
+    Graphics_IncrementalVRAMUploadImmediate();
 }
 
 // Attiva i nemici in tutta la vista (con i margini che usa il gioco): nel
@@ -1485,7 +1640,7 @@ void Overworld_StartMosaicTransition() {  // 82ae5e
   switch (subsubmodule_index) {
   case 0:
     if (BYTE(overworld_screen_index) != 0x80) {
-      if (!ZeldaIsPlayingMusicTrack(overworld_music[BYTE(overworld_screen_index)] & 0xf))
+      if (!ZeldaIsPlayingMusicTrack(Overworld_AreaMusic(BYTE(overworld_screen_index)) & 0xf))
         music_control = 0xf1;
     }
     ResetTransitionPropsAndAdvance_ResetInterface();
@@ -1591,7 +1746,7 @@ load_overlay:
   CGWSEL_copy = 0x82;
   TM_copy = 0x16;
   TS_copy = 1;
-  sound_effect_ambient = overworld_music[BYTE(overworld_screen_index)] >> 4;
+  sound_effect_ambient = Overworld_AreaMusic(BYTE(overworld_screen_index)) >> 4;
 
   if (xv == 0x97 || xv == 0x94 || xv == 0x93 || xv == 0x9d || xv == 0x9e || xv == 0x9f)
     CGADSUB_copy = 0x72;
@@ -1630,7 +1785,7 @@ void Module09_FadeBackInFromMosaic() {  // 82b0d2
   default:
     last_music_control = music_unk1;
     if (BYTE(overworld_screen_index) != 0x80 && BYTE(overworld_screen_index) != 0x2a) {
-      uint8 m = overworld_music[BYTE(overworld_screen_index)];
+      uint8 m = Overworld_AreaMusic(BYTE(overworld_screen_index));
       sound_effect_ambient = (m >> 4) ? (m >> 4) : 5;
       if (!ZeldaIsPlayingMusicTrack(m & 0xf))
         music_control = (m & 0xf);
@@ -1750,7 +1905,7 @@ void MirrorWarp_FinalizeAndLoadDestination() {  // 82b260
   ReloadPreviouslyLoadedSheets();
   Overworld_SetSongList();
   HDMAEN_copy = 0x80;
-  uint8 m = overworld_music[BYTE(overworld_screen_index)];
+  uint8 m = Overworld_AreaMusic(BYTE(overworld_screen_index));
   music_control = m & 0xf;
   sound_effect_ambient = m >> 4;
   if (BYTE(overworld_screen_index) >= 0x40 && !link_item_moon_pearl)
@@ -1846,6 +2001,11 @@ void Module09_2E_Whirlpool() {  // 82b40f
     COLDATA_copy2 = 0x9f;
     overworld_palette_aux_or_main = 0;
     hud_palette = 0;
+    // Persistent world: a whirlpool trip forgets the remembered world, as
+    // going indoors does (user's choice). The game reloads the areas fresh
+    // anyway: before, the grass cut before the trip was back on return, but
+    // the area drawn as a neighbour from memory showed it cut again
+    HdWorld_ResetStates();
     FindPartnerWhirlpoolExit();
     BYTE(dung_draw_width_indicator) = 0;
     Overworld_LoadOverlays2();
@@ -1919,7 +2079,7 @@ void Module09_2E_Whirlpool() {  // 82b40f
       if (sprite_state[k] && sprite_type[k] == 0xba)
         sprite_A[k] = 1;
     HDMAEN_copy = 0x80;
-    sound_effect_ambient = overworld_music[BYTE(overworld_screen_index)] >> 4;
+    sound_effect_ambient = Overworld_AreaMusic(BYTE(overworld_screen_index)) >> 4;
     music_control = savegame_is_darkworld ? 9 : 2;
     submodule_index = 0;
     subsubmodule_index = 0;
@@ -2205,10 +2365,17 @@ void Overworld_FinalizeEntryOntoScreen() {  // 82c242
   if (arrived) {
     submodule_index = 0;
     subsubmodule_index = 0;
-    uint8 m = overworld_music[BYTE(overworld_screen_index)];
+    uint8 m = Overworld_AreaMusic(BYTE(overworld_screen_index));
     sound_effect_ambient = m >> 4;
     if (music_unk1 == 0xf1)
       music_control = m & 0xf;
+    // Continuous world: phases 1-8 run in one frame, so the fade-out (0xf1)
+    // asked on leaving the old area has not reached the NMI yet and
+    // music_unk1 still holds the old track: the new one never started and
+    // the area stayed silent. It starts after the pause of the fast
+    // transitions (WorldMusic_Step)
+    else if (music_control == 0xf1 && InstantWorldTransition())
+      g_world_music_wait = kWorldMusicWait;
   }
   Overworld_OperateCameraScroll();
   if (BYTE(overworld_screen_trans_dir_bits2))
@@ -2314,6 +2481,23 @@ void Overworld_SetSongList() {  // 82c463
   overworld_music[128] = r0;
 }
 
+// With the GBA fixes the areas next to Kakariko (the smithy 0x22 east of it,
+// 0x28 and 0x29 south of it) play the Light World music of the same part of
+// the story instead of the village one, as on the GBA: crossing into them and
+// coming out of their houses
+bool Overworld_GbaLightWorldMusic(uint8 area) {
+  return (enhanced_features0 & kFeatures0_GbaMinorFixes) &&
+         (area == 0x22 || area == 0x28 || area == 0x29);
+}
+
+// Single rule for the music byte of an outdoor area (track in the low
+// nibble, ambient sound in the high one), see Overworld_GbaLightWorldMusic
+uint8 Overworld_AreaMusic(uint8 area) {
+  if (Overworld_GbaLightWorldMusic(area))
+    area = 0x2b;
+  return overworld_music[area];
+}
+
 void LoadOverworldFromDungeon() {  // 82e4a3
   player_is_indoors = 0;
   hdr_dungeon_dark_with_lantern = 0;
@@ -2321,8 +2505,11 @@ void LoadOverworldFromDungeon() {  // 82e4a3
   cur_palace_index_x2 = 0xff;
   num_memorized_tiles = 0;
 
-  if (dungeon_room_index != 0x104 && dungeon_room_index < 0x180 && dungeon_room_index >= 0x100) {
+  // the Palace of the Four Swords has no exit data: back where Link went in
+  if ((dungeon_room_index != 0x104 && dungeon_room_index < 0x180 && dungeon_room_index >= 0x100) || FsPalace_ExitLikeHouse()) {
     LoadCachedEntranceProperties();
+  } else if (FsEnding_LoadExit()) {
+    // the places of the palace scenes of the ending (hd_fsending.c)
   } else {
 
     int k = 79;
@@ -2525,6 +2712,11 @@ void LoadOverworldFromSpecialOverworld() {  // 82e9bc
 static void Overworld_LoadBirdTravel9();
 
 void FluteMenu_LoadTransport() {  // 82ec39
+  // Persistent world: a bird trip forgets the remembered world, as the
+  // whirlpool trip does (Module09_2E_Whirlpool). Before, the arrival area
+  // came back fresh (grass whole) with its remembered beaten enemies
+  if (main_module_index == 14)
+    HdWorld_ResetStates();
   num_memorized_tiles = 0;
   int k = birdtravel_var1[0];
   WORD(birdtravel_var1[0]) <<= 1;
@@ -3030,6 +3222,8 @@ void Overworld_DecompressAndDrawAllQuadrants() {  // 82f54a
   Overworld_DecompressAndDrawOneQuadrant((uint16 *)&g_ram[0x3040], si + 9);
   Overworld_GbaAddTiles(false);
   Overworld_LakeClearing(false);
+  Overworld_DarkWorldShopsGba(false);
+  Overworld_FourSwordsPalace(false);
 }
 
 static const uint8 *GetOverworldHibytes(int i) {
@@ -3184,7 +3378,7 @@ static const uint16 kGbaDamage[][2] = {
   {0x647, 1},  // Rampino: stordisce Debirando
   {0x64f, 3}, {0x71f, 3}, {0x85f, 3},  // Terremoto
   {0x85a, 0},  // Polvere: non trasforma lo Stalfos giallo
-  // Mothula e la Spada d'Oro (0x884/0x885): c'e' gia' in GbaMinorFixes (Sprite_88_Mothula)
+  // Mothula e la Spada d'Oro (0x884/0x885): c'e' gia' in GameChangingBugFixes (Sprite_88_Mothula)
   {0xc9d, 1}, {0xc9e, 3}, {0xc9f, 1},  // medaglioni sui Tektite
 };
 
@@ -3265,7 +3459,9 @@ uint8 Overworld_ReadTileAttribute(uint16 x, uint16 y) {  // 85faa2
   int t = ((x - overworld_offset_base_x) & overworld_offset_mask_x);
   t |= ((y - overworld_offset_base_y) & overworld_offset_mask_y) << 3;
   int w = HdWorld_WorldTile(x << 3, y);  // mondo unico: fuori dall'area corrente
-  uint8 rv = kSomeTileAttr[w >= 0 ? w : dung_bg2[t >> 1]];
+  int m16 = w >= 0 ? w : dung_bg2[t >> 1];
+  // GbaMinorFixes ledge of the graveyard: attribute of its bottom half
+  uint8 rv = m16 == kMap16_GbaLedge ? 0x29 : kSomeTileAttr[m16 == kMap16_FsWall ? 0xa14 : m16];
   // acqua congelata (hd_burn.c): ghiaccio, come in Overworld_GetTileAttributeAtLocation
   return TileDetect_FrozenWaterAttr(rv, x, y);
 }
@@ -3864,7 +4060,7 @@ void Ancilla_TerminateWaterfallSplashes() {  // 8ffd3c
   }
 }
 
-// Bug fixes: Death Mountain's sky (both worlds), the clouds and the open sky
+// Game changing bug fixes: Death Mountain's sky (both worlds), the clouds and the open sky
 // around the plateaus, is floor for the game (map8 0x16f, 0x17f, 0x1e3, cloud
 // edges 0x1d6-0x1dd), so bombs, pots, rocks and Link himself stood on it. It
 // is a pit now (Overworld_GetTileAttributeAtLocation) and everything acts as
@@ -3874,7 +4070,7 @@ void Ancilla_TerminateWaterfallSplashes() {  // 8ffd3c
 // The point (px, py) of the world is on Death Mountain (areas 0x03, 0x05 and
 // 0x07 of both worlds), with this fix on
 static bool Overworld_SkyFallArea(uint16 px, uint16 py) {
-  if (player_is_indoors || !(enhanced_features0 & kFeatures0_MiscBugFixes) || overworld_screen_index >= 0x80)
+  if (player_is_indoors || !(enhanced_features0 & kFeatures0_GameChangingBugFixes) || overworld_screen_index >= 0x80)
     return false;
   int sq = (py >> 9 & 7) * 8 + (px >> 9 & 7);
   return (sq >= 3 && sq <= 7) || (sq >= 11 && sq <= 14);
@@ -3995,24 +4191,39 @@ is_149_or_169:
       return;
     }
   }
-after:
+after:;
+  // The doorway of the Palace of the Four Swords is not in the table of
+  // entrance positions (not on GBA either): its entrance comes from area and
+  // position. Its tiles still go through the table of door tiles, as every
+  // door: x is the tile right of pos only when Link faces up, so from the
+  // north (walking through walls) he passes over it without going in
+  int ent = FsPalace_Entrance(pos);
   if (!LookupInOwEntranceTab(map8p[x + 2] & 0x1ff, map8p[x + 3] & 0x1ff)) {
     big_key_door_message_triggered = 0;
     return;
   }
 
-  int lx = LookupInOwEntranceTab2(pos);
-  if (lx < 0)
-    return;
+  if (ent < 0) {
+    int lx = LookupInOwEntranceTab2(pos);
+    if (lx < 0)
+      lx = GbaShop_Entrance(pos);  // door of the GBA shop, else -1
+    else
+      g_gba_shop = 0;
+    if (lx < 0)
+      return;
+    ent = kOverworld_Entrance_Id[lx];
+  } else {
+    g_gba_shop = 0;
+  }
 
-  if (!follower_dropped && (link_pose_for_item == 1 || !CanEnterWithTagalong(kOverworld_Entrance_Id[lx] - 1))) {
+  if (!follower_dropped && (link_pose_for_item == 1 || !CanEnterWithTagalong(ent - 1))) {
     if (!big_key_door_message_triggered) {
       big_key_door_message_triggered = 1;
       dialogue_message_index = 5;
       Main_ShowTextMessage();
     }
   } else {
-    which_entrance = kOverworld_Entrance_Id[lx];
+    which_entrance = ent;
     link_auxiliary_state = 0;
     link_incapacitated_timer = 0;
     main_module_index = 15;
@@ -4051,6 +4262,10 @@ static int Overworld_SmashSmallObj(uint16 x, uint16 y, uint16 pos, uint16 attr, 
   int what = 8;
   while (what >= 0 && kLiftBehavior[what] != behavior)
     what--;
+  // A sign cut by the sword goes as on GBA: its two halves slide apart, then
+  // shatter, with a sound of its own (kind 0x10, Garnish16_ThrownItemDebris)
+  if (behavior == 0x54)
+    what = 0x10;
   Point16U pt = { (x & ~1) * 8, y & ~0xf };
   uint8 rv = Overworld_LiftingSmallObj(attr, pos, repl, pt);
   Sprite_SpawnImmediatelySmashedTerrain(what, pt.x, pt.y);
@@ -4167,8 +4382,36 @@ int Overworld_BoomerangCut(uint16 px, uint16 py) {
   return Overworld_SmashSmallObj(px >> 3, py, pos, overworld_tileattr[pos >> 1], kSmash_Sign) >= 0 ? 0 : -1;
 }
 
+uint8 g_shovel_rupees;
+
+// As the GBA version (0x808d280): four secret dig spots, each giving ten
+// rupees once (bit 2 of the area's event flags, unused by the SNES game)
+static uint8 Shovel_SecretRupees(uint16 pos) {
+  static const struct { uint8 area; uint16 pos; uint8 type; } kSpots[4] = {
+    { 0x32, 0xbb6, 0xda }, { 0x53, 0x80e, 0xda },
+    { 0x2a, 0x81e, 0xd9 }, { 0x0a, 0xc1e, 0xd9 },
+  };
+  if (save_ow_event_info[overworld_screen_index] & 4)
+    return 0;
+  for (int i = 0; i < 4; i++)
+    if (overworld_screen_index == kSpots[i].area && pos == kSpots[i].pos)
+      return kSpots[i].type;
+  return 0;
+}
+
+// As on GBA (0x808cfc4, checked in mGBA): a bush broken by the hammer also
+// plays the rumble of the Turtle Rock opening (GBA sound 0x0c), on its own
+// port next to the bush's breaking sound. Louder than in that scene: it is
+// the bush's sound an octave lower, so at its own volume it sounded weaker
+// than the bush (asked by the user)
+static void Hammer_BushSfx(void) {
+  sound_effect_2 = 2;
+  g_sfx2_loud = true;
+}
+
 uint16 Overworld_ToolAndTileInteraction(uint16 x, uint16 y) {  // 9bbd82
   word_7E04B2 = 0;
+  g_shovel_rupees = 0;
   index_of_interacting_tile = 0;
   // mondo unico: fuori dall'area corrente si tagliano cespugli ed erba
   // (Overworld_OtherAreaCut); niente pala, pioli e cartelli
@@ -4181,8 +4424,11 @@ uint16 Overworld_ToolAndTileInteraction(uint16 x, uint16 y) {  // 9bbd82
     return kMap8DataToTileAttr[GetMap16toMap8Table()[frozen * 4 + ((y & 8) >> 2) + (x & 1)] & 0x1ff];
   uint8 kinds = (link_item_in_hand & 2) ? ((enhanced_features0 & kFeatures0_SwordAndItems) ? kCut_Bush : 0) :
       link_position_mode == 1 ? 0 : kCut_Bush | (!(link_item_in_hand & 0x60) ? kCut_Grass : 0);
-  if (Overworld_OtherAreaCut(x << 3, y, kinds, &other_cut, &other_attr))
+  if (Overworld_OtherAreaCut(x << 3, y, kinds, &other_cut, &other_attr)) {
+    if (other_cut && (link_item_in_hand & 2))
+      Hammer_BushSfx();
     return other_attr;
+  }
   uint16 pos = ((y - overworld_offset_base_y) & overworld_offset_mask_y) * 8 +
     ((x - overworld_offset_base_x) & overworld_offset_mask_x);
   uint16 attr = overworld_tileattr[pos >> 1], yv;
@@ -4198,6 +4444,8 @@ uint16 Overworld_ToolAndTileInteraction(uint16 x, uint16 y) {  // 9bbd82
           return attr;
         if (overworld_screen_index == 0x2a && pos == 0x492)
           word_7E04B2 = pos;
+        else if (enhanced_features0 & kFeatures0_SwordAndItems)
+          g_shovel_rupees = Shovel_SecretRupees(pos);
         yv = 0xdc9;
         goto check_secret;
       }
@@ -4254,10 +4502,14 @@ memoize_getout:
       goto memoize_getout;
     } else { // else_3
       // Martello: cespugli e rocce piccole chiare
-      int smashed = !(enhanced_features0 & kFeatures0_SwordAndItems) ? -1 :
+      // (as on GBA, only the small rock 0x20f, not 0x239)
+      int smashed = !(enhanced_features0 & kFeatures0_SwordAndItems) || attr == 0x239 ? -1 :
           Overworld_SmashSmallObj(x, y, pos, attr, kSmash_Bush | kSmash_DarkBush | kSmash_LightRock);
-      if (smashed >= 0)
+      if (smashed >= 0) {
+        if (attr == 0x36 || attr == 0x72a)
+          Hammer_BushSfx();
         return smashed;
+      }
       Overworld_PickHammerSfx(attr);
       return attr;
     }
@@ -4426,7 +4678,12 @@ label_a:
     Overworld_DrawMap16(pos, a);
 
     dung_bg2[(pos >> 1) + 1] = 0xDB5;
-    Overworld_Memorize_Map16_Change(pos, 0xDB5);  // wtf
+    // Misc bug fixes (SNES bug): the right half of the hole was remembered in
+    // the place of the left one, and putting the list back (mirror with no room
+    // to land) drew two right halves. The continuous world puts the list back
+    // at every visit: there it is always remembered in its own place
+    bool own_place = (enhanced_features0 & kFeatures0_MiscBugFixes) || HdWorld_Active();
+    Overworld_Memorize_Map16_Change(own_place ? pos + 2 : pos, 0xDB5);
     Overworld_DrawMap16(pos + 2, 0xDB5);
     nmi_load_bg_from_vram = 1;
     save_ow_event_info[overworld_screen_index] |= 2;
@@ -4525,6 +4782,12 @@ void Overworld_DrawMap16_Persist(uint16 pos, uint16 value) {  // 9bc97c
 }
 
 void Overworld_DrawMap16(uint16 pos, uint16 value) {  // 9bc980
+  if (HdWorld_TileWrapsIntoSight(pos)) {
+    // wide screen: would show on a tile in sight (hd_world.c). The caller
+    // still has the list sent: end it here, or an old tile in it is sent again
+    vram_upload_data[vram_upload_offset >> 1] = 0xffff;
+    return;
+  }
   pos = Overworld_FindMap16VRAMAddress(pos);
   uint16 *dst = &vram_upload_data[vram_upload_offset >> 1];
   const uint16 *src = GetMap16toMap8Table() + value * 4;

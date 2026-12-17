@@ -108,6 +108,9 @@ void WritePpuRegisters() {
   zelda_ppu_write(BG34NBA, 7);
 }
 
+bool g_sfx2_loud;
+uint8 g_sfx_vol[2];
+
 static void Interrupt_NMI_AudioParts_Locked() {
   if (music_control == 0) {
 //    if (zelda_apu_read(APUI00) == last_music_control)
@@ -132,6 +135,11 @@ static void Interrupt_NMI_AudioParts_Locked() {
   }
   zelda_apu_write(APUI02, sound_effect_1);
   zelda_apu_write(APUI03, sound_effect_2);
+  zelda_apu_write_loud3(sound_effect_2 != 0 && g_sfx2_loud);
+  g_sfx2_loud = false;
+  zelda_apu_write_vol(2, sound_effect_1 ? g_sfx_vol[0] : 0);
+  zelda_apu_write_vol(3, sound_effect_2 ? g_sfx_vol[1] : 0);
+  g_sfx_vol[0] = g_sfx_vol[1] = 0;
   sound_effect_1 = 0;
   sound_effect_2 = 0;
 
@@ -158,6 +166,16 @@ void Interrupt_NMI(uint16 joypad_input) {  // 8080c9
 // what L and R do when they hold no item
 uint8 joypad_lr2_last, filtered_joypad_lr2;
 
+// Buttons ignored until they are released: a menu or a map closed with A
+// or B must not also act in the game (B charging the spin attack, A
+// starting a dash with the Pegasus Boots)
+static uint8 g_ignore_held_L, g_ignore_held_H;
+
+void Joypad_IgnoreUntilReleased(uint8 l, uint8 h) {
+  g_ignore_held_L |= l;
+  g_ignore_held_H |= h;
+}
+
 void NMI_ReadJoypads(uint16 joypad_input) {  // 8083d1
   uint8 lr2 = (joypad_input & 1 << 12 ? kJoypadL_L : 0) | (joypad_input & 1 << 13 ? kJoypadL_R : 0);
   filtered_joypad_lr2 = lr2 & ~joypad_lr2_last;
@@ -169,6 +187,8 @@ void NMI_ReadJoypads(uint16 joypad_input) {  // 8083d1
     reversed = reversed * 2 + (both & 1);
   uint8 r0 = reversed;
   uint8 r1 = reversed >> 8;
+  g_ignore_held_L &= r0, r0 &= ~g_ignore_held_L;
+  g_ignore_held_H &= r1, r1 &= ~g_ignore_held_H;
 
   joypad1L_last = r0;
   filtered_joypad_L = (r0 ^ joypad1L_last2) & r0;
@@ -281,6 +301,22 @@ void NMI_DoUpdates() {  // 8089e0
   int idx = nmi_subroutine_index;
   nmi_subroutine_index = 0;
   kNmiSubroutines[idx]();
+}
+
+// The same copies as NMI_DoUpdates for Link's tiles and the palette: no game
+// frame runs in between, so the next NMI would upload exactly this (the flag
+// stays set and it copies the same palette again)
+void NMI_UploadWhileStopped(void) {
+  if (!nmi_disable_core_updates) {
+    memcpy(&g_zenv.vram[0x4100], &kLinkGraphics[dma_source_addr_0 - 0x8000], 0x40);
+    memcpy(&g_zenv.vram[0x4120], &kLinkGraphics[dma_source_addr_1 - 0x8000], 0x40);
+    memcpy(&g_zenv.vram[0x4140], &kLinkGraphics[dma_source_addr_2 - 0x8000], 0x20);
+    memcpy(&g_zenv.vram[0x4000], &kLinkGraphics[dma_source_addr_3 - 0x8000], 0x40);
+    memcpy(&g_zenv.vram[0x4020], &kLinkGraphics[dma_source_addr_4 - 0x8000], 0x40);
+    memcpy(&g_zenv.vram[0x4040], &kLinkGraphics[dma_source_addr_5 - 0x8000], 0x20);
+  }
+  if (flag_update_cgram_in_nmi)
+    memcpy(g_zenv.ppu->cgram, main_palette_buffer, 0x200);
 }
 
 void NMI_UploadTilemap() {  // 808cb0

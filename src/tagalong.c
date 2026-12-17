@@ -8,6 +8,7 @@
 #include "overworld.h"
 #include "ancilla.h"
 #include "player.h"
+#include "hd_stats.h"
 #include "misc.h"
 
 static const uint8 kTagalongFlags[4] = {0x20, 0x10, 0x30, 0x20};
@@ -205,7 +206,10 @@ void Follower_Initialize() {  // 899efc
   link_speed_setting = 0;
 
   if (enhanced_features0 & kFeatures0_TurnWhileDashing) {
-    link_player_handler_state = kPlayerState_Ground;
+    // only the dash ends here: in any other state (a bunny taken back to land
+    // after falling in deep water) Link got the sword and the items back
+    if (link_player_handler_state == kPlayerState_StartDash)
+      link_player_handler_state = kPlayerState_Ground;
     link_is_running = false;
   }
 
@@ -428,6 +432,7 @@ void Follower_NotFollowing() {  // 89a2b2
     if (follower_indicator == 13 && !player_is_indoors && !super_bomb_indicator_unk2) {
       // Fixed so we wait a little bit if we can't spawn the ancilla
       if (AncillaAdd_SuperBombExplosion(0x3a, 0) >= 0) {
+        HdStats_Add(kStat_SuperBomb);
         follower_dropped = 0;
 
         // A ticking super bomb will cancel and teleport back to you as a follower if you do
@@ -604,8 +609,10 @@ static inline void SetOam_Follower(OamEnt *oam, uint16 x, uint16 y, uint8 charnu
   oam->x = x;
   // continuous world: also above or below the game camera (SpriteDraw_YVisible),
   // which jumps into the next area while the view goes on: crossing an area
-  // edge the purple chest behind Link vanished for some frames
-  oam->y = (uint16)(x + 0x80) < 0x180 && (big |= x >> 8 & 1, SpriteDraw_YVisible(y)) ? y : 0xf0;
+  // edge the purple chest behind Link vanished for some frames. Sideways the
+  // wide band on the right too (Sprite_WideBand, as the other sprites): past
+  // x 255 the companion vanished in the right band
+  oam->y = (uint16)(x + 0x80) < 0x180 + Sprite_WideBand() && (big |= x >> 8 & 1, SpriteDraw_YVisible(y)) ? y : 0xf0;
   if (!g_hd_neighbor_tick)
     g_oam_real_f0[oam - oam_buf] = (uint8)y == 0xf0 && g_view_valid;
   oam->charnum = charnum;

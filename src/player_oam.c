@@ -6,6 +6,7 @@
 #include "player.h"
 #include "misc.h"
 #include "hd_fx.h"
+#include "assets.h"
 
 static const int8 kPlayerOam_StairsOffsY[] = {
   0, -2, -3, 0, -2, -3, 0, 0, 0, 0, 0, 0, 0, -2, -3, 0,
@@ -22,7 +23,7 @@ static const uint16 kSwordTipSomething[] = { 0xFFFF, 0xFFFF, 0x6A3E, 0x6A2F, 0x6
 static const int8 kSwordOamYOffs_Good[] = {-1, -1, -5, -13, -15, -21, -13, -5, -1, -1, -1, 22, 27, 29, 35, 27, 24, -1, -1, -1, -1, 2, 5, 12, 20, 26, -1, -1, -1, -1, 2, 5, 12, 20, 26, -1};
 static const int8 kSwordOamXOffs_Good[] = {-1, -1, 15, 13, 8, -1, -10, -14, -1, -1, -1, -6, -3, 1, 8, 16, 21, -1, -1, -1, -11, -15, -18, -24, -17, -12, -1, -1, -1, 19, 23, 26, 32, 25, 20, -1};
 static const uint16 kPlayerOamOtherOffs[] = { 0, 36, 72, 96, 108, 118, 122, 134, 36, 146, 154, 178, 185, 188, 212, 236, 252, 264, 272, 288, 300, 316, 339, 363, 374, 390, 396, 402, 408, 420, 421, 422, 424, 428, 444, 456, 468, 469, 470, 475, 9, 45, 78, 99, 108, 119, 125, 137, 45, 148, 160, 178, 185, 194, 218, 236, 255, 266, 276, 291, 304, 316, 345, 363, 378, 393, 399, 402, 411, 420, 421, 422, 425, 432, 447, 456, 468, 469, 470, 484, 18, 54, 84, 102, 108, 120, 128, 140, 54, 150, 166, 178, 182, 200, 224, 236, 258, 268, 280, 294, 308, 316, 351, 363, 382, 390, 396, 402, 414, 420, 421, 422, 426, 436, 450, 456, 468, 469, 470, 493, 27, 63, 90, 105, 108, 121, 131, 143, 63, 152, 172, 178, 185, 206, 230, 236, 261, 270, 284, 297, 312, 316, 357, 363, 386, 393, 399, 402, 417, 420, 421, 422, 427, 440, 453, 456, 468, 469, 470, 502 };
-static const int8 kSwordOamYOffs[511] = {
+static const int8 kSwordOamYOffs[517] = {
   -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128,
   -128, -128, -128, -128, 9, 5, -2, -6, -8, -5, -3, 7, 9, 11, 15, 21, 25, 27, 25, 23, 13, 11, -2, 2, 3, 12, 12, 15, 22, 27, 27, -2,
   2, 3, 12, 12, 15, 22, 27, 27, -5, -4, -3, -5, -4, -3, 24, 25, 26, 24, 25, 26, 13, 14, 15, 13, 14, 15, 13, 14, 15, 13, 14, 15,
@@ -39,8 +40,10 @@ static const int8 kSwordOamYOffs[511] = {
   -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128,
   -128, -128, -128, -128, -128, -128, -128, -128, -4, -5, 4, 14, 20, 15, 8, -3, -8, 14, -3, 15, -128, -128, -128, -128, -128, -128, -128, 9, 5, -3, -9, -11,
   -15, -9, -4, 8, 11, 14, 20, 25, 27, 31, 25, 23, 13, -2, -1, 0, 8, 9, 12, 16, 24, 30, -2, -1, 0, 8, 9, 12, 16, 24, 30,
+  // GBA shovel up/down
+  -128, -128, -128, -128, -128, -128,
 };
-static const int8 kSwordOamXOffs[511] = {
+static const int8 kSwordOamXOffs[517] = {
   -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128,
   -128, -128, -128, -128, 19, 18, 14, 10, 0, -4, -10, -13, -15, -8, -6, -5, 5, 8, 12, 18, 22, 23, 3, -2, -7, -11, -14, -11, -9, 1, 3, 5,
   10, 15, 19, 22, 19, 17, 7, 5, 0, 0, 0, 0, 0, 0, 7, 7, 7, 7, 7, 7, -10, -10, -10, -10, -10, -10, 18, 18, 18, 18, 18, 18,
@@ -57,8 +60,10 @@ static const int8 kSwordOamXOffs[511] = {
   -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128,
   -128, -128, -128, -128, -128, -128, -128, -128, 13, 13, 16, 11, 2, -11, -16, -9, 0, 11, -9, -11, -128, -128, -128, -128, -128, -128, -128, 19, 17, 15, 14, 3,
   -1, -5, -11, -14, -8, -7, -6, 3, 5, 8, 12, 18, 22, 3, -2, -8, -13, -16, -20, -15, -12, 1, 5, 10, 16, 21, 24, 28, 23, 20, 7,
+  // GBA shovel up/down
+  -128, -128, -128, -128, -128, -128,
 };
-static const int8 kPlayerOam_Main_SwordStuff_array1[511] = {
+static const int8 kPlayerOam_Main_SwordStuff_array1[517] = {
   -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
   -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
   -1, -1, -1, -1, 1, 5, 14, 26, 6, 8, 16, 20, 0, 0, 2, 13,
@@ -91,23 +96,29 @@ static const int8 kPlayerOam_Main_SwordStuff_array1[511] = {
   62, 63, 64, 65, 6, 75, -1, -1, -1, -1, -1, 1, 5, 14, 26, 10,
   6, 8, 16, 20, 0, 2, 13, 25, 9, 7, 11, 19, 23, 6, 8, 16,
   20, 3, 0, 2, 13, 25, 6, 10, 18, 22, 5, 1, 4, 15, 27,
+  // GBA shovel up/down
+  78, 78, 77, 76, 76, 77,
 };
-static const uint8 kPlayerOam_Main_SwordStuff_array2[76] = {
+static const uint8 kPlayerOam_Main_SwordStuff_array2[79] = {
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2,
   2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 0,
   0, 0, 0, 2, 0, 2, 0, 0, 0, 0, 0, 2, 2, 2, 2, 2,
   0, 2, 0, 0, 0, 0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2,
   2, 2, 2, 0, 0, 0, 0, 2, 0, 2, 0, 2,
+  // GBA shovel up/down
+  2, 2, 2,
 };
-static const uint8 kPlayerOam_Main_SwordStuff_array3[76] = {
+static const uint8 kPlayerOam_Main_SwordStuff_array3[79] = {
   6, 6, 4, 4, 4, 4, 0, 0, 8, 8, 8, 8, 2, 2, 2, 2,
   10, 10, 10, 10, 12, 12, 12, 12, 14, 14, 14, 14, 0, 9, 12, 9,
   12, 14, 10, 8, 13, 8, 13, 18, 18, 17, 17, 16, 16, 16, 16, 64,
   65, 64, 65, 24, 24, 25, 25, 36, 33, 37, 35, 34, 32, 38, 35, 37,
   38, 34, 40, 42, 41, 41, 44, 40, 43, 40, 43, 48,
+  // GBA shovel up/down
+  64, 65, 65,
 };
 static const uint8 kPlayerOam_Main_SwordStuff_array4[10] = {1, 4, 1, 4, 6, 2, 0, 5, 0, 5};
-static const int8 kPlayerOam_ShieldStuff_array1[511] = {
+static const int8 kPlayerOam_ShieldStuff_array1[517] = {
   1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0,
   0, 0, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 2, 2, 2, 2,
   2, 2, 2, 2, 0, 0, 0, 0, 2, 2, 2, 2, 2, 1, 1, 1,
@@ -140,13 +151,15 @@ static const int8 kPlayerOam_ShieldStuff_array1[511] = {
   -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 2, 2, 2, 2, 2,
   2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, -1, -1, -1,
   -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+  // GBA shovel up/down
+  -1, -1, -1, -1, -1, -1,
 };
 static const uint8 kPlayerOam_ShieldStuff_array2[18] = {
   0, 2, 4, 4, 4, 4, 4, 4, 9, 12, 9, 12, 14, 10, 8, 13,
   8, 13,
 };
 static const uint8 kPlayerOam_ShieldStuff_array3[10] = {1, 4, 1, 4, 6, 2, 0, 5, 0, 5};
-static const uint8 kPlayerOamSpriteLocs[511] = {
+static const uint8 kPlayerOamSpriteLocs[517] = {
   2, 2, 2, 2, 2, 2, 2, 2, 2, 10, 10, 10, 10, 10, 10, 10, 10, 10, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
   2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 1, 0, 0, 0, 0, 11, 11, 11, 11, 11, 2, 2, 2, 2, 2, 2, 0, 0, 0, 2,
   2, 2, 2, 2, 2, 0, 0, 0, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -163,6 +176,8 @@ static const uint8 kPlayerOamSpriteLocs[511] = {
   2, 2, 2, 2, 1, 1, 2, 2, 3, 6, 5, 5, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 2, 2,
   0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 0, 0, 0, 0, 0, 2, 2, 0, 2, 0, 5, 2, 0, 0, 0, 0, 0, 3, 3, 3, 3, 3,
   3, 3, 3, 3, 0, 11, 11, 11, 11, 11, 11, 11, 11, 2, 2, 2, 2, 2, 0, 0, 0, 0, 2, 2, 2, 2, 2, 0, 0, 0, 0,
+  // GBA shovel up/down
+  2, 2, 2, 1, 1, 1,
 };
 static const uint16 kPlayerOam_Tab6[28] = {0, 10, 22, 38, 61, 72, 88, 0, 13, 26, 38, 61, 76, 97, 0, 16, 30, 38, 61, 80, 106, 0, 19, 34, 38, 61, 84, 115};
 static const int8 kPlayerOam_Spr1Bank[124] = {
@@ -206,7 +221,7 @@ static const int8 kPlayerOam_Spr2Y[124] = {
 static const uint8 kPlayerOam_Tab20A[12] = {4, 12, 4, 12, 12, 16, 24, 12, 12, 12, 4, 4};
 static const uint8 kPlayerOam_Tab20B[12] = {24, 32, 12, 20, 20, 24, 32, 20, 12, 20, 12, 24};
 static const uint8 kPlayerOam_Prio[15] = {0x0, 0x0, 0x0, 0x0, 0x40, 0x40, 0x48, 0xc0, 0x48, 0xc0, 0x48, 0xc0, 0x48, 0xc0, 0x40};
-static const int8 kDrawSword_y[511] = {
+static const int8 kDrawSword_y[517] = {
   -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
   -1, -1, -1, -1, 9, 5, -2, -6, -8, -5, -3, -1, 9, 11, 15, 13, 17, 19, 17, 15, 13, 11, -2, 2, 3, 4, 12, 15, 14, 19, 19, -2,
   2, 3, 4, 12, 15, 14, 19, 19, -5, -4, -3, -5, -4, -3, 16, 17, 18, 16, 17, 18, 13, 14, 15, 13, 14, 15, 13, 14, 15, 13, 14, 15,
@@ -223,8 +238,10 @@ static const int8 kDrawSword_y[511] = {
   -1, -1, -1, -1, -1, -1, -1, -1, 2, 17, 12, 12, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 5, -2, -9, -7,
   -2, 16, 2, -2, 12, 2, -2, 12, -4, -5, 4, 14, 20, 15, 8, -3, -8, 14, -3, 15, -5, 0, -1, -1, -1, -1, -1, 9, 5, -3, -9, -11,
   -15, -9, -4, 0, 11, 14, 12, 17, 19, 23, 17, 15, 13, -2, -1, 0, 0, 9, 12, 16, 16, 19, -2, -1, 0, 0, 9, 12, 16, 16, 19,
+  // GBA shovel up/down
+  -1, -3, 1, 12, 13, 2,
 };
-static const int8 kDrawSword_x[511] = {
+static const int8 kDrawSword_x[517] = {
   -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
   -1, -1, -1, -1, 11, 10, 6, 2, 0, -4, -10, -13, -15, -8, -6, -5, -3, 8, 12, 10, 14, 15, 3, -2, -7, -11, -14, -11, -9, -7, 3, 5,
   10, 7, 11, 14, 11, 9, 7, 5, 0, 0, 0, 0, 0, 0, 7, 7, 7, 7, 7, 7, -10, -10, -10, -10, -10, -10, 10, 10, 10, 10, 10, 10,
@@ -241,9 +258,11 @@ static const int8 kDrawSword_x[511] = {
   -1, -1, -1, -1, -1, -1, -1, -1, 4, 4, -7, 15, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -3, -3, 9,
   12, 8, 10, 3, -13, -10, 5, 13, 13, 13, 16, 11, 2, -11, -16, -9, 0, 8, -9, -11, 12, -7, -1, -1, -1, -1, -1, 11, 9, 7, 6, 3,
   -1, -5, -11, -14, -8, -7, -6, -5, 5, 8, 12, 10, 14, 3, -2, -8, -13, -16, -20, -15, -12, -7, 5, 10, 8, 13, 16, 20, 15, 12, 7,
+  // GBA shovel up/down
+  0, -2, -8, -3, -1, -9,
 };
 static const int8 kPlayerOam_Rod[3] = {0x2, 0x4, 0x4};
-static const uint16 kSwordTiledata[228] = {
+static const uint16 kSwordTiledata[237] = {
   0x2a05, 0x2a06, 0xffff,
   0x6a06, 0x6a05, 0xffff,
   0xaa05, 0xaa06, 0xffff,
@@ -320,8 +339,10 @@ static const uint16 kSwordTiledata[228] = {
   0x6209, 0xffff, 0xffff,
   0xe209, 0xe219, 0xffff,
   0x2809, 0xffff, 0xffff,
+  // GBA shovel up/down
+  0x2209, 0xffff, 0xffff, 0x2209, 0xffff, 0xffff, 0x6209, 0xffff, 0xffff,
 };
-static const int8 kShieldStuff_x[511] = {
+static const int8 kShieldStuff_x[517] = {
   5, 5, 5, 5, 5, 5, 5, 5, 5, -4, -4, -4, -4, -4, -4, -4, -4, -4, -8, -8, -8, -8, -8, -8, -8, -8, -8, 8, 8, 8, 8, 8,
   8, 8, 8, 8, 6, 6, 8, 8, 10, 10, 10, 10, 10, -5, -5, -7, -7, -10, -10, -10, -10, -10, 1, 1, 1, 1, 0, 0, 0, 0, 0, -1,
   -1, -1, -1, 0, 0, 0, 0, 0, 9, 9, 9, 9, 9, 9, -9, -9, -9, -9, -9, -9, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
@@ -338,8 +359,10 @@ static const int8 kShieldStuff_x[511] = {
   -1, -1, -1, -1, -6, -1, -1, -1, 10, -10, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
   -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 10, 10, 10, 10, 10,
   10, 10, 10, 10, -9, -9, -9, -9, -10, -10, -10, -10, -10, 1, 1, 1, 2, 2, 2, 1, 2, 2, -1, -1, -1, -2, -2, -2, -1, -2, -2,
+  // GBA shovel up/down
+  -1, -1, -1, -1, -1, -1,
 };
-static const int8 kShieldStuff_y[511] = {
+static const int8 kShieldStuff_y[517] = {
   5, 5, 4, 3, 5, 5, 4, 3, 5, 9, 10, 9, 7, 8, 10, 9, 7, 8, 5, 5, 4, 3, 4, 5, 4, 3, 4, 5, 5, 4, 3, 4,
   5, 4, 3, 4, 12, 12, 8, 8, 6, 6, 6, 6, 6, 1, 1, 3, 3, 7, 7, 7, 7, 7, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
   5, 5, 5, 5, 5, 5, 5, 5, 5, 6, 7, 5, 6, 7, 6, 7, 8, 6, 7, 8, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
@@ -356,6 +379,8 @@ static const int8 kShieldStuff_y[511] = {
   -1, -1, -1, -1, 9, -1, -1, -1, 5, 7, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
   -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 8, 8, 6, 6, 4,
   2, 5, 6, 6, 1, 1, 4, 4, 6, 8, 6, 6, 6, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
+  // GBA shovel up/down
+  -1, -1, -1, -1, -1, -1,
 };
 static const uint8 kShieldStuff_oam_index_ptrs_1[12] = {36, 20, 36, 8, 32, 36, 20, 36, 36, 36, 16, 28};
 static const uint8 kShieldStuff_oam_index_ptrs_0[12] = {28, 0, 28, 0, 24, 28, 12, 28, 36, 28, 8, 8};
@@ -381,7 +406,7 @@ static const uint16 kShieldStuff_OamData[54] = {
 };
 static const uint8 kLinkBody_oam_index_0[12] = {20, 28, 8, 16, 0, 20, 24, 0, 16, 4, 16, 28};
 static const uint8 kLinkBody_oam_index_1[12] = {28, 36, 16, 24, 8, 28, 36, 8, 16, 12, 24, 36};
-static const uint16 kLinkDmaGraphicsIndices[511] = {
+static const uint16 kLinkDmaGraphicsIndices[517] = {
   0, 174, 175, 176, 177, 178, 179, 180, 181, 5, 182, 183, 184, 185, 182, 186, 187, 188, 10, 10, 189, 190, 191, 192, 193, 194, 195, 13, 13, 196, 197, 198,
   199, 200, 201, 202, 16, 16, 17, 17, 18, 18, 19, 19, 19, 20, 20, 21, 21, 22, 22, 23, 23, 23, 24, 24, 25, 25, 26, 26, 27, 27, 27, 28,
   28, 29, 29, 30, 30, 31, 31, 31, 32, 33, 34, 32, 35, 36, 37, 38, 39, 37, 40, 41, 42, 43, 44, 42, 43, 44, 45, 46, 47, 45, 46, 47,
@@ -398,12 +423,14 @@ static const uint16 kLinkDmaGraphicsIndices[511] = {
   119, 45, 30, 120, 274, 275, 276, 277, 18, 22, 26, 30, 283, 284, 283, 285, 286, 287, 286, 288, 289, 290, 289, 290, 291, 292, 291, 292, 111, 293, 294, 106,
   203, 72, 113, 99, 26, 295, 102, 30, 105, 203, 107, 10, 10, 109, 109, 13, 13, 112, 114, 110, 203, 297, 299, 300, 301, 302, 63, 16, 16, 79, 79, 294,
   80, 294, 19, 19, 20, 20, 21, 21, 81, 82, 81, 23, 23, 24, 24, 25, 130, 131, 132, 133, 134, 134, 28, 28, 29, 121, 122, 123, 124, 129, 129,
+  // GBA shovel up/down
+  303, 304, 305, 306, 307, 308,
 };
 typedef struct LinkSpriteBody {
   int8 y, x;
   uint8 tile;
 } LinkSpriteBody;
-static const LinkSpriteBody kLinkSpriteBodys[303] = {
+static const LinkSpriteBody kLinkSpriteBodys[309] = {
   { 0,  0, 0x00},
   { 1,  0, 0x00},
   { 2,  0, 0x00},
@@ -707,6 +734,13 @@ static const LinkSpriteBody kLinkSpriteBodys[303] = {
   {14,  0, 0x80},
   {12,  0, 0x00},
   {11,  0, 0x00},
+  // GBA shovel up/down: SNES poses 16, 69, 67, 20, 22 and 173 placed again
+  {-1,  0, 0x00},
+  { 0,  0, 0x00},
+  { 0,  1, 0x00},
+  { 0,  0, 0x00},
+  { 1,  1, 0x04},
+  { 0,  0, 0x00},
 };
 static const uint8 kSwordStuff_oam_index_ptrs_1[12] = {0, 0, 24, 32, 24, 0, 0, 24, 24, 24, 32, 0};
 static const uint8 kSwordStuff_oam_index_ptrs_0[12] = {8, 16, 16, 24, 16, 0, 0, 16, 24, 16, 24, 16};
@@ -735,6 +769,15 @@ bool PlayerOam_WantInvokeSword() {
       return false;
   }
   return ((link_sword_type + 1) & 0xfe) != 0;
+}
+
+// Pose index of Link: SNES shows the shovel facing up or down with the
+// poses facing right; Sword and items as on GBA uses the GBA poses facing
+// up and down (the last six entries of the pose tables)
+static int LinkOam_PoseIndex(int dir, int yt, int rt) {
+  if (yt == 12 && dir < 2 && (enhanced_features0 & kFeatures0_SwordAndItems))
+    return 511 + dir * 3 + rt;
+  return kPlayerOamOtherOffs[dir * 40 + yt] + rt;
 }
 
 void CalculateSwordHitBox() {  // 879e63
@@ -785,6 +828,18 @@ static void LinkOam_MainInner();
 int LinkOam_DrawnHeight(void) {
   int z = (int16)link_z_coord;
   return z <= 0 || (z >= 0xf0 && z < 0x100) ? 0 : z;
+}
+
+// Soft shadows: Link in the air with the game's shadow on the spot where he
+// lands. Hopping down a ledge, the first small hop is still over the top of
+// the ledge (link_incapacitated_timer 0, link_y_coord not moved yet): no
+// shadow there, it appears once the game has found the landing spot
+static bool LinkOam_InAirOverLanding(void) {
+  if (LinkOam_DrawnHeight() == 0)
+    return false;
+  if ((link_player_handler_state == 11 || link_player_handler_state == 14) && !link_incapacitated_timer)
+    return false;
+  return true;
 }
 
 // FsaItems, Link walking with the rod or the bow (Link_ItemWalks): how far
@@ -1002,7 +1057,7 @@ continue_after_set:
 
   int dir = link_direction_facing >> 1;
 
-  int r2 = kPlayerOamOtherOffs[dir * 40 + yt] + rt;
+  int r2 = LinkOam_PoseIndex(dir, yt, rt);
   int r4loc = kPlayerOamSpriteLocs[r2];
   // weapon and its second piece: the rod held out or the bow drawn (pose 2
   // of the item) moved as the charged sword moves with the steps (Link_ItemWalks)
@@ -1065,7 +1120,7 @@ continue_after_set:
       assert(link_state_bits == 0);
       oam_pal = kPlayerOam_Rod[eq_selected_rod - 1] << 8;
     }
-    if ((link_position_mode & 8) && current_item_y == 13)
+    if ((link_position_mode & 8) && current_item_active == 13)
       oam_pal = 0x400;  // cane of byrna
 
     int oam_pos = ((scratch_0_var ? kSwordStuff_oam_index_ptrs_1 : kSwordStuff_oam_index_ptrs_0)[r4loc] + sort_sprites_offset_into_oam_buffer)>>2;
@@ -1131,7 +1186,11 @@ continue_after_set:
           LinkOam_DrawDungeonFallShadow(r4loc, xcoord);
           r4loc = 2; // wtf
         }
-      } else if (!g_config.fx_sprite_shadows || g_link_dive_timer || link_cape_mode) {  // con le ombre morbide (hd_fx.c) l'ovale serve solo sott'acqua; with the cape Link is invisible, only the oval shows where he is
+      } else if (!g_config.fx_sprite_shadows || g_link_dive_timer || link_cape_mode ||
+                 LinkOam_InAirOverLanding()) {  // con le ombre morbide (hd_fx.c) l'ovale serve solo sott'acqua; with the cape Link is invisible, only the oval shows where he is
+        // Link in the air (dropping from a ledge, bounced back): the soft
+        // shadow is cast only on the ground (HdFx_ShadowMarks), the oval
+        // shows where he lands until he touches it
         // draw shadow
         int shadow_idx = (link_auxiliary_state != 0) && (link_auxiliary_state != 1 || !link_cape_mode);
         uint16 oam_y = link_y_coord - BG2VOFS_copy2 + kOffsToShadowGivenDir_Y[link_direction_facing_mirror >> 1];
@@ -1386,3 +1445,147 @@ void LinkOam_CalculateXOffsetRelativeLink(uint8 x) {  // 8dafc0
   bit9_of_xcoord = (link_x_coord + (int8)x - BG2HOFS_copy2) >> 8 & 1;
 }
 
+
+// A second Link, as the GBA draws the Link copies of the last room of the
+// Palace of the Four Swords: Link's own tables (pose yt, frame rt, direction
+// dir as link_direction_facing >> 1) put in the 12 entries at oam, with the
+// characters 0x100 higher and the palette pal; prio is the priority of the
+// floor (bits 12-13). sword: draw the sword of the pose too. Its graphics are
+// uploaded at the end of the frame by LinkOam_UploadCopy
+static struct {
+  bool on;
+  uint16 gfx;  // up to 272-273 (lying down): it does not fit in a byte
+  uint8 bank1, bank2, sword, shield;
+} s_link_copy;
+
+// bit 9 of the x of a piece drawn at x near the copy at xcoord (as Link's)
+static uint8 XHigh(uint8 xcoord, uint8 x) {
+  int d = (int16)(uint16)(xcoord - x);
+  return (d < 0 ? -d : d) >= 0x80;
+}
+
+void LinkOam_DrawCopy(OamEnt *oam, uint8 *ext, int xcoord, int ycoord, int dir, int yt, int rt,
+                      uint16 prio, int pal, bool sword) {
+  for (int i = 0; i < 12; i++) {
+    oam[i].y = 0xf0;
+    ext[i] = 0;
+  }
+  uint16 palbits = pal << 9, chr = 0x100;
+  int r2 = LinkOam_PoseIndex(dir, yt, rt);
+  int r4loc = kPlayerOamSpriteLocs[r2];
+  s_link_copy.on = true;
+  s_link_copy.bank1 = s_link_copy.bank2 = 0;
+  s_link_copy.sword = s_link_copy.shield = 0xff;
+  int xt = FindInByteArray(kPlayerOam_Tab5, yt, 7);
+  if (xt >= 0) {
+    int j = kPlayerOam_Tab6[xt + dir * 7] + rt;
+    uint8 bank1 = kPlayerOam_Spr1Bank[j], bank2 = kPlayerOam_Spr2Bank[j];
+    if (bank1 != 0xff) {
+      s_link_copy.bank1 = bank1;
+      int i = kPlayerOam_Tab19A[r4loc] >> 2;
+      uint16 q = WORD(kPlayerOam_Prio[bank1 >> 1]);
+      q = (bank1 & 1) ? q << 4 : q;
+      oam[i].x = kPlayerOam_Spr1X[j] + xcoord;
+      oam[i].y = kPlayerOam_Spr1Y[j] + ycoord;
+      WORD(oam[i].charnum) = (q & 0xc000) | prio | palbits | chr | 4;
+    }
+    if (bank2 != 0xff) {
+      s_link_copy.bank2 = bank2;
+      int i = kPlayerOam_Tab20A[r4loc] >> 2;
+      uint16 q = WORD(kPlayerOam_Prio[bank2 >> 1]);
+      q = (bank2 & 1) ? q << 4 : q;
+      oam[i].x = kPlayerOam_Spr2X[j] + xcoord;
+      oam[i].y = kPlayerOam_Spr2Y[j] + ycoord;
+      WORD(oam[i].charnum) = (q & 0xc000) | prio | palbits | chr | 0x14;
+    }
+  }
+  // the sword, in its own palette (that of Link's sword)
+  uint8 j = kPlayerOam_Main_SwordStuff_array1[r2];
+  if (sword && j != 0xff && j < 29) {
+    s_link_copy.sword = kPlayerOam_Main_SwordStuff_array3[j];
+    uint8 r12 = kPlayerOam_Main_SwordStuff_array2[j];
+    uint8 oam_y = kDrawSword_y[r2] + ycoord, oam_x = kDrawSword_x[r2] + xcoord;
+    int i = kSwordStuff_oam_index_ptrs_0[r4loc] >> 2;
+    for (int n = 0; n != 3; n++) {
+      uint16 td = kSwordTiledata[j * 3 + n];
+      if (td != 0xffff) {
+        WORD(oam[i].charnum) = (td & ~0x3000) | prio | chr;
+        oam[i].x = oam_x;
+        oam[i].y = oam_y;
+        ext[i] = r12 | XHigh(xcoord, oam_x);
+        i++;
+      }
+      oam_x += 8;
+      if (n == 1)
+        oam_x -= 16, oam_y += 8;
+    }
+  }
+  // the shield: the graphics of Link's shield (the GBA takes them from the
+  // same tables as his), in the colors of the copy as the GBA draws it
+  j = kPlayerOam_ShieldStuff_array1[r2];
+  if (link_shield_type && j != 0xff && j < 8) {
+    s_link_copy.shield = kPlayerOam_ShieldStuff_array2[j];
+    uint8 oam_y = kShieldStuff_y[r2] + ycoord - 1, oam_x = kShieldStuff_x[r2] + xcoord;
+    int i = kShieldStuff_oam_index_ptrs_0[r4loc] >> 2;
+    for (int n = 0; n != 3; n++) {
+      uint16 td = kShieldStuff_OamData[j * 3 + n];
+      if (td == 0xffff)
+        continue;
+      WORD(oam[i].charnum) = (td & 0xc1ff) | palbits | prio | chr;
+      oam[i].x = oam_x;
+      oam[i].y = oam_y;
+      ext[i] = 2 | XHigh(xcoord, oam_x);
+      i++;
+      oam_x += 8;
+      if (n == 1)
+        oam_x -= 16, oam_y += 8;
+    }
+  }
+  // head and body
+  int g = kLinkDmaGraphicsIndices[r2];
+  s_link_copy.gfx = g;
+  const LinkSpriteBody *sp = &kLinkSpriteBodys[g];
+  int i = kLinkBody_oam_index_0[r4loc] >> 2;
+  uint16 td = sp->tile << 8;
+  if ((td & 0xf000) != 0xf000) {
+    uint8 x = xcoord + sp->x;
+    WORD(oam[i].charnum) = (td & 0xf000) | prio | palbits | chr;
+    oam[i].x = x;
+    oam[i].y = ycoord + sp->y;
+    ext[i] = 2 | (x >= 0xf8);
+  }
+  if ((td << 4 & 0xf000) != 0xf000) {
+    WORD(oam[i + 1].charnum) = (td << 4 & 0xf000) | prio | palbits | chr | 2;
+    oam[i + 1].x = xcoord;
+    oam[i + 1].y = ycoord + 8;
+    ext[i + 1] = 2;
+  }
+}
+
+// At the end of the frame (NMI_PrepareSprites, with its tables of sources):
+// the tiles of the copy drawn this frame, laid out as Link's 0x100
+// characters higher (first those that do not change, then the pose)
+void LinkOam_UploadCopy(const uint16 *head, const uint16 *body, const uint16 *extra,
+                        const uint16 *sword, const uint16 *shield) {
+  if (!s_link_copy.on)
+    return;
+  s_link_copy.on = false;
+  uint16 *v = g_zenv.vram;
+  memcpy(&v[0x5000], &v[0x4000], 0x800);
+  memcpy(&v[0x5100], &kLinkGraphics[head[s_link_copy.gfx] + 0x200 - 0x8000], 0x40);
+  memcpy(&v[0x5000], &kLinkGraphics[head[s_link_copy.gfx] - 0x8000], 0x40);
+  memcpy(&v[0x5120], &kLinkGraphics[body[s_link_copy.gfx] + 0x200 - 0x8000], 0x40);
+  memcpy(&v[0x5020], &kLinkGraphics[body[s_link_copy.gfx] - 0x8000], 0x40);
+  memcpy(&v[0x5040], &kLinkGraphics[extra[s_link_copy.bank1] - 0x8000], 0x20);
+  memcpy(&v[0x5140], &kLinkGraphics[extra[s_link_copy.bank2] - 0x8000], 0x20);
+  if (s_link_copy.sword != 0xff) {
+    uint16 s = sword[s_link_copy.sword >> 1];
+    memcpy(&v[0x5050], &g_ram[s], 0x40);
+    memcpy(&v[0x5150], &g_ram[s + 0x180], 0x40);
+  }
+  if (s_link_copy.shield != 0xff) {
+    uint16 s = s_link_copy.shield == 0x8b ? 0xe099 : shield[s_link_copy.shield >> 1];
+    memcpy(&v[0x5070], &g_ram[s], 0x40);
+    memcpy(&v[0x5170], &g_ram[s + 0xc0], 0x40);
+  }
+}

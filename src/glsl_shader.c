@@ -2,6 +2,7 @@
 #include "third_party/gl_core/gl_core_3_1.h"
 #include "glsl_shader.h"
 #include "hd_fx.h"
+#include "hd_view.h"
 #include "hd_world.h"
 #include "hd_inv.h"
 #include "util.h"
@@ -47,14 +48,16 @@ static int ZeldaModuleForShader() {
   int m = HdFx_SceneModule();
   if (m == 20 && ZELDA_ATTRACT_SEQUENCE >= 2 && ZELDA_ATTRACT_SEQUENCE <= 5)
     return 7;
+  // the places before the names: outdoors or a room (HdFx_EndingScene),
+  // also the scenes of the Palace of the Four Swords, which come after
+  // step 32 (they were left unpainted, as the names)
+  if (HdFx_EndingScene())
+    return HdFx_EndingScene();
   // Titoli finali (modulo 26, dalla fase 32 = EndSequence_32: nomi dello staff
   // sulle montagne con la Triforza, fino a "The End"): escono intatti come i
   // menu. Le scene dei luoghi prima dei nomi restano dipinte
   if (m == 26 && ZELDA_SUBMODULE >= 32)
     return 14;
-  // the places before the names: outdoors or a room (HdFx_EndingScene)
-  if (HdFx_EndingScene())
-    return HdFx_EndingScene();
   return m;
 }
 
@@ -296,7 +299,7 @@ static bool GlslPass_Compile(GlslPass *p, uint type, const uint8 *data, size_t s
   static const char kVertexPrefix[] =   "#define VERTEX\n#define PARAMETER_UNIFORM\n";
   static const char kFragmentPrefixCore[] = "#define FRAGMENT\n#define PARAMETER_UNIFORM\n";
   static const char kFragmentPrefixEs[] = "#define FRAGMENT\n#define PARAMETER_UNIFORM\n" \
-					"precision mediump float;";
+					"precision mediump float;\n";
   const GLchar *strings[3];
   GLint lengths[3];
   char buffer[256];
@@ -478,7 +481,10 @@ GlslShader *GlslShader_CreateFromFile(const char *filename, bool opengl_es) {
     if (t->filename) {
       char *new_filename = ReplaceFilenameWithNewPath(filename, t->filename);
       int imw, imh, imn;
-      unsigned char *data = stbi_load(new_filename, &imw, &imh, &imn, 0);
+      // OpenGL ES does not turn RGB pictures into GL_RGBA textures by itself
+      unsigned char *data = stbi_load(new_filename, &imw, &imh, &imn, opengl_es ? 4 : 0);
+      if (opengl_es)
+        imn = 4;
       if (!data) {
         fprintf(stderr, "Unable to read PNG '%s'\n", new_filename);
       } else {
@@ -606,6 +612,11 @@ static void GlslShader_SetShaderVars(GlslShader *gs, RenderCtx *ctx, int pass) {
     int msx, msy;  // modern dungeon map: where the frame of the game was kept
     if (HdInv_MapShotScroll(&msx, &msy))
       scroll_offset[0] = (float)msx, scroll_offset[1] = (float)msy;
+    if (HdView_Active()) {  // GBA view: the picture starts inside the frame
+      int vx, vy, vw, vh;
+      HdView_Rect(&vx, &vy, &vw, &vh);
+      scroll_offset[0] += vx, scroll_offset[1] += vy;
+    }
     glUniform2fv(p->unif.ScrollOffset, 1, scroll_offset);
   }
   if (p->unif.GameModule >= 0)
@@ -637,9 +648,19 @@ static void GlslShader_SetShaderVars(GlslShader *gs, RenderCtx *ctx, int pass) {
     // white the game added to the whole scene (HdFx_MeasureWhite): shadows,
     // clouds and brush strokes go under it and fade out with the scene
     glUniform1f(p->unif.WhiteFloor, HdFx_WhiteFloor());
-  if (p->unif.MirrorDx >= 0)
+  if (p->unif.MirrorDx >= 0) {
     // e l'onda di ogni riga, che il fondale ha gia' (HdWorld_WarpPost)
-    glUniform1fv(p->unif.MirrorDx, 240, HdWorld_WarpRowDx());
+    const float *dx = HdWorld_WarpRowDx();
+    float rows[240];
+    if (HdView_Active()) {
+      int vx, vy, vw, vh;
+      HdView_Rect(&vx, &vy, &vw, &vh);
+      for (int i = 0; i < 240; i++)
+        rows[i] = dx[IntMin(i + vy, 239)];
+      dx = rows;
+    }
+    glUniform1fv(p->unif.MirrorDx, 240, dx);
+  }
   RenderCtx_SetTexCoords(ctx, p->unif.LUTTexCoord, ctx->offset);
   RenderCtx_SetTexCoords(ctx, p->unif.VertexCoord, 0);
   RenderCtx_SetGlslTextureUniform(ctx, &p->unif.Orig, gs->pass[0].width, gs->pass[0].height, gs->pass[0].gl_texture);
@@ -710,13 +731,15 @@ void GlslShader_Render(GlslShader *gs, GlTextureWithSize *tex, int viewport_x, i
     if (!last_pass) {
       // output to a texture
       glBindTexture(GL_TEXTURE_2D, p->gl_texture);
+      // (no pixels are sent: GL_UNSIGNED_BYTE because OpenGL ES refuses
+      // GL_UNSIGNED_INT_8_8_8_8, and the picture stayed black)
       if (p->srgb_framebuffer) {
         glEnable(GL_FRAMEBUFFER_SRGB);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, p->width, p->height, 0, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, NULL);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, p->width, p->height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
       } else {
         glTexImage2D(GL_TEXTURE_2D, 0, p->float_framebuffer ? GL_RGBA32F : GL_RGBA,
                      p->width, p->height, 0, GL_RGBA,
-                     p->float_framebuffer ? GL_FLOAT : GL_UNSIGNED_INT_8_8_8_8, NULL);
+                     p->float_framebuffer ? GL_FLOAT : GL_UNSIGNED_BYTE, NULL);
       }
       glViewport(0, 0, p->width, p->height);
       glBindFramebuffer(GL_FRAMEBUFFER, p->gl_fbo);

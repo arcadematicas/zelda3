@@ -18,6 +18,7 @@
 #include "zelda_rtl.h"
 #include "snes/ppu.h"
 #include "hd_fx.h"
+#include "hd_fspalace.h"
 #include "hd_rumble.h"
 #include "config.h"
 
@@ -105,6 +106,7 @@ static bool Ancilla_ShotOnMap(uint16 x, uint16 y) {
 }
 
 static void Ancilla_SetOam(OamEnt *oam, uint16 x, uint16 y, uint8 charnum, uint8 flags, uint8 big);
+static bool Ancilla_InViewExtraRows(OamEnt *oam, uint16 y);
 
 // Pezzo del colpo nel punto (x, y) relativo alla telecamera del gioco
 static void Ancilla_ShotOam(OamEnt *oam, uint16 x, uint16 y, uint8 charnum, uint8 flags, uint8 big) {
@@ -114,7 +116,7 @@ static void Ancilla_ShotOam(OamEnt *oam, uint16 x, uint16 y, uint8 charnum, uint
   }
   int ext = Sprite_WideBand();
   uint8 yval = 0xf0;
-  if ((uint16)(x + ext + 16) < 256 + 2 * ext + 16 && y < 0xf0) {
+  if ((uint16)(x + ext + 16) < 256 + 2 * ext + 16 && (y < 0xf0 || Ancilla_InViewExtraRows(oam, y))) {
     big |= (x >> 8) & 1;
     yval = y;
   }
@@ -350,12 +352,14 @@ static const uint8 kQuakeItemPos2[] = {
 static const uint8 kReceiveItem_Tab4[3] = {9, 5, 5};
 static const uint8 kReceiveItem_Tab5[3] = {0x24, 0x25, 0x26};
 static const uint8 kReceiveItem_Tab0[3] = {5, 1, 4};
-static const int16 kReceiveItemMsgs[76] = {
+static const int16 kReceiveItemMsgs[80] = {
   -1, 0x70, 0x77, 0x52,   -1, 0x78,  0x78, 0x62, 0x61, 0x66, 0x69, 0x53, 0x52, 0x56,   -1,  0x64,
   0x63, 0x65, 0x51, 0x54, 0x67, 0x68,  0x6b, 0x77, 0x79, 0x55, 0x6e, 0x58, 0x6d, 0x5d, 0x57,  0x5e,
   -1, 0x74, 0x75, 0x76,   -1, 0x5f, 0x158,   -1, 0x6a, 0x5c, 0x8f, 0x71, 0x72, 0x73, 0x71,  0x72,
   0x73, 0x6a, 0x6c, 0x60,   -1,   -1,    -1, 0x59, 0x84, 0x5a,   -1,   -1,   -1,   -1,   -1, 0x159,
   -1,   -1,   -1,   -1,   -1,   -1,    -1,   -1,   -1, 0xdb, 0x67, 0x7c,
+  // 0x4C-0x4F, the swords of the Palace of the Four Swords: no message, as on GBA
+  -1,   -1,   -1,   -1,
 };
 static const int16 kReceiveItemMsgs2[2] = {0x5b, 0x83};
 static const int16 kReceiveItemMsgs3[4] = {-1, 0x155, 0x156, 0x157};
@@ -475,6 +479,17 @@ static bool Ancilla_LiveOamPos(OamEnt *oam, uint16 x, uint16 y, uint8 *big, uint
   return true;
 }
 
+// Rows the shown view has beyond the game camera (extend_y edge lock, fast
+// transitions): a piece there is drawn, as the enemies' (SpriteDraw_YVisible).
+// The travel bird, and Link it carries, vanished at row 0 of the game camera
+// while still in the 16 extra rows above it
+static bool Ancilla_InViewExtraRows(OamEnt *oam, uint16 y) {
+  if (!(g_view_extra_top | g_view_extra_bottom) || !SpriteDraw_YVisible(y))
+    return false;
+  SpriteDraw_MarkF0(oam, y);
+  return true;
+}
+
 static void Ancilla_SetOam(OamEnt *oam, uint16 x, uint16 y, uint8 charnum, uint8 flags, uint8 big) {
   uint8 yval = 0xf0;
   // fasce dello schermo largo: quanto sporgono davvero (85 pixel in 16:9), non 0x40 fissi
@@ -482,10 +497,10 @@ static void Ancilla_SetOam(OamEnt *oam, uint16 x, uint16 y, uint8 charnum, uint8
   if (HdWorld_LiveView()) {
     if (Ancilla_LiveOamPos(oam, x, y, &big, &yval))
       oam->x = x;
-  } else if ((uint16)(x + xt) < 256 + xt * 2 && y < 256) {
+  } else if ((uint16)(x + xt) < 256 + xt * 2 && (y < 256 || Ancilla_InViewExtraRows(oam, y))) {
     big |= (x >> 8) & 1;
     oam->x = x;
-    if (y < 0xf0)
+    if (y < 0xf0 || Ancilla_InViewExtraRows(oam, y))
       yval = y;
   }
   oam->y = yval;
@@ -502,7 +517,8 @@ static void Ancilla_SetOam_Safe(OamEnt *oam, uint16 x, uint16 y, uint8 charnum, 
     Ancilla_LiveOamPos(oam, x, y, &big, &yval);
   } else if ((uint16)(x + 0x80) < (0x180 + xt)) {
     big |= (x >> 8) & 1;
-    if ((uint16)(y + 0x10) < 0x100)
+    // (first: it marks a true row 0xf0, 16 pixels above, as shown)
+    if (Ancilla_InViewExtraRows(oam, y) || (uint16)(y + 0x10) < 0x100)
       yval = y;
   }
   oam->y = yval;
@@ -1150,6 +1166,18 @@ bool Ancilla_ReturnIfOutsideBounds(int k, AncillaOamInfo *info) {  // 88862a
     }
     return false;
   }
+  // wide screen: the side bands count too (the Cane of Somaria blast vanished
+  // at the 4:3 edge); its pieces are then drawn as with the continuous world
+  int ext = Sprite_WideBand();
+  if (ext) {
+    info->x = ancilla_x_lo[k] - BG2HOFS_copy2, info->y = ancilla_y_lo[k] - BG2VOFS_copy2;
+    if ((uint16)(Ancilla_GetX(k) - BG2HOFS_copy2 + ext) >= 0xf4 + 2 * ext ||
+        (uint16)(Ancilla_GetY(k) - BG2VOFS_copy2) >= 0xf0) {
+      ancilla_type[k] = 0;
+      return true;
+    }
+    return false;
+  }
   if ((info->x = ancilla_x_lo[k] - BG2HOFS_copy2) >= 0xf4 ||
       (info->y = ancilla_y_lo[k] - BG2VOFS_copy2) >= 0xf0) {
     ancilla_type[k] = 0;
@@ -1200,7 +1228,7 @@ void SomarianBlast_Draw(int k) {  // 888650
   };
   OamEnt *oam = GetOamCurPtr();
   int j = ancilla_dir[k] * 6 + ancilla_step[k];
-  if (HdWorld_LiveView()) {
+  if (HdWorld_LiveView() || Sprite_WideBand()) {
     if (sign8(kSomarianBlast_Draw_Y0[j]))
       SetOamPlain(oam + 0, 0, 0xf0, 0, 0, 0);
     else
@@ -1509,7 +1537,7 @@ void Ancilla04_BeamHit(int k) {  // 888d19
   }
   OamEnt *oam = GetOamCurPtr();
   int j = ancilla_timer[k] >> 1;
-  if (HdWorld_LiveView()) {
+  if (HdWorld_LiveView() || Sprite_WideBand()) {
     for (int i = 3; i >= 0; i--, oam++) {
       int m = j * 4 + i;
       Ancilla_LivePiece(oam, k, kBeamHit_X[m], kBeamHit_Y[m], kBeamHit_Char[m] + 0x82, kBeamHit_Flags[m] | 2 | info.flags, 0);
@@ -1581,7 +1609,7 @@ bool Ancilla_CheckSpriteCollision_Single(int k, int j) {  // 888dae
   if (sprite_defl_bits[j] & 0x10) {
     static const uint8 kAncilla_CheckSpriteColl_Dir[4] = {2, 3, 0, 1};
     ancilla_dir[k] &= 3;
-    if (ancilla_dir[k] == kAncilla_CheckSpriteColl_Dir[ancilla_dir[k]])
+    if (ancilla_dir[k] == kAncilla_CheckSpriteColl_Dir[sprite_D[j] & 3])  // the sprite's facing, as on SNES
       goto return_true_set_alert;
   }
 
@@ -1601,7 +1629,7 @@ skip:
   if (!sprite_ignore_projectile[j]) {
     static const int8 kAncilla_CheckSpriteColl_RecoilX[4] = {0, 0, -64, 64};
     static const int8 kAncilla_CheckSpriteColl_RecoilY[4] = {-64, 64, 0, 0};
-    if (sprite_type[j] == 0x92 && sprite_C[j] < 3)
+    if (sprite_type[j] == 0x92 && (sprite_C[j] < 3 || FsPalace_HelmasaurShielded(j)))
       goto return_true_set_alert;
     if (!RodStream_MayHit(k, j))
       goto return_true_set_alert;
@@ -1721,7 +1749,7 @@ void Ancilla_WeaponTink() {  // 888f89
 
   OamEnt *oam = GetOamCurPtr();
   static const uint8 kRepulseSpark_Flags[4] = {0x22, 0x12, 0x22, 0x22};
-  uint8 flags = kRepulseSpark_Flags[repulsespark_floor_status];
+  uint8 flags = FsPalace_EffectFlags(repulsespark_floor_status, kRepulseSpark_Flags[repulsespark_floor_status]);
   if (repulsespark_timer >= 3) {
     SetOamPlain(oam, x, y, (repulsespark_timer < 9) ? 0x92 : 0x80, flags, 0);
     return;
@@ -1783,6 +1811,10 @@ void Boomerang_NoteThrow(int btn) {
   g_boom_hover = false;
 }
 
+bool Boomerang_Hovering(void) {
+  return g_boom_hover;
+}
+
 static bool Boomerang_ButtonDown(void) {
   return Link_ItemButtonHeld(g_boom_btn);
 }
@@ -1834,6 +1866,10 @@ void Ancilla05_Boomerang(int k) {  // 8890fc
     link_y_coord = WORD(ancilla_A[k]);
   }
 
+  // As the GBA version: the Magic Boomerang acts on its tile before moving,
+  // and what it cuts does not change its flight
+  Boomerang_CutGrass(k);
+
   if (ancilla_y_vel[k])
     ancilla_y_vel[k] += ancilla_K[k];
   Ancilla_MoveY(k);
@@ -1842,17 +1878,15 @@ void Ancilla05_Boomerang(int k) {  // 8890fc
     ancilla_x_vel[k] += ancilla_K[k];
   Ancilla_MoveX(k);
   hit_spr = Ancilla_CheckSpriteCollision(k);
-  int cut = Boomerang_CutGrass(k);
 
   if (!ancilla_item_to_link[k]) {
     if (g_boom_hover) {
       // waiting in mid-air (FsaItems): back when the button is let go
       if (!g_boom_held)
         g_boom_hover = false, ancilla_item_to_link[k] = 1;
-    // dopo un cespuglio che nascondeva qualcosa torna indietro (e lo raccoglie)
-    } else if (hit_spr >= 0 || cut > 0) {
+    } else if (hit_spr >= 0) {
       ancilla_item_to_link[k] ^= 1;
-    } else if (cut < 0 && Ancilla_CheckTileCollision(k)) {
+    } else if (Ancilla_CheckTileCollision(k)) {
       AncillaAdd_BoomerangWallClink(k);
       Ancilla_Sfx2_Pan(k, (ancilla_tile_attr[k] == 0xf0) ? 6 : 5);
       ancilla_item_to_link[k] ^= 1;
@@ -2141,6 +2175,8 @@ void Ancilla07_Bomb(int k) {  // 88955a
 
   if (player_is_indoors && ancilla_L[k] && ancilla_tile_attr[k] == 0x1c)
     ancilla_T[k] = 1;
+  else if (FsPalace_IsRoom(dungeon_room_index) || (enhanced_features0 & kFeatures0_MiscBugFixes))
+    ancilla_T[k] = 0;  // as the GBA: what only flew over the edge lands on the upper floor
 
 label1:
   if (flag && (!(link_state_bits & 0x80) || link_picking_throw_state)) {
@@ -2442,7 +2478,10 @@ clear_pickup_item:
     if (j != 3)
       return;
 
-    if (link_picking_throw_state != 2 && (submodule_index != 0 || !((filtered_joypad_L | filtered_joypad_H) & 0x80))) {
+    // SwordAndItems: the item button throws the lifted bomb too, as on GBA
+    // (A, B and Y there; A and B in the game)
+    uint8 throw_keys_h = (enhanced_features0 & kFeatures0_SwordAndItems) ? 0xc0 : 0x80;
+    if (link_picking_throw_state != 2 && (submodule_index != 0 || !((filtered_joypad_L & 0x80) | (filtered_joypad_H & throw_keys_h)))) {
       if (ancilla_item_to_link[k])
         return;
       if (player_near_pit_state >= 2) {
@@ -2642,9 +2681,8 @@ static bool Arrow_SmashPot(int k) {
   int d = ancilla_dir[k] & 3;
   uint16 x = Ancilla_GetX(k) + kArrowTip_X[d];
   uint16 y = Ancilla_GetY(k) + kArrowTip_Y[d];
-  if ((uint16)(y - BG2VOFS_copy2) >= 224 || (uint16)(x - BG2HOFS_copy2) >= 256)
-    return false;
-  return Ancilla_SmashPotAt(k, x, y);
+  // as on GBA (0x811a7f8): on Link's floor, wherever the arrow is
+  return Dungeon_SmashPotAtPos((link_is_on_lower_level ? 0x1000 : 0) + ((x & 0x1f8) >> 3) + ((y & 0x1f8) << 3));
 }
 
 // Bow as in Four Swords Adventures (FsaItems): arrows shot with the bow fully
@@ -2655,8 +2693,18 @@ static bool Arrow_SmashPot(int k) {
 // checked: the ledges an arrow flies over are timed on its own steps
 static uint8 g_arrow_charged[kAncilla_Slots];
 
+void Ancilla_FsaIO(SaveLoadFunc *func, void *ctx) {
+#define F(v) func(ctx, &v, sizeof(v));
+  F(g_arrow_charged) F(g_rod_puff) F(g_rod_fire) F(g_rod_stream_wait) F(g_boom_btn)
+#undef F
+}
+
 void Arrow_MakeCharged(int k) {
   g_arrow_charged[k] = 1;
+}
+
+bool Arrow_IsCharged(int k) {
+  return k >= 0 && k < kAncilla_Slots && g_arrow_charged[k];
 }
 
 static void AncillaAdd_ChargedArrowSparkle(int kin) {
@@ -3075,6 +3123,14 @@ OamEnt *AncillaDraw_Explosion(OamEnt *oam, int frame, int idx, int idx_end, uint
 void Ancilla15_JumpSplash(int k) {  // 88a80f
   static const uint8 kAncilla_JumpSplash_Char[2] = {0xac, 0xae};
 
+  // Bug fix: Link in deep water who cannot swim (no flippers, or a bunny) is
+  // safe until CheckAbilityToSwim takes him back to land. The landing cleared
+  // this flag, and killed there he was revived swimming with no flippers.
+  // RecoverPositionAfterDrowning clears it
+  if ((enhanced_features0 & kFeatures0_MiscBugFixes) && link_is_in_deep_water &&
+      (link_is_bunny_mirror || link_player_handler_state == kPlayerState_Swimming && !link_item_flippers))
+    link_disable_sprite_damage = 1;
+
   if (!submodule_index) {
     if (sign8(--ancilla_aux_timer[k])) {
       ancilla_aux_timer[k] = 0;
@@ -3162,7 +3218,7 @@ void Ancilla17_ShovelDirt(int k) {  // 88a9a9
   Ancilla_PrepOamCoord(k, &pt);
   OamEnt *oam = GetOamCurPtr();
   if (!ancilla_timer[k]) {
-    ancilla_timer[k] = (enhanced_features0 & kFeatures0_GbaMinorFixes) ? 6 : 8;
+    ancilla_timer[k] = (enhanced_features0 & kFeatures0_SwordAndItems) ? 6 : 8;
     if (++ancilla_item_to_link[k] == 2) {
       ancilla_type[k] = 0;
       return;
@@ -3170,8 +3226,17 @@ void Ancilla17_ShovelDirt(int k) {  // 88a9a9
   }
   int b = ancilla_item_to_link[k];
   int j = b + ((link_direction_facing == 4) ? 0 : 2);
-  pt.x += kShovelDirt_XY[j * 2 + 1];
-  pt.y += kShovelDirt_XY[j * 2 + 0];
+  // Sword and items as on GBA: the dirt flies from the tile dug in front of
+  // Link facing up or down
+  static const int8 kShovelDirt_GbaUpDown_XY[8] = {-6, 0, 2, -24, 20, 0, 2, -26};
+  if (link_direction_facing < 4 && (enhanced_features0 & kFeatures0_SwordAndItems)) {
+    j = (link_direction_facing >> 1) * 2 + b;
+    pt.x += kShovelDirt_GbaUpDown_XY[j * 2 + 1];
+    pt.y += kShovelDirt_GbaUpDown_XY[j * 2 + 0];
+  } else {
+    pt.x += kShovelDirt_XY[j * 2 + 1];
+    pt.y += kShovelDirt_XY[j * 2 + 0];
+  }
   for (int i = 0; i < 2; i++) {
     Ancilla_SetOam(oam, pt.x + i * 8, pt.y, kShovelDirt_Char[b] + i, 4 | HIBYTE(oam_priority_value), 0);
     oam = Ancilla_AllocateOamFromCustomRegion(oam + 1);
@@ -3206,7 +3271,9 @@ void Ancilla18_EtherSpell(int k) {  // 88aaa0
   if (submodule_index)
     return;
 
-  if (ancilla_step[k] != 0) {
+  // GBA 0x8120a3e: with the GBA flashes the gear flashes from step 3 on, once
+  // the orbs spread out (the game: from step 1)
+  if (ancilla_step[k] != 0 && (ancilla_step[k] > 2 || !(enhanced_features0 & kFeatures0_DimFlashesGba))) {
     uint8 flag;
 
     if (step_counter_for_spin_attack == 0) {
@@ -3216,7 +3283,6 @@ void Ancilla18_EtherSpell(int k) {  // 88aaa0
     }
     if (enhanced_features0 & kFeatures0_DimFlashesGba) {
       // GBA 0x8120a88: lampeggia solo l'equipaggiamento, lo sfondo resta scuro.
-      // La GBA sbianca anche i colori 0x7b e 0x7c, che qui sono il pavimento
       if (flag)
         Palette_ElectroThemedGear();
       else
@@ -3227,6 +3293,22 @@ void Ancilla18_EtherSpell(int k) {  // 88aaa0
     } else {
       LoadActualGearPalettes();
       Palette_Restore_BG_From_Flash();
+    }
+    // As in the GBA version, every flash also lights BG colors 0x7b/0x7c (+14
+    // each channel, whatever the flash style). The invisible floor of the Palace of
+    // the Four Swords is drawn with them and shows only while Ether casts; the
+    // end of the spell restores them (Palette_Restore_BG_And_HUD). The GBA
+    // lights them from step 3 on, once the orbs spread out: before that the
+    // SNES whitening leaves them as they are
+    if (flag) {
+      int rgb = 14 | 14 << 5 | 14 << 10;
+      for (int i = 0x7b; i <= 0x7c; i++) {
+        uint16 c = aux_palette_buffer[i];
+        int r = (c & 0x1f) + (rgb & 0x1f), g = (c & 0x3e0) + (rgb & 0x3e0), b = (c & 0x7c00) + (rgb & 0x7c00);
+        main_palette_buffer[i] = ancilla_step[k] <= 2 ? c :
+            (r > 0x1f ? 0x1f : r) | (g > 0x3e0 ? 0x3e0 : g) | (b > 0x7c00 ? 0x7c00 : b);
+      }
+      flag_update_cgram_in_nmi++;
     }
   }
 
@@ -3272,8 +3354,14 @@ void EtherSpell_HandleLightningStroke(int k) {  // 88ab63
 
   if (BYTE(ether_y_adjusted) != (y & 0xf0)) {
     BYTE(ether_y_adjusted) = y & 0xf0;
-    ancilla_arr25[k]++;
+    if (!(enhanced_features0 & kFeatures0_SwordAndItems))
+      ancilla_arr25[k]++;
   }
+  // SwordAndItems: a segment more every frame of the fall, as on GBA
+  // (0x8120bd6, measured in mGBA): the whole bolt stays longer before it
+  // draws back into the orb (the game: one every 16 pixels)
+  if (enhanced_features0 & kFeatures0_SwordAndItems)
+    ancilla_arr25[k]++;
   if (y < 0xe000 && ether_y2 < 0xe000 && ether_y2 <= y) {
     ancilla_step[k] = 1;
   }
@@ -3306,7 +3394,14 @@ void EtherSpell_HandleOrbPulse(int k) {  // 88aba7
 }
 
 void EtherSpell_HandleRadialSpin(int k) {  // 88abef
-  if (ancilla_step[k] == 4) {
+  if (ancilla_step[k] == 4 && (enhanced_features0 & kFeatures0_SwordAndItems)) {
+    // As on GBA (0x8120d1c, heard in mGBA): every 16 frames the swish in the
+    // middle, then 7 frames later on the left; never on the right
+    if ((frame_counter & 15) == 0)
+      sound_effect_2 = 0x2a;
+    else if ((frame_counter & 15) == 7)
+      sound_effect_2 = 0x6a;
+  } else if (ancilla_step[k] == 4) {
     if ((frame_counter & 7) == 0)
       sound_effect_2 = 0x2a;
     else if ((frame_counter & 7) == 4)
@@ -3413,7 +3508,15 @@ void AncillaDraw_EtherBlitz(int k) {  // 88ae87
   int t = ancilla_item_to_link[k];
   int i = ancilla_arr25[k];
   int m = 0;
+  // SwordAndItems counts a segment a frame (EtherSpell_HandleLightningStroke):
+  // the ones above the screen shown are not drawn, so they stay within the
+  // ancilla's own sprite places
+  int ox, oy;
+  HdWorld_ScreenOrigin(&ox, &oy);
+  int top = (int16)(oy - BG2VOFS_copy2) - 16;
   do {
+    if ((enhanced_features0 & kFeatures0_SwordAndItems) && (int16)info.y < top)
+      break;
     Ancilla_SetOam(oam, info.x, info.y,
                    kEther_BlitzSegment_Char[t * 2 + m],
                    kEther_BlitzOrb_Flags[0] | HIBYTE(oam_priority_value), 2);
@@ -3466,6 +3569,12 @@ void AncillaAdd_BombosSpell(uint8 a, uint8 y) {  // 88af66
   t = (t < 0xe0) ? t : t & 0x7f;
   bombos_x_coord[0] = link_x_coord & ~0xff | t;
   bombos_y_coord[0] = link_y_coord & ~0xff | t;
+  // SwordAndItems: the first blast on Link, as on GBA (0x8121530); the game
+  // put it at random along the diagonal of Link's 256-pixel page
+  if (enhanced_features0 & kFeatures0_SwordAndItems) {
+    bombos_x_coord[0] = link_x_coord;
+    bombos_y_coord[0] = link_y_coord;
+  }
 
   static const int16 kBombos_YDelta[4] = {16, 24, -128, -16};
   static const int16 kBombos_XDelta[4] = {-16, -128, 0, 128};
@@ -3540,9 +3649,14 @@ void BombosSpell_ControlFireColumns(int k) {  // 88b10a
         }
         sb = j = (sb + 1) != 10 ? sb + 1 : 9;
 exit_loop:
+        // SwordAndItems: the spiral 3 pixels wider until it reaches 207, as
+        // on GBA (0x812188e: the old radius + 6)
+        ;
+        uint8 radius = (bombos_var1 + 3 > 207) ? 207 :
+            (enhanced_features0 & kFeatures0_SwordAndItems) ? bombos_var1 + 6 : bombos_var1 + 3;
         bombos_var1 = (bombos_var1 + 3 >= 207) ? 207 : bombos_var1 + 3;
         bombos_arr7[0] += 6;
-        AncillaRadialProjection arp = Ancilla_GetRadialProjection(bombos_arr7[0] & 0x3f, bombos_var1);
+        AncillaRadialProjection arp = Ancilla_GetRadialProjection(bombos_arr7[0] & 0x3f, radius);
         int x = (arp.r6 ? -arp.r4 : arp.r4) + bombos_x_coord2[0];
         int y = (arp.r2 ? -arp.r0 : arp.r0) + bombos_y_coord2[0];
         bombos_x_lo[j] = (uint8)x;
@@ -3803,14 +3917,9 @@ void AncillaDraw_QuakeInitialBolts(int k) {  // 88b793
   do {
     uint16 x = p->x + quake_var2 - BG2HOFS_copy2;
     uint16 y = p->y + quake_var1 - BG2VOFS_copy2;
-
-    uint8 xval = oam->x, yval = 0xf0;
-    if (x < 256 && y < 256) {
-      xval = x;
-      if (y < 0xf0)
-        yval = y;
-    }
-    SetOamPlain(oam, xval, yval, kQuakeDrawGroundBolts_Char[p->f & 0x0f], p->f & 0xc0 | 0x3c, 2);
+    // the single rule of the objects (wide bands, continuous world view):
+    // the bolts were cut at the game camera's 256 pixels
+    Ancilla_SetOam(oam, x, y, kQuakeDrawGroundBolts_Char[p->f & 0x0f], p->f & 0xc0 | 0x3c, 2);
     oam++, oam_cur_ptr += 4, oam_ext_cur_ptr += 1;
   } while (++p != pend);
 }
@@ -3900,6 +4009,16 @@ void Powder_ApplyDamageToSprites(int k) {  // 88bb58
     if (!CheckIfHitBoxesOverlap(&hb))
       continue;
 
+    // Enemy damage as on GBA (0x8119258): the powder does nothing to a
+    // Cucco but change the one of room 1 (sprite_head_dir 1, as below),
+    // while here it hit the others (and in room 14 changed them as a Buzzblob)
+    if (g_config.gba_damage && sprite_type[j] == 0xb) {
+      if (player_is_indoors && dungeon_room_index2 == 1) {
+        sprite_head_dir[j] = 1;
+        Sprite_SpawnPoofGarnish(j);
+      }
+      continue;
+    }
     if ((a = sprite_type[j]) != 0xb || (a = player_is_indoors) == 0 || (a = dungeon_room_index2 - 1) != 0) {
       if (a != 0xd) {
         Ancilla_CheckDamageToSprite_preset(j, 10);
@@ -4279,8 +4398,10 @@ void Ancilla3C_SpinAttackChargeSparkle(int k) {  // 88c1ea
     }
   }
   // the bow's sparkle facing up (step 0, bow in hand): behind Link
-  if (ancilla_step[k] == 0 && BowTip_BehindLink())
+  if (ancilla_step[k] == 0 && (BowTip_BehindLink() || FsPalace_IntroSwordsFlying()))
     Ancilla_AllocateOamFromRegion_B_or_E(4);
+  else if (ancilla_step[k] == 1)
+    Oam_AllocateFromRegionC(4);  // gold potion sparkle: region C, as BS's 0x44 (88cc5c)
   else
     ancilla_oam_idx[k] = Ancilla_AllocateOamFromRegion_A_or_D_or_F(k, 4);
   Point16U info;
@@ -5491,7 +5612,8 @@ void Ancilla31_ByrnaSpark(int k) {  // 88dc70
 
   uint8 flags = 2;
   if (submodule_index == 0) {
-    if (current_item_y != 13) {
+    // the cane can be on X, L or R too: there the sparks went out at once
+    if (current_item_y != 13 && !Hud_ItemOnSpecialButton(kHudItem_CaneOfByrna)) {
 kill_me:
       link_disable_sprite_damage = 0;
       ancilla_type[k] = 0;
@@ -5509,7 +5631,7 @@ kill_me:
         ancilla_G[k] = 0x17;
         link_magic_power = r0;
       }
-      if (filtered_joypad_H & 0x40)
+      if (Hud_ItemButtonDown(kHudItem_CaneOfByrna, true))
         goto kill_me;
     }
     if (ancilla_step[k] != 3) {
@@ -5699,6 +5821,13 @@ void Ancilla27_Duck(int k) {  // 88dde8
         if (!((follower_indicator == 12 || follower_indicator == 13) && follower_dropped)) {
           Follower_Initialize();
         }
+        // SwordAndItems: put down over deep water Link swims, as on GBA
+        // (0x8123ca8, seen in mGBA cancelling the flight over a lake). After
+        // Follower_Initialize, which puts Link back on the ground
+        // (TurnWhileDashing)
+        if ((enhanced_features0 & kFeatures0_SwordAndItems) && !player_is_indoors && !link_is_in_deep_water &&
+            Overworld_GetTileAttributeAtLocation((link_x_coord + 8) >> 3, link_y_coord + 12) == 0x08)
+          Link_DropIntoDeepWater();
       }
     } else if ((uint16)(link_x_coord - x) < 48) {
       j = 3;
@@ -5988,6 +6117,8 @@ label_1:
 
   if (player_is_indoors && ancilla_L[k] && ancilla_tile_attr[k] == 0x1c)
     ancilla_T[k] = 1;
+  else if (FsPalace_IsRoom(dungeon_room_index) || (enhanced_features0 & kFeatures0_MiscBugFixes))
+    ancilla_T[k] = 0;  // as the GBA: what only flew over the edge lands on the upper floor
 
 label1:
   if (flag && (!(link_state_bits & 0x80) || link_picking_throw_state)) {
@@ -6127,7 +6258,7 @@ bool SomariaBlock_CheckForSwitch(int k) {  // 88e75c
     Ancilla_CheckTileCollision_targeted(k, x, y);
     ancilla_objprio[k] = bak;
     uint8 a = ancilla_tile_attr[k];
-    if (a == 0x23 || a == 0x24 || a == 0x25 || a == 0x3b)
+    if (a == 0x23 || a == 0x24 || a == 0x25 || (a == 0x3b && FsPalace_StarIsSwitch()))
       ancilla_arr24[k]++;
   }
   return ancilla_arr24[k] != 4;
@@ -6442,13 +6573,17 @@ void Ancilla3A_BigBombExplosion(int k) {  // 88f18d
   int j = kBomb_Draw_Tab0[ancilla_item_to_link[k]] * 6;
   ancilla_step[k] = j * 2;
 
+  // MiscBugFixes: each blast is drawn in the 6 OAM entries it has just taken
+  // (the game also added the entries of the blasts before, so the nine blasts
+  // ran past region A over Link and the enemies, which cut them in pieces)
+  bool fix = (enhanced_features0 & kFeatures0_MiscBugFixes) != 0;
   int yy = 0;
   for (int i = 8; i >= 0; i--) {
     uint16 x = Ancilla_GetX(k) + kSuperBombExplode_X[i] - BG2HOFS_copy2;
     uint16 y = Ancilla_GetY(k) + kSuperBombExplode_Y[i] - BG2VOFS_copy2;
     if (x < 256 && y < 256) {
-      Ancilla_AllocateOamFromRegion_A_or_D_or_F((uint8)(j * 2), 0x18); // wtf
-      OamEnt *oam = GetOamCurPtr() + yy;
+      Ancilla_AllocateOamFromRegion_A_or_D_or_F(fix ? k : (uint8)(j * 2), 0x18); // wtf
+      OamEnt *oam = GetOamCurPtr() + (fix ? 0 : yy);
       yy += AncillaDraw_Explosion(oam, j, 0, numframes, 0x32, x, y) - oam;
 
     }
@@ -6630,10 +6765,15 @@ int AncillaAdd_AddAncilla_Bank08(uint8 type, uint8 y) {  // 88f631
   return k;
 }
 
+// Where each ancilla was drawn this frame (as g_sprite_drawn_frame, sprite.c)
+uint16 g_ancilla_drawn_frame[kAncilla_Slots], g_ancilla_drawn_x[kAncilla_Slots], g_ancilla_drawn_y[kAncilla_Slots];
+
 void Ancilla_PrepOamCoord(int k, Point16U *info) {  // 88f671
   oam_priority_value = kTagalongLayerBits[ancilla_floor[k]] << 8;
   info->x = Ancilla_GetX(k) - BG2HOFS_copy2;
   info->y = Ancilla_GetY(k) - BG2VOFS_copy2;
+  if (k < kAncilla_Slots)
+    g_ancilla_drawn_frame[k] = frame_counter | 0x100, g_ancilla_drawn_x[k] = Ancilla_GetX(k), g_ancilla_drawn_y[k] = Ancilla_GetY(k);
 }
 
 void Ancilla_PrepAdjustedOamCoord(int k, Point16U *info) {  // 88f6a4
@@ -6816,10 +6956,19 @@ void Ancilla_AddHitStars(uint8 a, uint8 y) {  // 898024
       j = link_direction_facing != 4 ? 1 : 0;
     }
     ancilla_step[k] = j;
-    int t = link_x_coord + kShovelHitStars_X2[j];
+    int sx = kShovelHitStars_XY[j * 2 + 1], sy = kShovelHitStars_XY[j * 2 + 0], sx2 = kShovelHitStars_X2[j];
+    // Sword and items as on GBA: the shovel facing up or down hits the hard
+    // ground in front of Link (y, x, x of the mirrored star)
+    static const int8 kShovelHitStars_GbaUpDown[2][3] = { {-4, 0, 9}, {21, 5, 13} };
+    if (!link_item_in_hand && link_position_mode && link_direction_facing < 4 &&
+        (enhanced_features0 & kFeatures0_SwordAndItems)) {
+      const int8 *p = kShovelHitStars_GbaUpDown[link_direction_facing >> 1];
+      sy = p[0], sx = p[1], sx2 = p[2];
+    }
+    int t = link_x_coord + sx2;
     ancilla_A[k] = t;
     ancilla_B[k] = t >> 8;
-    Ancilla_SetXY(k, link_x_coord + kShovelHitStars_XY[j * 2 + 1], link_y_coord + kShovelHitStars_XY[j * 2 + 0]);
+    Ancilla_SetXY(k, link_x_coord + sx, link_y_coord + sy);
   }
 }
 
@@ -7460,7 +7609,8 @@ void AncillaAdd_BushPoof(uint16 x, uint16 y) {  // 8991c3
   if (!(link_item_in_hand & 0x40))
     return;
   // Spada e oggetti: come su GBA la Polvere Magica rompe cespugli e vasi
-  // come la spada, con i soli resti e senza la nuvola
+  // come la spada, con i soli resti e senza la nuvola (checked in mGBA: no
+  // cloud over a bush cut with the powder)
   if (enhanced_features0 & kFeatures0_SwordAndItems)
     return;
   int k = Ancilla_AddAncilla(0x3f, 4);
@@ -8271,15 +8421,19 @@ void AncillaSpawn_SwordChargeSparkle() {  // 8ff979
   ancilla_floor[k] = link_is_on_lower_level;
   int j = link_direction_facing >> 1;
   int8 x = 0, y = 0;
+  // The sparkle goes along the sword with the charge, up to its tip at the
+  // top of a normal charge (64). The long charge of the Hurricane Spin goes on
+  // to 96 and more: the sparkle stays on the tip instead of going past it
+  int along = IntMin(link_spin_attack_step_counter, 64) >> 2;
   uint8 m0 = kSwordChargeSparkle_A[j];
   if (!m0) {
-    y = link_spin_attack_step_counter >> 2;
+    y = along;
     if (j == 0)
       y = -y;
   }
   uint8 m1 = kSwordChargeSparkle_B[j];
   if (!m1) {
-    x = link_spin_attack_step_counter >> 2;
+    x = along;
     if (j == 2)
       x = -x;
   }
@@ -8295,14 +8449,46 @@ void AncillaSpawn_SwordChargeSparkle() {  // 8ff979
 void AncillaAdd_GoldPotionSparkle() {
   static const int8 kGoldSparkle_FacingX[4] = {0, 0, 3, -3};
   static const int8 kGoldSparkle_X[8] = {4, 7, 4, 3, 2, 9, 5, 2};
-  int k = Ancilla_AllocHigh();
-  if (k < 0)
+  // BS adds it with Ancilla_AddAncilla(0x44, 1): at most two at a time, in
+  // Link's slots, reusing an old sparkle or arrow when none is free. Same
+  // rule here, counting only the gold sparkles (not the sword's, also 0x3c)
+  int n = 0;
+  for (int i = 0; i < kAncilla_LinkSlots; i++)
+    n += (ancilla_type[i] == 0x3c && ancilla_step[i] == 1);
+  if (n == 2)
     return;
+  int k = -1;
+  for (int j = kAncilla_LinkSlots - 1; j >= 0 && k < 0; j--) {
+    if (ancilla_type[j] == 0)
+      k = j;
+  }
+  if (k < 0) {
+    int r = ancilla_alloc_rotate;
+    do {
+      if (--r < 0)
+        r = 1;
+      uint8 t = ancilla_type[r];
+      if (t == 0x3c || t == 0x13 || t == 0xa) {
+        ancilla_alloc_rotate = k = r;
+        break;
+      }
+    } while (r != 0);
+    if (k < 0) {
+      ancilla_alloc_rotate = 0;
+      return;
+    }
+  }
   ancilla_type[k] = 0x3c;
   ancilla_item_to_link[k] = 0;
   ancilla_timer[k] = 3;
   ancilla_step[k] = 1;
   ancilla_floor[k] = link_is_on_lower_level;
+  ancilla_floor2[k] = link_is_on_lower_level_mirror;
+  ancilla_y_vel[k] = 0;
+  ancilla_x_vel[k] = 0;
+  ancilla_objprio[k] = 0;
+  ancilla_U[k] = 0;
+  ancilla_numspr[k] = kAncilla_Pflags[0x3c];
   Ancilla_SetXY(k,
     link_x_coord + kGoldSparkle_FacingX[link_direction_facing >> 1 & 3] + kGoldSparkle_X[(frame_counter & 0xe) >> 1],
     link_y_coord - link_z_coord + 7);
