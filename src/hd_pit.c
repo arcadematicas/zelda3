@@ -27,6 +27,7 @@
 #include "dungeon.h"
 #include "assets.h"
 #include "load_gfx.h"
+#include "misc.h"
 #include "snes/ppu.h"
 #include "sprite.h"
 #include "sprite_main.h"
@@ -308,6 +309,23 @@ static bool IsInnerPitCell(const PitRoom *pr, int cx, int cy) {
   return true;
 }
 
+// Cell of a floor tile that fell (Garnish03_FallingTile): all void, no rim. The
+// path they leave is one floor tile wide and has no inner cells
+static bool IsFallenTileCell(const PitRoom *pr, int cx, int cy) {
+  if (!IsPitCell(pr, cx, cy))
+    return false;
+  const uint16 *fallen = SrcPtr(0x5aa);  // Dungeon_UpdateTileMapWithCommonTile, 4
+  for (int i = 0; i < 4; i++)
+    if (((dung_bg2[cy * 64 + cx] ^ fallen[i]) & 0x3ff) == 0)
+      return true;
+  return false;
+}
+
+// Cell that is all void: the colours of the void are read from these
+static bool IsVoidCell(const PitRoom *pr, int cx, int cy) {
+  return IsInnerPitCell(pr, cx, cy) || IsFallenTileCell(pr, cx, cy);
+}
+
 // Colore BGR555 quasi nero (al massimo 2 su 31 per canale)
 static bool IsBlack15(uint16 c) {
   return (c & 31) <= 2 && (c >> 5 & 31) <= 2 && (c >> 10 & 31) <= 2;
@@ -342,7 +360,7 @@ static void ComputeHoles(PitRoom *pr) {
     queue[tail++] = start, seen[start] = 1;
     while (head < tail) {
       int i = queue[head++], cx = i & 63, cy = i >> 6;
-      big |= IsInnerPitCell(pr, cx, cy);
+      big |= IsVoidCell(pr, cx, cy);
       square |= IsPitCell(pr, cx + 1, cy) && IsPitCell(pr, cx, cy + 1) && IsPitCell(pr, cx + 1, cy + 1);
       static const int8 kD[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
       for (int d = 0; d < 4; d++) {
@@ -368,7 +386,7 @@ static void ComputeHoles(PitRoom *pr) {
     uint16 chr = ppu->bgLayer[n].tileAdr;
     for (int cy = 0; cy < 64; cy++) {
       for (int cx = 0; cx < 64; cx++) {
-        if (!IsInnerPitCell(pr, cx, cy))
+        if (!IsVoidCell(pr, cx, cy))
           continue;
         uint16 e = map[cy * 64 + cx];
         const uint16 *t = &ppu->vram[(chr + (e & 0x3ff) * 16) & 0x7fff];
@@ -394,7 +412,7 @@ static void ComputeHoles(PitRoom *pr) {
   uint32 seen_px = 0, lit_px = 0;
   for (int cy = 0; cy < 64; cy++) {
     for (int cx = 0; cx < 64; cx++) {
-      if (!IsInnerPitCell(pr, cx, cy))
+      if (!IsVoidCell(pr, cx, cy))
         continue;
       uint16 e1 = dung_bg1[cy * 64 + cx], e2 = dung_bg2[cy * 64 + cx];
       const uint16 *t1 = &ppu->vram[(ppu->bgLayer[0].tileAdr + (e1 & 0x3ff) * 16) & 0x7fff];
