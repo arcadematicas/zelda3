@@ -23,6 +23,8 @@ void HdWorld_ClampView(int *cam_x, int *cam_y);
 void HdWorld_Composite(uint8 *pixels, int pitch, int width, int height);
 // Vero se il punto del mondo e' dentro l'area corrente
 bool HdWorld_InsideCurrentArea(int wx, int wy);
+// The world point is inside the area (head index)
+bool HdWorld_InsideArea(int head, int wx, int wy);
 // Area (head, with the world bit 0x40) shown at world point wx, wy; -1 when
 // the continuous world is off or outside the map
 int HdWorld_AreaHeadAt(int wx, int wy);
@@ -36,6 +38,8 @@ void HdWorld_RestoreRamVram(void);
 // Vero se in questo frame tutto il fondale viene dalle immagini delle aree
 // (passaggio fra aree): gli strati del gioco li' sono solo da coprire
 bool HdWorld_BackgroundFromImages(void);
+// Exit from a special area (module 11): the view is already the world's one
+bool HdWorld_SpecialExitView(void);
 
 // Mondo persistente (cespugli, sassi, buche, nemici sconfitti per area)
 void HdWorld_ResetStates(void);
@@ -51,6 +55,8 @@ void HdWorld_MemoryLoaded(bool new_epoch);
 // Rewind and quick saves: the view and the enemies around (fixed size), then
 // the live copies of the areas around (only those in use), see zelda_rtl.c HdAnim_IO
 void HdWorld_RewindIO(SaveLoadFunc *func, void *ctx);
+// The colours of the world left with the mirror, only in the rewind
+void HdWorld_RewindWarpIO(SaveLoadFunc *func, void *ctx);
 void HdWorld_LiveIO(SaveLoadFunc *func, void *ctx, bool load);
 void HdWorld_DropLive(void);
 // Dopo aver decompresso l'area corrente: riscrive le caselle ricordate
@@ -62,6 +68,11 @@ void HdWorld_RestoreKilled(void);
 // Ogni casella cambiata dell'area corrente (anche quelle che il gioco non
 // memorizza o per cui la sua lista non ha posto)
 void HdWorld_RememberExtraTile(uint16 pos, uint16 value);
+// Continuous world: the digging game man set up again takes the dug holes of
+// his area away; once per frame of the man, the tiles near the view drawn again
+void HdWorld_ResetDugHoles(void);
+bool HdWorld_TileWrapsIntoSight(uint16 pos);
+void HdWorld_DugHolesFrame(void);
 // La freccia k, ferma in un muro, resta li' finche' il mondo non torna com'era.
 // Vero se da ora la disegna hd_world.c (l'oggetto in volo si puo' togliere)
 bool HdWorld_KeepArrow(int k);
@@ -78,6 +89,10 @@ extern bool g_hd_neighbor_tick;
 // dall'area corrente, presa dalla mappa di tutto il mondo; -1 nell'area
 // corrente o se non serve (dentro case e labirinti, mondo unico spento)
 int HdWorld_WorldTile(int px, int py);
+// The map16 tile at a world point of any outdoor area of the current world,
+// read when first needed (also without the continuous world); -1 off the map
+// or indoors
+int HdWorld_AnyAreaTile(int px, int py);
 // Vero se il terreno fuori dall'area corrente viene dalla mappa del mondo
 bool HdWorld_SeamlessOn(void);
 // Vero se il punto e' fuori dall'area corrente (solo col mondo unico)
@@ -163,6 +178,9 @@ bool HdWorld_BoulderGone(int k);
 // Vero se il nemico k sta seguendo Link fuori dalla sua area: il suo posto
 // non va dato a un nemico nuovo
 bool HdWorld_Carried(int k);
+// Continuous world: whatever Link holds (bomb, bush, fish, cucco...) goes
+// with him into the next area until he throws it
+bool HdWorld_KeepsHeld(int k);
 // Prima del disegno della PPU: i nemici arrivati da un'area con grafica
 // diversa si disegnano a parte, con la grafica della loro area
 void HdWorld_BeforeRender(int width, int height);

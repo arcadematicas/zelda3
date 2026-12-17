@@ -42,3 +42,18 @@ void NameFile_DoTheNaming();
 void NameFile_CheckForScrollInputX();
 void NameFile_CheckForScrollInputY();
 void NameFile_DrawSelectedCharacter(int k, uint16 chr);
+// Typing Link's name on the keyboard: only with a pad connected, otherwise
+// the keyboard keeps working as the pad
+enum { kNameKey_Back = 1, kNameKey_Delete, kNameKey_Left, kNameKey_Right, kNameKey_Enter };
+bool NameFile_TypingActive(void);
+bool NameFile_TypeChar(int c);
+void NameFile_TypeKey(int key);
+// The accented letters of the French and German naming screens, stored in
+// the name as tiles past the font (drawn by screens_it.c while the PPU draws):
+// a, u, i circumflex, e acute, grave, circumflex, a, o, u diaeresis, a, u
+// grave, c cedilla, o circumflex and the capital I with serifs of those
+// versions (shown in every language, plain I in the dialogues)
+enum { kNameAccentTop = 0x1e0, kNameAccentBottom = 0x1f0, kNameAccentCount = 14 };
+bool NameFile_OfficialLayout(void);
+uint8 NameFile_DialogueChar(uint16 chr);
+const uint8 *NameFile_KeysFrDe(void);

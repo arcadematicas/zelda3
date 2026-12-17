@@ -47,6 +47,13 @@ static inline uint32 HdFx_Bgr15ToRgb(uint16 c) {
   return (r << 3 | r >> 2) << 16 | (g << 3 | g >> 2) << 8 | (b << 3 | b >> 2);
 }
 
+// Single rule for the yellow of the counters at their maximum
+// (ShowMaxItemsInYellow): the GBA draws them with BG palette 8, whose fill
+// colour is 0x2b7f (the outline stays black). The classic HUD puts it in
+// colour 2 of BG3 palette 5, the modern HUD and the item menu use its RGB
+enum { kHdMaxDigitBgr15 = 0x2b7f };
+#define HdFx_MaxDigitRgb() HdFx_Bgr15ToRgb(kHdMaxDigitBgr15)
+
 // Luminosita' bri (0-15) come INIDISP: ogni canale * bri / 15
 static inline uint32 HdFx_DimRgb(uint32 c, int bri) {
   uint32 r = (c >> 16 & 255) * bri / 15, g = (c >> 8 & 255) * bri / 15, b = (c & 255) * bri / 15;
@@ -156,6 +163,10 @@ int HdFx_LoadedRoom(void);
 // World origin of a room's 512x512 map. Rooms 0x100 and up (houses, caves,
 // the smithy) lie below the others: bit 8 counts in y
 void HdFx_RoomOrigin(int room, int *ox, int *oy);
+// A warp door moved Link and the camera by (dx, dy) pixels (FsPalace_WarpDoor,
+// Dungeon_AdjustForTeleportDoors): until the scroll ends the room left keeps
+// its place on the screen for every HD effect (torch lights went dark)
+void HdFx_WarpShift(int dx, int dy);
 // Scritta a fine Dungeon_LoadRoom (dungeon.c); -1 = non si sa
 extern int g_hd_loaded_room;
 // One rule for every dynamic light that belongs to the tiles of the place
@@ -169,6 +180,9 @@ bool HdFx_RoomScroll(void);
 // Si vede il gioco (HdFx_SceneModule 7, 9 o 11): unico controllo per acqua,
 // luci, particelle e ombre. *mod_out: il modulo della scena
 bool HdFx_InGameplay(int *mod_out);
+// Something of the lower floor (lower_floor: Link's level, ancilla_floor) is
+// drawn under the floor tiles: its HD effects stay under them too (FloorCovers)
+bool HdFx_UnderFloor(bool lower_floor);
 int HdFx_EndingScene(void);
 // Marca i pixel d'acqua (layer 7) per lo shader
 void HdFx_MarkWater(uint8 *pixels, int pitch, int width, int height, int bias_x, int bias_y);
@@ -183,8 +197,15 @@ float HdFx_LightningWhite(void);
 bool HdFx_SunnyOutdoors(void);
 // Sfoca e scurisce il gioco dietro inventario, dialoghi e menu
 void HdFx_MenuBlur(uint8 *pixels, int pitch, int width, int height);
+// The blurred glass of the original dialogue box (part of HdFx_MenuBlur; with
+// the GBA view the box is drawn later, hd_view.c)
+void HdFx_DialogGlass(uint8 *pixels, int pitch, int width, int height);
 // Flicker (0.72-1) of the hobo's campfire, sprite k, in step with its flame
 float HdFx_CampfirePulse(int k);
+// per-sprite animation clock: runs only while the game moves sprite k
+void HdFx_TickSpriteClocks(void);
+uint32 HdFx_SpriteClock(int k);
+bool HdFx_SpriteMoving(int k);
 // Under the options menu: the whole frame blurred, the interface (HUD, item
 // menu) too; amount 0-1. The game already blurred by HdFx_MenuBlur in this
 // draw gets only what is missing
@@ -227,6 +248,19 @@ uint16 HdFx_RealBg(const uint16 *pal, int i);
 int HdFx_OwShownEntry(int wx, int wy);
 void HdFx_FadeMask(uint8 *pixels, int pitch, int width, int height);
 void HdFx_FadePost(uint8 *pixels, int pitch, int width, int height);
+// Violet night of the GBA (Ppu.gbaTint) over the finished picture, the paint of
+// the shader included, under the HUD and the texts. BeforeRender and AfterRender
+// around the PPU's frame, Ready when its effects are done; Dark: the menus
+// darkened the game by keep (0-1). Overlay: the veil for the picture about to be
+// shown, cut to the part x, y, w, h, premultiplied (NULL = none); Apply: the
+// same put in the pixels, for the output without OpenGL; Pixel: in one, c, at x, y
+void HdFx_VeilBeforeRender(Ppu *ppu, int width, int height, bool later);
+void HdFx_VeilAfterRender(Ppu *ppu);
+void HdFx_VeilReady(const uint8 *pixels, int pitch, int width, int height, int bri);
+void HdFx_VeilDark(float keep);
+const uint32 *HdFx_VeilOverlay(const uint8 *pixels, int pitch, int x, int y, int w, int h);
+void HdFx_VeilApply(uint8 *pixels, int pitch);
+uint32 HdFx_VeilPixel(uint32 c, int x, int y);
 // White the game added to the whole scene (0-1): shadows go under it
 void HdFx_MeasureWhite(const uint8 *pixels, int pitch, int width, int height);
 float HdFx_WhiteFloor(void);
@@ -256,10 +290,19 @@ void HdFx_IceBeforeRender(Ppu *ppu);
 // palettes, AfterRender puts them back)
 void HdFx_GreyBeforeRender(Ppu *ppu);
 void HdFx_GreyAfterRender(Ppu *ppu);
+// The same for the sprites drawn by a copy of the PPU (hd_world.c): the marks
+// alone, and the colours of the grey in its palettes (after loading them)
+bool HdFx_GreyMarks(const Ppu *ppu, const uint8 *link, uint8 *grey, uint8 *shake);
+void HdFx_GreyColors(Ppu *ppu, uint16 saved[4]);
+void HdFx_GreyColorsBack(Ppu *ppu, const uint16 saved[4]);
 // Link sott'acqua al chiuso: la PPU lo mescola con l'acqua come su GBA
 void HdFx_DiveBeforeRender(Ppu *ppu);
 // Super bomba che si gonfia e si sgonfia come su GBA (scala della sua voce OAM)
 void HdFx_SuperBombBeforeRender(Ppu *ppu);
+// The big bombs of the ending after the palace (held or thrown by a Hinox):
+// the OAM entries drawn this frame, forgotten at the next one
+void HdFx_MarkBigBomb(int oam_index, int k);
+void HdFx_ClearBigBombs(void);
 // Nebbia del Bosco Perduto migliorata: prima del disegno della PPU toglie
 // quella del gioco, dopo la rimette nei registri; HdFx_Fog la disegna
 void HdFx_FogBeforeRender(Ppu *ppu);
@@ -308,5 +351,14 @@ void HdFx_HammerWaves(uint8 *pixels, int pitch, int width, int height, int bias_
 // blank): the PPU and the HD effects draw at 15 and the picture is dimmed at
 // the end (ZeldaDrawPpuFrame). For decisions, not for colours
 extern int g_hd_screen_bri;
+
+// GBA minor fixes: the darkness of the dark rooms covers every sprite, as on
+// GBA (on the SNES the sprites of palettes 0-3 stay in sight)
+bool HdFx_DarkCoversSprites(void);
+// One step of the game's palette fade (ApplyPaletteFilter_bounce): level
+// (0-31) of a color at full intensity after the step
+void HdFx_DarkPaletteFilterStep(int level);
+// Each frame: Link's colors back to normal once the fade is over
+void HdFx_DarkPaletteFilterCheck(void);
 
 #endif  // ZELDA3_HD_FX_H_

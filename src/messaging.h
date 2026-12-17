@@ -79,9 +79,17 @@ void DungeonMap_DrawBorderForRooms(uint16 pd, uint16 mask);
 void DungeonMap_DrawFloorNumbersByRoom(uint16 pd, uint16 r8);
 void DungeonMap_DrawDungeonLayout(int pd);
 void DungeonMap_DrawSingleRowOfRooms(int i, int arg_x);
+int DungeonMap_Index(void);
+bool DungeonMap_Available(void);
+void DungeonMap_SyncFloor(void);
+void DungeonMap_PatchChr(int dung, uint16 *chr);
 void DungeonMap_FloorRange(int *lo, int *hi);
 void DungeonMap_FloorTiles(int floor, uint16 *out);
 bool DungeonMap_LinkSpot(int *x, int *y);
+bool DungeonMap_LinkRoom(int *col, int *row);
+bool DungeonMap_LinkRoomOnFloor(int floor, int *col, int *row);
+bool DungeonMap_LinkRoomAnyFloor(int *floor, int *col, int *row);
+bool DungeonMap_InBossRoom(void);
 bool DungeonMap_BossSpot(int *floor, int *x, int *y);
 void DungeonMap_DrawRoomMarkers();
 void DungeonMap_HandleInputAndSprites();
@@ -114,6 +122,11 @@ enum { kMsg_GoldPotion = 397, kMsg_GoldPotionShop = 398 };
 // works, used in place of the original ones (Dialogue_FsaItemMessage)
 enum { kMsg_FsaBoomerang = 399, kMsg_FsaMagicBoomerang, kMsg_FsaBow,
        kMsg_FsaIceRod, kMsg_FsaFireRod, kMsg_FsaHammer };
+// GBA shop in the Village of Outcasts (hd_gbashop.c)
+enum { kMsg_GbaShopGoldBeeShow = 405, kMsg_GbaShopGoldBeeSale, kMsg_GbaShopGoldBee,
+       kMsg_GbaShopFairy };
+// The third lumberjack brother and the sign of his house (HurricaneSpin, hd_lumber.c)
+enum { kMsg_LumberNoSpin = 414, kMsg_LumberSpin, kMsg_LumberSign };
 int Dialogue_FsaItemMessage(int msg);
 bool Dialogue_HasMessage(int i);
 // Modern text: lines used by the loaded message and the first one with text

@@ -359,6 +359,9 @@ static const PlainOption kPlainOptions[] = {
   BIT(4, "GoldPotion", GoldPotion), BIT(4, "ItemsRefillResources", ItemsRefillResources),
   BIT(4, "IcePalaceGba", IcePalaceGba), BIT(4, "SaveHeartsAndMagic", SaveHeartsAndMagic),
   OPT(4, "FsaItems", fsa_items), OPT(4, "EnchantedRocks", enchanted_rocks), OPT(4, "LakeClearing", lake_clearing),
+  OPT(4, "DarkWorldShopsGba", dark_world_shops_gba), OPT(4, "Achievements", achievements),
+  OPT(4, "HeroMode", hero_mode), OPT(4, "FourSwordsPalace", four_swords_palace),
+  OPT(4, "FourSwordsPalaceItems", four_swords_palace_items),
   BIT(4, "GbaMinorFixes", GbaMinorFixes), BIT(4, "BirdTravelPoint9", BirdTravel9),
   BIT(4, "FastTransitions", FastTransitions), BIT(4, "ContinuousWorld", ContinuousWorld),
   BIT(4, "ModernHud", ModernHud), OPT(4, "ModernItemMenu", modern_items), OPT(4, "ModernDungeonMap", modern_map), BIT(4, "DungeonNames", DungeonNames),
@@ -461,6 +464,20 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
       g_config.link_graphics = value;
       return true;
     } else if (StringEqualsNoCase(key, "Shader")) {
+      if (*value && IsDirectory(value)) {
+        // A shader folder (Shader = shaders/foursword): the preset inside it
+        // with the folder's name (shaders/foursword/foursword.glslp)
+        const char *e = value + strlen(value), *b;
+        while (e > value + 1 && (e[-1] == '/' || e[-1] == '\\'))
+          e--;
+        for (b = e; b > value && b[-1] != '/' && b[-1] != '\\'; b--) {}
+        size_t size = (e - value) + (e - b) + 8;
+        char *path = (char *)malloc(size);
+        if (path) {
+          snprintf(path, size, "%.*s/%.*s.glslp", (int)(e - value), value, (int)(e - b), b);
+          value = path;
+        }
+      }
       g_config.shader = *value ? value : NULL;
       return true;
     } else if (StringEqualsNoCase(key, "ShaderCustom")) {
@@ -511,7 +528,9 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
       g_config.msu_path = value;
       return true;
     } else if (StringEqualsNoCase(key, "MSUVolume")) {
-      return true;  // one volume for all the sound (Volume): the MSU follows it
+      // the MSU music only (also the old "100%" form of the value)
+      g_config.msuvolume = (uint8)IntMin(IntMax(atoi(value), 0), 100);
+      return true;
     } else if (StringEqualsNoCase(key, "Volume")) {
       g_config.volume = (uint8)IntMin(IntMax(atoi(value), 0), 100);
       return true;
@@ -536,7 +555,7 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
         else if (strcmp(s, "18:9") == 0)
           num = 18, den = 9;  // 448x224: le fasce arrivano al massimo (kPpuExtraLeftRight)
         else if (strcmp(s, "3:2") == 0)
-          num = 3, den = 2;  // 336x224, 360x240 con extend_y
+          num = 3, den = 2;  // 336x224, 360x240 con extend_y; of it 240x160 shown (hd_view.c)
         else if (strcmp(s, "4:3") == 0)
           num = 0;
         else if (strcmp(s, "unchanged_sprites") == 0)
@@ -549,6 +568,10 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
       // la larghezza si calcola dopo aver letto tutte le parole: con extend_y in
       // qualunque posizione il rapporto resta quello scelto (16:9 = 426x240)
       g_config.extended_aspect_ratio = num ? (h * num / den - 256) / 2 : 0;
+      // of the frame 3:2 shows the part the GBA shows and 16:10 the one that
+      // fills the Steam Deck (1280 x 800) with pixels of exactly 4 x 4
+      g_config.view_w = num == 3 ? 240 : num == 16 && den == 10 ? 320 : 0;
+      g_config.view_h = num == 3 ? 160 : num == 16 && den == 10 ? 200 : 0;
       if (g_config.extended_aspect_ratio && !nospr)
         g_config.features0 |= kFeatures0_ExtendScreen64;
       if (g_config.extended_aspect_ratio && !novis)
@@ -652,7 +675,6 @@ static bool ParseOneConfigFile(const char *filename, int depth) {
 
 void Config_ApplySwordAndItems(void) {
   bool on = (g_config.features0 & kFeatures0_SwordAndItems) != 0;
-  g_config.flipper_dive = on;
   g_config.features0 = g_config.features0 & ~kFeatures0_CancelBirdTravel | (on ? kFeatures0_CancelBirdTravel : 0);
 }
 
@@ -671,6 +693,7 @@ void Config_ApplySwordAndItems(void) {
 static void DropNewRendererOptions(Config *c) {
   c->enhanced_mode7 = c->sharp_triforce = false;
   c->extended_aspect_ratio = 0;
+  c->view_w = c->view_h = 0;
   c->features0 &= ~(kFeatures0_ExtendScreen64 | kFeatures0_WidescreenVisualFixes |
                     kFeatures0_ContinuousWorld | kFeatures0_FastTransitions);
   c->high_refresh = c->dynamic_light = false;
@@ -695,6 +718,13 @@ static void ApplyConfigRules(void) {
   // opzioni divise: un ini di prima le accende come l'opzione da cui vengono
   if (!g_blond_link_seen)
     g_config.blond_link = g_config.official_artwork;
+  // "Sword and items as on GBA" turned on by the Palace of the Four Swords
+  // (an ini of before, or the launcher): the palace now has it on only while
+  // Link is inside (WantedFeatures), so it goes back off
+  if (g_config.four_swords_palace_items) {
+    g_config.features0 &= ~kFeatures0_SwordAndItems;
+    g_config.four_swords_palace_items = false;
+  }
   if (!g_gba_damage_seen)
     g_config.gba_damage = (g_config.features0 & kFeatures0_SwordAndItems) != 0;
   if (!g_hurricane_spin_seen)
@@ -721,10 +751,6 @@ static void ApplyConfigRules(void) {
   // meno flash: GBA o Virtual Console, non tutti e due
   if (g_config.features0 & kFeatures0_DimFlashesGba)
     g_config.features0 &= ~kFeatures0_DimFlashes;
-  // con meno flash VC niente pioggia e lampi migliorati (sono lampi anche
-  // loro); con meno flash GBA restano, e il lampo migliorato ha i tempi del GBA
-  if (g_config.features0 & kFeatures0_DimFlashes)
-    g_config.fx_rain = false;
   if (!g_config.new_renderer)
     DropNewRendererOptions(&g_config);
   if (g_config.enable_msu)

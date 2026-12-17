@@ -96,6 +96,7 @@ void Link_FlagMaxAccels();
 void Link_SetIceMaxAccel();
 void Link_SetMomentum();
 void Link_ResetSwimmingState();
+void Link_DropIntoDeepWater(void);
 void Link_ResetStateAfterDamagingPit();
 void ResetAllAcceleration();
 void Link_HandleSwimAccels();
@@ -118,6 +119,8 @@ void LinkItem_Rod();
 // true while the item button btn (0 = Y, 1 = X, 2 = L, 3 = R) is held
 bool Link_ItemButtonHeld(int btn);
 bool Link_RodWalks(void);
+// The stream of the Fire Rod held down is going (FsaItems)
+bool Link_FireStreamOn(void);
 bool Link_BowWalks(void);
 bool Link_ItemWalks(void);
 // The side the shield covers (0 up, 2 down, 4 left, 6 right), as in FSA with FsaItems
@@ -129,6 +132,10 @@ bool Link_HammerBlowCharged(void);
 bool Link_HammerDownAt(int *x, int *y);
 // the ring of the charged blow sets off the bombs it reaches (once a frame)
 void Link_HammerRingTick(void);
+// FsaItems state of Link's items (charges, item button, the ring of the
+// charged blow) in quick saves and the rewind (HdState_IO)
+#include "snes/saveload.h"
+void Link_FsaIO(SaveLoadFunc *func, void *ctx);
 void LinkItem_Hammer();
 void LinkItem_Bow();
 void LinkItem_Boomerang();
@@ -258,4 +265,4 @@ void AncillaAdd_ShovelDirt(uint8 a, uint8 y);
 void AncillaAdd_Hookshot(uint8 a, uint8 y);
 void ResetSomeThingsAfterDeath(uint8 a);
 void SpawnHammerWaterSplash();
-void DiggingGameGuy_AttemptPrizeSpawn();
+bool DiggingGameGuy_AttemptPrizeSpawn();

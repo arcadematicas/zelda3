@@ -20,6 +20,8 @@
 #include "hd_art.h"
 #include "hd_world.h"
 #include "hd_fx.h"
+#include "hd_fsending.h"
+#include "hd_stats.h"
 
 // The ending draws its characters itself, not through Sprite_Main: the OAM
 // entries each one writes are marked here as in Sprite_Main
@@ -121,11 +123,7 @@ static PlayerHandlerFunc *const kEndSequence0_Funcs[3] = {
 &Credits_LoadScene_Overworld_LoadMap,
 };
 static PrepOamCoordsRet g_ending_coords;
-static const uint16 kEnding1_TargetScrollY[16] = { 0x6f2, 0x210, 0x72c, 0xc00, 0x10c, 0xa9b, 0x10, 0x510, 0x89, 0xa8e, 0x222c, 0x2510, 0x826, 0x5c, 0x20a, 0x30 };
-static const uint16 kEnding1_TargetScrollX[16] = { 0x77f, 0x480, 0x193, 0xaa, 0x878, 0x847, 0x4fd, 0xc57, 0x40f, 0x478, 0xa00, 0x200, 0x201, 0xaa1, 0x26f, 0 };
-static const int8 kEnding1_Yvel[16] = { -1, -1, 1, -1, 1, 1, 0, 1, 0, -1, -1, 0, 0, 0, 1, -1 };
-static const int8 kEnding1_Xvel[16] = { 0, 0, -1, 0, 0, -1, 1, 0, -1, 0, 0, 0, 1, -1, 1, 0 };
-static PlayerHandlerFunc *const kEndSequence_Funcs[39] = {
+static PlayerHandlerFunc *const kEndSequence_Funcs[kFsEnding_CreditsStep] = {
 &Credits_LoadNextScene_Overworld,
 &Credits_ScrollScene_Overworld,
 &Credits_LoadNextScene_Dungeon,
@@ -165,6 +163,46 @@ static PlayerHandlerFunc *const kEndSequence_Funcs[39] = {
 &Credits_FadeAndDisperseTriangles,
 &Credits_FadeInTheEnd,
 &Credits_HangForever,
+// the scenes the GBA version adds after the Palace of the Four Swords
+// (hd_fsending.c): nine places outdoors, nine boss rooms; then the credits
+// above, from EndSequence_32 (Module1A_Credits)
+&Credits_HangForever,
+&Credits_LoadNextScene_Overworld,
+&Credits_ScrollScene_Overworld,
+&Credits_LoadNextScene_Overworld,
+&Credits_ScrollScene_Overworld,
+&Credits_LoadNextScene_Overworld,
+&Credits_ScrollScene_Overworld,
+&Credits_LoadNextScene_Overworld,
+&Credits_ScrollScene_Overworld,
+&Credits_LoadNextScene_Overworld,
+&Credits_ScrollScene_Overworld,
+&Credits_LoadNextScene_Overworld,
+&Credits_ScrollScene_Overworld,
+&Credits_LoadNextScene_Overworld,
+&Credits_ScrollScene_Overworld,
+&Credits_LoadNextScene_Overworld,
+&Credits_ScrollScene_Overworld,
+&Credits_LoadNextScene_Overworld,
+&Credits_ScrollScene_Overworld,
+&Credits_LoadNextScene_Dungeon,
+&Credits_ScrollScene_Dungeon,
+&Credits_LoadNextScene_Dungeon,
+&Credits_ScrollScene_Dungeon,
+&Credits_LoadNextScene_Dungeon,
+&Credits_ScrollScene_Dungeon,
+&Credits_LoadNextScene_Dungeon,
+&Credits_ScrollScene_Dungeon,
+&Credits_LoadNextScene_Dungeon,
+&Credits_ScrollScene_Dungeon,
+&Credits_LoadNextScene_Dungeon,
+&Credits_ScrollScene_Dungeon,
+&Credits_LoadNextScene_Dungeon,
+&Credits_ScrollScene_Dungeon,
+&Credits_LoadNextScene_Dungeon,
+&Credits_ScrollScene_Dungeon,
+&Credits_LoadNextScene_Dungeon,
+&Credits_ScrollScene_Dungeon,
 };
 #define intro_sword_ypos WORD(g_ram[0xc8])
 #define intro_sword_18 g_ram[0xca]
@@ -181,6 +219,21 @@ static const uint8 kEnding_SpritePack[17] = {
 static const uint8 kEnding_SpritePal[17] = {
   1, 0x40, 1, 4, 1, 1, 1, 0x11, 1, 1, 0x47, 0x40, 1, 1, 1, 1, 1,
 };
+static const uint16 kEnding1_TargetScrollY[16] = { 0x6f2, 0x210, 0x72c, 0xc00, 0x10c, 0xa9b, 0x10, 0x510, 0x89, 0xa8e, 0x222c, 0x2510, 0x826, 0x5c, 0x20a, 0x30 };
+static const uint16 kEnding1_TargetScrollX[16] = { 0x77f, 0x480, 0x193, 0xaa, 0x878, 0x847, 0x4fd, 0xc57, 0x40f, 0x478, 0xa00, 0x200, 0x201, 0xaa1, 0x26f, 0 };
+static const int8 kEnding1_Yvel[16] = { -1, -1, 1, -1, 1, 1, 0, 1, 0, -1, -1, 0, 0, 0, 1, -1 };
+static const int8 kEnding1_Xvel[16] = { 0, 0, -1, 0, 0, -1, 1, 0, -1, 0, 0, 0, 1, -1, 1, 0 };
+static const uint16 kEnding1_3_Tab0[16] = { 0x300, 0x280, 0x250, 0x2e0, 0x280, 0x250, 0x2c0, 0x2c0, 0x250, 0x250, 0x280, 0x250, 0x480, 0x400, 0x250, 0x500 };
+
+// The tables of scene k: the SNES ones, then those of the palace scenes
+static uint16 Ending_Tab1(int k) { return k < 16 ? kEnding_Tab1[k] : FsEnding_Tab1(k); }
+static uint8 Ending_SpritePack(int k) { return k < 16 ? kEnding_SpritePack[k] : FsEnding_SpritePack(k); }
+static uint8 Ending_SpritePal(int k) { return k < 16 ? kEnding_SpritePal[k] : FsEnding_SpritePal(k); }
+static uint16 Ending_TargetScrollY(int k) { return k < 16 ? kEnding1_TargetScrollY[k] : FsEnding_TargetScrollY(k); }
+static uint16 Ending_TargetScrollX(int k) { return k < 16 ? kEnding1_TargetScrollX[k] : FsEnding_TargetScrollX(k); }
+static int8 Ending_Yvel(int k) { return k < 16 ? kEnding1_Yvel[k] : FsEnding_Yvel(k); }
+static int8 Ending_Xvel(int k) { return k < 16 ? kEnding1_Xvel[k] : FsEnding_Xvel(k); }
+static uint16 Ending_Duration(int k) { return k < 16 ? kEnding1_3_Tab0[k] : FsEnding_Duration(k); }
 void Intro_SetupScreen() {  // 828000
   nmi_disable_core_updates = 0x80;
   EnableForceBlank();
@@ -214,7 +267,7 @@ void Credits_LoadScene_Overworld_PrepGFX() {  // 828604
   EraseTileMaps_normal();
   CGWSEL_copy = 0x82;
   int k = submodule_index >> 1;
-  dungeon_room_index = kEnding_Tab1[k];
+  dungeon_room_index = Ending_Tab1(k);
 
   if (k != 6 && k != 15)
     LoadOverworldFromDungeon();
@@ -227,15 +280,16 @@ void Credits_LoadScene_Overworld_PrepGFX() {  // 828604
   DecompressAnimatedOverworldTiles((t == 3 || t == 5 || t == 7) ? 0x58 : 0x5a);
 
   k = submodule_index >> 1;
-  sprite_graphics_index = kEnding_SpritePack[k];
-  uint8 sprpal = kEnding_SpritePal[k];
+  sprite_graphics_index = Ending_SpritePack(k);
+  uint8 sprpal = Ending_SpritePal(k);
   InitializeTilesets();
   OverworldLoadScreensPaletteSet();
   Overworld_LoadPalettes(GetOverworldBgPalette(BYTE(overworld_screen_index)), sprpal);
 
   hud_palette = 1;
   Palette_Load_HUD();
-  if (!submodule_index)
+  // the palace scenes come straight from the dungeon: the font too
+  if (!submodule_index || submodule_index == kFsEnding_FirstStep)
     TransferFontToVRAM();
   Overworld_LoadPalettesInner();
   Overworld_SetFixedColAndScroll();
@@ -285,23 +339,47 @@ void Credits_LoadCoolBackground() {  // 8286c0
 void Credits_LoadScene_Dungeon() {  // 8286fd
   EnableForceBlank();
   EraseTileMaps_normal();
-  WORD(which_entrance) = kEnding_Tab1[submodule_index >> 1];
+  WORD(which_entrance) = Ending_Tab1(submodule_index >> 1);
 
   Dungeon_LoadEntrance();
   dung_num_lit_torches = 0;
   hdr_dungeon_dark_with_lantern = 0;
+  int i = submodule_index >> 1;
+  if (FsEnding_IsScene(i))
+    FsEnding_BeforeRoom(i);
   Dungeon_LoadAndDrawRoom();
+  if (FsEnding_IsScene(i))
+    FsEnding_AfterRoom(i);
   DecompressAnimatedDungeonTiles(kDungAnimatedTiles[main_tile_theme_index]);
 
-  int i = submodule_index >> 1;
-  sprite_graphics_index = kEnding_SpritePack[i];
-  const DungPalInfo *dpi = GetDungPalInfo(kEnding_SpritePal[i] & 0x3f);
+  // the palace scenes: as the GBA, the room's tile attributes (its walls and
+  // water), which the bosses run into; the table held what was there before
+  // and Arrghus bounced off walls in the middle of the water
+  // with the attributes of the room's own tile set (as the game entering a
+  // room, Dungeon_LoadCustomTileAttr): with those of the scene before, the
+  // walls of Agahnim's arena had none and his balls flew through them
+  if (FsEnding_IsScene(i)) {
+    Dungeon_LoadCustomTileAttr();
+    Dungeon_LoadAttributeTable();
+  }
+  sprite_graphics_index = Ending_SpritePack(i);
+  const DungPalInfo *dpi = GetDungPalInfo(Ending_SpritePal(i) & 0x3f);
   palette_sp5l = dpi->pal2;
   palette_sp6l = dpi->pal3;
   misc_sprites_graphics_index = 10;
   InitializeTilesets();
   palette_sp6r_indoors = 10;
+  // the palace scenes: the bosses' rooms are all in the Dark World, where the
+  // fight loads the dark main sprite colors (the area entered from has bit
+  // 0x40); the ending kept the area of the light world and Agahnim and his
+  // copies had colors that are not the ones of his fight in Ganon's Tower
+  uint16 ow = overworld_screen_index;
+  if (FsEnding_IsScene(i))
+    overworld_screen_index |= 0x40;
   Dungeon_LoadPalettes();
+  overworld_screen_index = ow;
+  if (FsEnding_IsScene(i))
+    FsEnding_AfterPalettes(i);
   BGMODE_copy = 9;
   R16 = 0;
   INIDISP_copy = 0;
@@ -1393,12 +1471,56 @@ void Intro_PeriodicSwordAndIntroFlash() {  // 8cfe56
   }
 }
 
+// The credits after the palace follow the GBA times (measured in mGBA from the
+// end of the load): the Triforce pieces light up in 8 steps instead of 15, and
+// the first line of the staff comes in after 488 frames. Here it would come
+// after 187: the text starts 76 pixels lower, and scrolls one every 4 frames.
+// Their text is the quest log of the GBA (ScreensIt_QuestLogRow) instead of the
+// staff; it stops with the play time where the total of the staff credits stops
+enum { kFsCreditsTextDelay = 76, kFsCreditsEnd = 2184 };
+// In ending_which_dung (the line of the next deaths counter, which the log does
+// not have): the credits are those after the palace
+enum { kFsCreditsMark = 0x8000 };
+
+static bool Credits_AfterPalace(void) {
+  return (ending_which_dung & kFsCreditsMark) != 0;
+}
+
+// After the first step of the credits (EndSequence_32), the screen still
+// black: the log in place of the staff, from its first line on
+static void Credits_StartQuestLog(void) {
+  ending_which_dung = kFsCreditsMark;
+  ScreensIt_QuestLogLoad();
+  // The text starts below the screen (kFsCreditsTextDelay), which shows the end
+  // of the lower half of the BG3 map: EraseTileMaps leaves there the item menu
+  for (int i = 0x6800; i < 0x7000; i++)
+    g_zenv.vram[i] = 0xa9;
+  vram_upload_offset = 0;
+  R16 = 0x6800;
+  R18 = 0;
+  Credits_AddNextAttribution();
+  BG3VOFS_copy2 = -kFsCreditsTextDelay;
+  // its own song, as on GBA, instead of the one of the staff
+  if (Audio_HasQuestLogSong()) {
+    LoadCreditsSongs();  // a savestate of an older version has the bank without it
+    music_control = kMusic_QuestLog;
+  }
+}
+
 void Module1A_Credits() {  // 8e986e
   oam_region_base[0] = 0x30;
   oam_region_base[1] = 0x1d0;
   oam_region_base[2] = 0x0;
 
+  // after the last scene of the palace, the credits with the quest log
+  bool after_palace = submodule_index == kFsEnding_CreditsStep;
+  if (after_palace) {
+    submodule_index = 0x20;
+    HdStats_Add(kStat_Saves);  // the credits save the game: the GBA counts it
+  }
   kEndSequence_Funcs[submodule_index]();
+  if (after_palace)
+    Credits_StartQuestLog();
 }
 
 void Credits_LoadNextScene_Overworld() {  // 8e9889
@@ -1527,12 +1649,22 @@ init_sprites_1:
     sprite_delay_main[1] = 0x13;
     sprite_delay_main[4] = 0x40;
     goto init_sprites_0;
+  default:
+    if (FsEnding_IsScene(k))
+      FsEnding_PrepSprites(k);
+    break;
   }
 }
 
 // Figures of the ending scene being shown (sprites 0 to n - 1)
 int Credits_SceneSpriteCount(void) {
   int k = submodule_index >> 1;
+  if (FsEnding_IsScene(k)) {  // the palace scenes: up to the last one in use
+    int n = 16;
+    while (n > 0 && !sprite_type[n - 1])
+      n--;
+    return n;
+  }
   return k < 16 ? kEndingSprites_Idx[k + 1] - kEndingSprites_Idx[k] : 0;
 }
 
@@ -1546,10 +1678,10 @@ void Credits_ScrollScene_Overworld() {  // 8e9958
 
   link_x_vel = link_y_vel = 0;
   if (R16 >= 0x40 && !(R16 & 1)) {
-    if (BG2VOFS_copy2 != kEnding1_TargetScrollY[i])
-      link_y_vel = kEnding1_Yvel[i];
-    if (BG2HOFS_copy2 != kEnding1_TargetScrollX[i])
-      link_x_vel = kEnding1_Xvel[i];
+    if (BG2VOFS_copy2 != Ending_TargetScrollY(i))
+      link_y_vel = Ending_Yvel(i);
+    if (BG2HOFS_copy2 != Ending_TargetScrollX(i))
+      link_x_vel = Ending_Xvel(i);
   }
 
   Credits_OperateScrollingAndTileMap();
@@ -1563,16 +1695,15 @@ void Credits_ScrollScene_Dungeon() {  // 8e99c5
 
   int i = submodule_index >> 1;
   if (R16 >= 0x40 && !(R16 & 1)) {
-    if (BG2VOFS_copy2 != kEnding1_TargetScrollY[i])
-      BG2VOFS_copy2 += kEnding1_Yvel[i];
-    if (BG2HOFS_copy2 != kEnding1_TargetScrollX[i])
-      BG2HOFS_copy2 += kEnding1_Xvel[i];
+    if (BG2VOFS_copy2 != Ending_TargetScrollY(i))
+      BG2VOFS_copy2 += Ending_Yvel(i);
+    if (BG2HOFS_copy2 != Ending_TargetScrollX(i))
+      BG2HOFS_copy2 += Ending_Xvel(i);
   }
   Credits_HandleSceneFade();
 }
 
 void Credits_HandleSceneFade() {  // 8e9a2a
-  static const uint16 kEnding1_3_Tab0[16] = { 0x300, 0x280, 0x250, 0x2e0, 0x280, 0x250, 0x2c0, 0x2c0, 0x250, 0x250, 0x280, 0x250, 0x480, 0x400, 0x250, 0x500 };
   static const uint8 kEndSequence_Case0_Tab1[12] = { 0x1e, 0x20, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x16, 0x16, 0x16, 0x16 };
   static const uint8 kEndSequence_Case0_Tab0[12] = { 6, 3, 2, 2, 2, 2, 2, 2, 6, 6, 6, 6 };
   static const uint8 kEndSequence_Case0_OamFlags[12] = { 0x3b, 0x31, 0x3d, 0x3f, 0x39, 0x3b, 0x37, 0x3d, 0x39, 0x37, 0x37, 0x39 };
@@ -2040,10 +2171,14 @@ void Credits_HandleSceneFade() {  // 8e9a2a
     Credits_SpriteDraw_WalkLinkAwayFromPedestal(k + 1);
     break;
   }
+  default:  // the palace scenes: the game's own enemies (hd_fsending.c)
+    if (FsEnding_IsScene(i))
+      FsEnding_RunScene(i);
+    break;
   }
 
   k = submodule_index >> 1;
-  if (R16 >= kEnding1_3_Tab0[k]) {
+  if (R16 >= Ending_Duration(k)) {
     if (!(R16 & 1) && !--INIDISP_copy)
       submodule_index++;
     else
@@ -2114,6 +2249,20 @@ void Credits_SpriteDraw_ActivateAndRunSprite(int k, uint8 a) {  // 8ea694
   sprite_state[k] = 9;
   EndingOam_Begin();
   SpriteActive_Main(k);
+  EndingOam_End(k);
+  submodule_index = bak0;
+}
+
+// Sprite k in the routine of its state (dying, drowning...), as the GBA runs
+// the enemies of the palace scenes
+void Credits_RunSpriteModule(int k, void (*fn)(int k)) {
+  cur_object_index = k;
+  Oam_AllocateFromRegionA(((sprite_flags2[k] & 0x1f) + 1) * 4);
+  Sprite_Get16BitCoords(k);
+  uint8 bak0 = submodule_index;
+  submodule_index = 0;
+  EndingOam_Begin();
+  fn(k);
   EndingOam_End(k);
   submodule_index = bak0;
 }
@@ -2682,12 +2831,13 @@ void Credits_FadeColorAndBeginAnimating() {  // 8ebd8b
     room_bounds_y.a0 = room_bounds_y.a1 + BG2HOFS_copy2;
     room_bounds_y.b0 = room_bounds_y.a0 >> 1;
     room_bounds_y.b1 = room_bounds_y.a1 >> 1;
-    if (BG3VOFS_copy2 == 3288) {
+    if (BG3VOFS_copy2 == (Credits_AfterPalace() ? kFsCreditsEnd : 3288)) {
       R16 = 0x80;
       submodule_index++;
     } else {
       BG3VOFS_copy2++;
-      if ((BG3VOFS_copy2 & 7) == 0) {
+      // (the line at 0 is already there: EndSequence_32)
+      if ((BG3VOFS_copy2 & 7) == 0 && (int16)BG3VOFS_copy2 > 0) {
         R18 = BG3VOFS_copy2 >> 3;
         Credits_AddNextAttribution();
       }
@@ -2697,6 +2847,13 @@ void Credits_FadeColorAndBeginAnimating() {  // 8ebd8b
   BG2VOFS_copy = BG2VOFS_copy2;
   BG1HOFS_copy = BG1HOFS_copy2;
   BG1VOFS_copy = BG1VOFS_copy2;
+}
+
+// The quest log writes the two halves of the play time half a second apart:
+// the time waits in between, or its last digit could change halfway
+bool Credits_PlayTimeHalfDrawn(void) {
+  return main_module_index == 0x1a && submodule_index == 34 && Credits_AfterPalace() &&
+         ScreensIt_QuestLogTimeHalfDrawn(R18);
 }
 
 void Credits_AddNextAttribution() {  // 8ebe24
@@ -2711,7 +2868,12 @@ void Credits_AddNextAttribution() {  // 8ebe24
   dst[2] = kEnding_MapData[159];
   dst += 3;
 
-  if (R18 < 394) {
+  if (Credits_AfterPalace()) {
+    dst[0] = swap16(R16);
+    dst[1] = swap16(32 * 2 - 1);
+    ScreensIt_QuestLogRow(R18, dst + 2);
+    dst += 2 + 32;
+  } else if (R18 < 394) {
     const uint8 *src = ScreensIt_CreditsRow(R18);
     if (!src)
       src = &kEnding_Credits_Text[kEnding_Credits_Offs[R18]];
@@ -2721,7 +2883,7 @@ void Credits_AddNextAttribution() {  // 8ebe24
       *dst++ = swap16(n);
       n = (n + 1) >> 1;
       do {
-        *dst++ = kEnding_MapData[*src++];
+        *dst++ = ScreensIt_EndingMapEntry(*src++);
       } while (--n);
     }
 
@@ -2760,16 +2922,21 @@ void Credits_AddEndingSequenceText() {  // 8ec303
   dst[2] = kEnding_MapData[159];
   dst += 3;
 
-  const uint8 *curo = &kEnding0_Data[kEnding0_Offs[submodule_index >> 1]];
-  const uint8 *endo = &kEnding0_Data[kEnding0_Offs[(submodule_index >> 1) + 1]];
-  ScreensIt_EndingScene(submodule_index >> 1, curo, endo, &curo, &endo);
+  const uint8 *curo, *endo;
+  if (FsEnding_IsScene(submodule_index >> 1)) {  // the palace scenes
+    ScreensIt_FsEndingCaption(submodule_index >> 1, &curo, &endo);
+  } else {
+    curo = &kEnding0_Data[kEnding0_Offs[submodule_index >> 1]];
+    endo = &kEnding0_Data[kEnding0_Offs[(submodule_index >> 1) + 1]];
+    ScreensIt_EndingScene(submodule_index >> 1, curo, endo, &curo, &endo);
+  }
   do {
     dst[0] = WORD(curo[0]);
     dst[1] = WORD(curo[2]);
     int m = (dst[1] >> 9) & 0x7f;
     dst += 2, curo += 4;
     do {
-      *dst++ = kEnding_MapData[*curo++];
+      *dst++ = ScreensIt_EndingMapEntry(*curo++);
     } while (--m >= 0);
   } while (curo != endo);
 
@@ -2779,8 +2946,12 @@ void Credits_AddEndingSequenceText() {  // 8ec303
 }
 
 void Credits_BrightenTriangles() {  // 8ec37c
-  if (!(frame_counter & 15) && ++INIDISP_copy == 15)
-    submodule_index++;
+  if (!(frame_counter & 15)) {
+    if (Credits_AfterPalace() && INIDISP_copy < 14)
+      INIDISP_copy++;  // twice as fast
+    if (++INIDISP_copy == 15)
+      submodule_index++;
+  }
   Credits_AnimateTheTriangles();
 }
 

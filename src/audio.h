@@ -11,7 +11,6 @@ bool ZeldaMsuHasTrack(uint8 track);
 bool ZeldaMsuHasTrackFile(uint8 track);
 int ZeldaMsuTrackPosMs(uint8 track);
 void ZeldaMsuSetStart(uint8 track, uint32 ms);
-void ZeldaSpcSkipFrames(int n);
 bool ZeldaIsMusicPlaying();
 
 void ZeldaEnableMsu(uint8 enable);
@@ -23,6 +22,10 @@ void ZeldaDiscardUnusedAudioFrames();
 void ZeldaRestoreMusicAfterLoad_Locked(bool is_reset);
 void ZeldaSaveMusicStateToRam_Locked();
 void ZeldaPushApuState();
+
+// The song of the quest log after the Palace of the Four Swords
+enum { kMusic_QuestLog = 0x23 };
+bool Audio_HasQuestLogSong(void);
 
 // Music as in A Link Between Worlds (AlbwMusic): points the song list of the
 // loaded bank at the longer songs or back at the original ones

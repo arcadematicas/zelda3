@@ -1,4 +1,5 @@
 import array
+import math
 import sys
 import yaml
 import re
@@ -31,6 +32,12 @@ class Pattern:
 
 class SfxPattern:
   name = 'SfxPattern'
+
+class Sample:
+  name = 'Sample'
+
+class Instruments:
+  name = 'Instruments'
 
 class SongList:
   name = 'SongList'
@@ -182,6 +189,92 @@ def write_sfx_list(serializer, o):
   for i in o.echo:
     serializer.write([i])
 
+# A sample made here from the levels of its harmonics (no recording). Lines:
+#   Address <where it goes in the SPC ram, hex> (none: after the one before)
+#   Cycle <samples in a cycle, a multiple of 16>
+#   Length <cycles>       Loop <first cycle of the part that repeats>
+#   Harmonics <cycle> <level of the 1st, 2nd, 3rd... in dB, '.' = silent>
+# The levels slide from each Harmonics line to the next one.
+def process_sample(caption, args, lines):
+  sample = get_type_for_name(caption, Sample, True)
+  keys = []
+  for line in lines:
+    line_cmd, *line_args = line.split()
+    if line_cmd == 'Harmonics':
+      keys.append((int(line_args[0]), [0 if a == '.' else 10 ** (float(a) / 20) for a in line_args[1:]]))
+    elif line_cmd == 'Address':
+      sample.ea, sample.gap = int(line_args[0], 16), True
+    elif line_cmd == 'Cycle':
+      sample.cycle = int(line_args[0])
+    elif line_cmd == 'Length':
+      sample.length = int(line_args[0])
+    elif line_cmd == 'Loop':
+      sample.loop = int(line_args[0])
+    else:
+      assert 0, repr(line_cmd)
+  assert sample.cycle % 16 == 0 and keys[0][0] == 0 and keys[-1][0] <= sample.loop < sample.length
+  count = max(len(k[1]) for k in keys)
+  keys = [(k[0], k[1] + [0] * (count - len(k[1]))) for k in keys]
+  pcm = []
+  for i in range(sample.cycle * sample.length):
+    t = i / sample.cycle
+    a = [k for k in keys if k[0] <= t][-1]
+    b = next((k for k in keys if k[0] > t), None)
+    f = (t - a[0]) / (b[0] - a[0]) if b else 0
+    v = 0
+    for h in range(count):
+      level = a[1][h] + ((b[1][h] - a[1][h]) * f if b else 0)
+      # phases spread as a square keep the peaks low
+      v += level * math.sin(2 * math.pi * ((h + 1) * (i % sample.cycle) / sample.cycle + h * h / (2 * count)))
+    pcm.append(v * min(1, i / 16))
+  peak = max(abs(v) for v in pcm)
+  sample.pcm = [int(v * 15000 / peak) for v in pcm]
+  return sample
+
+# PCM (15 bits) to the SNES's BRR, for each 16 samples the filter and the
+# shift that come closest. The first block and the one the loop goes back to
+# do not look at the samples before them.
+def encode_brr(pcm, loop):
+  r = bytearray()
+  old = older = 0
+  for pos in range(0, len(pcm), 16):
+    best = None
+    for filter in (range(1) if pos in (0, loop) else range(4)):
+      for shift in range(13):
+        p1, p2, err, nibbles = old, older, 0, []
+        for want in pcm[pos:pos+16]:
+          pred = (0, p1 + (-p1 >> 4), 2 * p1 + ((3 * -p1) >> 5) - p2 + (p2 >> 4),
+                  2 * p1 + ((13 * -p1) >> 6) - p2 + ((3 * p2) >> 4))[filter]
+          step = (1 << shift) / 2
+          n = max(-8, min(7, int(math.floor((want - pred) / step + 0.5))))
+          v = pred + ((n << shift) >> 1)
+          if not -16384 <= v <= 16383:
+            err = None
+            break
+          err += (v - want) ** 2
+          p1, p2 = v, p1
+          nibbles.append(n & 15)
+        if err != None and (best == None or err < best[0]):
+          best = (err, filter, shift, nibbles, p1, p2)
+    err, filter, shift, nibbles, old, older = best
+    last = pos + 16 == len(pcm)
+    r.append(shift << 4 | filter << 2 | (3 if last else 0))
+    r.extend(nibbles[i] << 4 | nibbles[i + 1] for i in range(0, 16, 2))
+  return r
+
+# New instruments: number, sample (or the number of one of the driver's), attack, decay, sustain level, sustain rate,
+# pitch base (music_info.yaml has the meaning). The driver's own ones end at
+# 24; 29-42 and their samples are free in its tables.
+def process_instruments(caption, args, lines):
+  r = get_type_for_name(caption, Instruments, True)
+  r.lines = []
+  for line in lines:
+    a = line.split()
+    assert 29 <= int(a[0]) <= 42
+    sample = int(a[1]) if a[1].isdigit() else get_type_for_name(a[1], Sample, False)
+    r.lines.append((int(a[0]), sample, *[int(x) for x in a[2:]]))
+  return r
+
 kGapStartAddrs = (0x2b00, 0x2880, 0xd000)
 
 class Serializer:
@@ -226,6 +319,20 @@ class Serializer:
     for i in range(8):
       self.write_reloc_entry(phrase.patterns[i])
 
+  def write_sample(self, sample):
+    self.write(encode_brr(sample.pcm, sample.cycle * sample.loop))
+
+  # Written in the driver's tables, the address stays where it is
+  def write_instruments(self, o):
+    for num, sample, attack, decay, sustain_level, sustain_rate, pitch_base in o.lines:
+      if isinstance(sample, Sample):
+        ea = 0x3c00 + num * 4
+        self.write_word(ea, sample.write_addr)
+        self.write_word(ea + 2, sample.write_addr + sample.cycle * sample.loop // 16 * 9)
+        sample = num
+      self.write_at(0x3d00 + num * 6, [sample, 0x80 | decay << 4 | attack, sustain_level << 5 | sustain_rate,
+                                       0xb8, pitch_base >> 8, pitch_base & 0xff])
+
   def write_song_list(self, song_list):
     for song in song_list.songs:
       self.write_reloc_entry(song)
@@ -269,6 +376,10 @@ class Serializer:
       self.write_song(what)
     elif isinstance(what, SongList):
       self.write_song_list(what)
+    elif isinstance(what, Sample):
+      self.write_sample(what)
+    elif isinstance(what, Instruments):
+      self.write_instruments(what)
     elif isinstance(what, SfxPattern):
       write_sfx_pattern(self, what)
     elif isinstance(what, SfxList):
@@ -276,6 +387,7 @@ class Serializer:
     else:
       print(type(what))
       assert(0)
+    what.end_addr = self.addr
 
   def write_zeros(self, a, b):
     while a < b:
@@ -299,6 +411,10 @@ def process_file(file):
       r = process_pattern(caption, args, collect)
     elif caption.startswith('SongList_'):
       r = process_song_list(caption, args, collect)
+    elif caption.startswith('Sample_'):
+      r = process_sample(caption, args, collect)
+    elif caption.startswith('Instruments_'):
+      r = process_instruments(caption, args, collect)
     elif caption.startswith('Sfx_'):
       r = process_sfx_pattern(caption, args, collect)
     elif caption.startswith('SfxPort'):
@@ -430,6 +546,7 @@ def produce_loadable_seq(serializer):
 kExtraSongs = {
   'intro': ('music_dark_mountain.txt', {12: 'Song_DarkMountain'}, 0x3188, 0x3c00),
   'indoor': ('music_lullaby.txt', {24: 'Song_RescueLullaby'}, None, 0xffc0),
+  'ending': ('music_quest_log.txt', {34: 'Song_QuestLog'}, None, 0xffc0),
 }
 
 def print_song(song):
@@ -458,8 +575,15 @@ def print_song(song):
   serialize_song(serializer, song, sorted(sorted_ents, key = lambda x: x.ea) + extra_ents)
 
   if extra_ents:
-    assert serializer.addr <= end, 'extra songs too big: 0x%x' % serializer.addr
-    skip.update(range(extra_ents[0].write_addr, serializer.addr))
+    for e in extra_ents:
+      # below 0xc000 only samples, up to the echo buffer
+      e_end = 0xc000 if isinstance(e, Sample) and e.write_addr < 0xc000 else end
+      assert e.end_addr <= e_end, 'extra songs too big: %s 0x%x' % (e.name, e.end_addr)
+      skip.update(range(e.write_addr, e.end_addr))
+      if isinstance(e, Instruments):
+        for line in e.lines:
+          skip.update(range(0x3c00 + line[0] * 4, 0x3c00 + line[0] * 4 + 4))
+          skip.update(range(0x3d00 + line[0] * 6, 0x3d00 + line[0] * 6 + 6))
 
   r = produce_loadable_seq(serializer)
 

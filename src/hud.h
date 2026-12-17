@@ -11,6 +11,8 @@ enum kHudItems {
   kHudItem_BottleOld = 16,
   
   kHudItem_Shovel = 16,
+  kHudItem_CaneOfByrna = 18,
+  kHudItem_Cape = 19,
   kHudItem_Bottle1 = 21,
   kHudItem_Bottle2 = 22,
   kHudItem_Bottle3 = 23,
@@ -59,11 +61,20 @@ bool Hud_RefillMagicPower();
 void Hud_RestoreTorchBackground();
 void Hud_RebuildIndoor();
 void Hud_Rebuild();
+bool Hud_CountersPreview(uint16 *saved);
+void Hud_CountersRestore(const uint16 *saved);
 const uint16 *Hud_GetItemBoxPtr(int item);
+// The four tiles of the icon of item counter k (hd_stats.h, 0 to kStat_Sword,
+// and kStat_GoldPotion),
+// for the quest log; i: which one of the items with more than one (the two
+// bows, boomerangs and gloves, the four swords). NULL past the last one
+const uint16 *Hud_GetStatIcon(int k, int i);
 int GetCurrentItemButtonIndex();
 bool Hud_ItemOnX(void);
 bool Hud_ItemOnLR(void);
 uint8 *GetCurrentItemButtonPtr(int i);
+bool Hud_ItemOnSpecialButton(uint8 item);
+bool Hud_ItemButtonDown(uint8 item, bool pressed);
 
 void Hud_HandleItemSwitchInputs();
 
@@ -92,3 +103,8 @@ enum {
   kHudQuest_Mushroom = kHudQuest_Crystal0 + 7,
 };
 const uint16 *Hud_GetQuestIconTiles(int what);
+// Palace of the Four Swords: purple of the grips in the item menu, for the frame
+struct Ppu;
+void Hud_FsSwordsBeforeRender(struct Ppu *ppu, uint16 saved[8]);
+void Hud_FsSwordsAfterRender(struct Ppu *ppu, const uint16 saved[8]);
+void Hud_FsSwordPicture(int i, uint32 img[256]);

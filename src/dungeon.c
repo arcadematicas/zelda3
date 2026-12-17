@@ -20,8 +20,13 @@
 #include "hd_water.h"
 #include "hd_menu.h"
 #include "hd_icegba.h"
+#include "hd_gbashop.h"
+#include "hd_fspalace.h"
+#include "hd_fsending.h"
 #include "hd_fx.h"
 #include "hd_pit.h"
+#include "hd_rumble.h"
+#include "hd_view.h"
 
 // todo: move to config
 static const uint16 kBossRooms[] = {
@@ -512,7 +517,8 @@ void Object_Hole(const uint16 *src, uint16 *dst) {
 // Grafica (tile) di un oggetto delle stanze: usata dall'illuminazione per
 // ritrovare torce e bracieri decorativi nella mappa della stanza.
 const uint16 *Dungeon_GetObjectTiles(int subtype, int idx) {
-  return SrcPtr(subtype == 3 ? kObjectSubtype3Params[idx] : kObjectSubtype1Params[idx]);
+  return SrcPtr(subtype == 3 ? kObjectSubtype3Params[idx] : subtype == 2 ? kObjectSubtype2Params[idx] :
+                kObjectSubtype1Params[idx]);
 }
 
 // dsto is half the value of Y
@@ -2129,11 +2135,15 @@ void Dungeon_StartInterRoomTrans_Up() {
       return;
     }
 
-    if (BYTE(dungeon_room_index2) == BYTE(dungeon_room_index)) {
-      BYTE(dungeon_room_index_prev) = BYTE(dungeon_room_index2);
-      Dungeon_AdjustAfterSpiralStairs();
+    if (FsPalace_WarpDoor(true)) {
+      // Palace of the Four Swords: door to a room that is not next to this one
+    } else {
+      if (BYTE(dungeon_room_index2) == BYTE(dungeon_room_index)) {
+        BYTE(dungeon_room_index_prev) = BYTE(dungeon_room_index2);
+        Dungeon_AdjustAfterSpiralStairs();
+      }
+      BYTE(dungeon_room_index) -= 0x10;
     }
-    BYTE(dungeon_room_index) -= 0x10;
     submodule_index = 2;
     if (room_transitioning_flags & 1) {
       link_is_on_lower_level ^= 1;
@@ -2164,11 +2174,15 @@ void Dungeon_StartInterRoomTrans_Down() {
       return;
     }
 
-    if ((uint8)dungeon_room_index != (uint8)dungeon_room_index2) {
-      BYTE(dungeon_room_index_prev) = dungeon_room_index2;
-      Dungeon_AdjustAfterSpiralStairs();
+    if (FsPalace_WarpDoor(false)) {
+      // Palace of the Four Swords: door to a room that is not next to this one
+    } else {
+      if ((uint8)dungeon_room_index != (uint8)dungeon_room_index2) {
+        BYTE(dungeon_room_index_prev) = dungeon_room_index2;
+        Dungeon_AdjustAfterSpiralStairs();
+      }
+      BYTE(dungeon_room_index) += 16;
     }
-    BYTE(dungeon_room_index) += 16;
     submodule_index = 2;
     if (room_transitioning_flags & 1) {
       link_is_on_lower_level ^= 1;
@@ -2267,11 +2281,11 @@ void Door_Draw_Helper4(uint8 door_type, uint16 dsto) {
 }
 
 const uint16 *GetRoomDoorInfo(int room) {
-  return HdIce_DoorInfo(room, (uint16 *)(kDungeonRoom + kDungeonRoomDoorOffs[room]));
+  return FsPalace_DoorInfo(room, HdIce_DoorInfo(room, (uint16 *)(kDungeonRoom + kDungeonRoomDoorOffs[room])));
 }
 
 const uint8 *GetRoomHeaderPtr(int room) {
-  return HdIce_Header(room, kDungeonRoomHeaders + kDungeonRoomHeadersOffs[room]);
+  return FsPalace_Header(room, GbaShop_Header(room, HdIce_Header(room, kDungeonRoomHeaders + kDungeonRoomHeadersOffs[room])));
 }
 
 const uint8 *GetDefaultRoomLayout(int i) {
@@ -2279,7 +2293,7 @@ const uint8 *GetDefaultRoomLayout(int i) {
 }
 
 const uint8 *GetDungeonRoomLayout(int i) {
-  return HdIce_RoomLayout(i, kDungeonRoom + kDungeonRoomOffs[i]);
+  return FsPalace_RoomLayout(i, HdIce_RoomLayout(i, kDungeonRoom + kDungeonRoomOffs[i]));
 }
 
 static inline void WriteAttr1(int j, uint16 attr) {
@@ -2396,8 +2410,15 @@ uint16 Dungeon_GetTeleMsg(int room) {
 }
 
 bool Dungeon_IsPitThatHurtsPlayer() {
+  return Dungeon_PitsHurtPlayerIn(dungeon_room_index);
+}
+
+// Any room: the SNES table, and the rooms the GBA adds to it (hd_fspalace.c)
+bool Dungeon_PitsHurtPlayerIn(int room) {
+  if (FsPalace_PitsHurt(room))
+    return true;
   for (int i = kDungeonPitsHurtPlayer_SIZE / 2 - 1; i >= 0; i--) {
-    if (kDungeonPitsHurtPlayer[i] == dungeon_room_index)
+    if (kDungeonPitsHurtPlayer[i] == room)
       return true;
   }
   return false;
@@ -2559,6 +2580,8 @@ void SavePalaceDeaths() {  // 80f9dd
     death_save_counter = 0;
 }
 
+static uint16 g_first_pushable_block;  // (Dungeon_RedrawPushableBlocks)
+
 void Dungeon_LoadRoom() {  // 81873a
   Dungeon_LoadHeader();
   dung_unk6 = 0;
@@ -2648,12 +2671,17 @@ void Dungeon_LoadRoom() {  // 81873a
   memcpy(&dung_line_ptrs_row0, kDungeon_DrawObjectOffsets_BG1, 33);
   RoomDraw_DrawAllObjects(cur_p0);  // Draw Layer 3 objects to BG2
 
+  g_first_pushable_block = dung_misc_objs_index;  // the objects before them: pots...
   int num_blocks = HdIce_NumMovableBlocks();  // 99, o 100 con Palazzo 6 come GBA
   for (dung_load_ptr_offs = 0; dung_load_ptr_offs != num_blocks * 4; dung_load_ptr_offs += 4) {
     MovableBlockData m = movable_block_datas[dung_load_ptr_offs >> 2];
     if (m.room == dungeon_room_index)
       DrawObjects_PushableBlock(m.tilemap, dung_load_ptr_offs);
   }
+  // the blocks of the Palace of the Four Swords, entries 100 on as on GBA
+  for (int i = 100; i < FsPalace_NumMovableBlocks(); i++)
+    if (movable_block_datas[i].room == dungeon_room_index)
+      DrawObjects_PushableBlock(movable_block_datas[i].tilemap, i * 4);
 
   uint16 t;
 
@@ -2677,7 +2705,10 @@ void Dungeon_LoadRoom() {  // 81873a
     } while (t != 0xffff);
   } while (i != 0x120);
 
+  FsPalace_AddTorches();  // torches of the Palace of the Four Swords
   dung_load_ptr_offs = 0x120;
+  GbaShop_AfterRoomDraw();  // tiles of the GBA shop over room 0x10F
+  FsPalace_AfterRoomDraw();  // tile maps of the Palace of the Four Swords
   g_hd_loaded_room = dungeon_room_index;  // le caselle in dung_bg2 sono ora di questa stanza (HdFx_LoadedRoom)
 }
 
@@ -3672,6 +3703,21 @@ void DrawObjects_PushableBlock(uint16 dsto_x2, uint16 slot) {  // 81b4d6
   RoomDraw_Rightwards2x2(SrcPtr(0xe52), dst);
 }
 
+// A tile map laid over the room after its objects (Palace of the Four
+// Swords) covered the pushable blocks: each is drawn again, and what lies
+// under it is taken from the new map. Only the blocks: the objects before
+// them in the list (pots, pegs...) keep their own tiles
+void Dungeon_RedrawPushableBlocks(void) {
+  for (int x = g_first_pushable_block >> 1; x < dung_index_of_torches_start >> 1; x++) {
+    uint16 *dst = DstoPtr((dung_object_tilemap_pos[x] >> 1) & 0x1fff);
+    replacement_tilemap_UL[x] = dst[XY(0, 0)];
+    replacement_tilemap_LL[x] = dst[XY(0, 1)];
+    replacement_tilemap_UR[x] = dst[XY(1, 0)];
+    replacement_tilemap_LR[x] = dst[XY(1, 1)];
+    RoomDraw_Rightwards2x2(SrcPtr(0xe52), dst);
+  }
+}
+
 void DrawObjects_LightableTorch(uint16 dsto_x2, uint16 slot) {  // 81b509
   int x = dung_index_of_torches >> 1;
   dung_index_of_torches += 2;
@@ -3717,7 +3763,7 @@ void Dungeon_LoadHeader() {  // 81b564
   dung_hdr_collision = (hdr_ptr[0] >> 2) & 7;
   dung_want_lights_out_copy = dung_want_lights_out;
   dung_want_lights_out = hdr_ptr[0] & 1;
-  const DungPalInfo *dpi = &kDungPalinfos[hdr_ptr[1]];
+  const DungPalInfo *dpi = FsPalace_PalInfo(hdr_ptr[1], &kDungPalinfos[hdr_ptr[1] < countof(kDungPalinfos) ? hdr_ptr[1] : 0]);
   palette_main_indoors = dpi->pal0;
   palette_sp0l = dpi->pal1;
   palette_sp5l = dpi->pal2;
@@ -3726,6 +3772,7 @@ void Dungeon_LoadHeader() {  // 81b564
   // (Overworld_LoadPalettes)
   g_world_sprite_pal[savegame_is_darkworld ? 2 : 0] = palette_sp5l + 1;
   g_world_sprite_pal[savegame_is_darkworld ? 3 : 1] = palette_sp6l + 1;
+  palette_sp5l = FsPalace_SpriteAux5(palette_sp5l);
   aux_tile_theme_index = hdr_ptr[2];
   sprite_graphics_index = hdr_ptr[3] + 0x40;
   dung_hdr_collision_2 = hdr_ptr[4];
@@ -4124,6 +4171,7 @@ void Dungeon_LoadDoorAttribute() {  // 81be17
   }
   Dungeon_LoadSingleDoorTileAttribute();
   ChangeDoorToSwitch();
+  FsPalace_AfterDoorAttributes();  // warp doors on the layer Link walks on
   overworld_map_state += 1;
 }
 
@@ -4143,6 +4191,11 @@ void Dungeon_LoadSingleDoorAttribute(int k) {  // 81be35
     return;
 
   if (t >= kDoorType_RegularDoor33) {
+    // (Palace of the Four Swords: its warp doors are as wide as the other
+    // doors, its walls being as thick: the wider passage reached into the
+    // room and stopped Link going in along a diagonal)
+    if (t == kDoorType_WarpRoomDoor && FsPalace_IsRoom(dungeon_room_index))
+      goto alpha;
     if (t == kDoorType_RegularDoor33 || t == kDoorType_WarpRoomDoor)
       goto beta;
     if (dung_door_opened_incl_adjacent & kUpperBitmasks[k])
@@ -4312,10 +4365,17 @@ void Dungeon_HandleRoomTags() {  // 81c2fd
     if (enhanced_features0 & kFeatures0_MiscBugFixes && submodule_index != 0)
       return;
 
+    // tags 0x40 on are added by the GBA rooms of the palace (hd_fspalace.c)
     g_ram[14] = 0;
-    kDungTagroutines[dung_hdr_tag[0]](0);
+    if (dung_hdr_tag[0] < countof(kDungTagroutines))
+      kDungTagroutines[dung_hdr_tag[0]](0);
+    else
+      FsPalace_RoomTag(0);
     g_ram[14] = 1;
-    kDungTagroutines[dung_hdr_tag[1]](1);
+    if (dung_hdr_tag[1] < countof(kDungTagroutines))
+      kDungTagroutines[dung_hdr_tag[1]](1);
+    else
+      FsPalace_RoomTag(1);
   }
   flag_skip_call_tag_routines = 0;
 }
@@ -4482,7 +4542,8 @@ void RoomTag_RoomTrigger_BlockDoor(int k) {  // 81c4e7
 // Used for bosses
 void RoomTag_PrizeTriggerDoorDoor(int k) {  // 81c508
   int t = savegame_is_darkworld ? link_has_crystals : link_which_pendants;
-  if (t & kDungeonCrystalPendantBit[BYTE(cur_palace_index_x2) >> 1]) {
+  int fs = FsPalace_BossDoorsOpen();
+  if (fs >= 0 ? fs : (t & kDungeonCrystalPendantBit[BYTE(cur_palace_index_x2) >> 1]) != 0) {
     dung_flag_trapdoors_down = 0;
     dung_cur_door_pos = 0;
     door_animation_step_indicator = 0;
@@ -4608,7 +4669,8 @@ void RoomTag_GetHeartForPrize(int k) {  // 81c709
   if (!(dung_savegame_state_bits & 0x8000))
     return;
   int t = savegame_is_darkworld ? link_has_crystals : link_which_pendants;
-  if (!(t & kDungeonCrystalPendantBit[BYTE(cur_palace_index_x2) >> 1])) {
+  if (FsPalace_BossPrize()) {
+  } else if (!(t & kDungeonCrystalPendantBit[BYTE(cur_palace_index_x2) >> 1])) {
     byte_7E04C2 = 128;
     if (Ancilla_SpawnFallingPrize(kBossFinishedFallingItem[BYTE(cur_palace_index_x2) >> 1]) < 0)
       return; // Zelda bugfix. Price won't spawn if we're out of ancillas
@@ -4751,6 +4813,10 @@ void RoomTag_MovingWallShakeItUp(int k) {  // 81c969
   bg1_y_offset = -bg1_x_offset;
   if (!dung_hdr_tag[k])
     bg1_x_offset = bg1_y_offset = 0;
+  // The wall opened by the torches (Desert Palace) shakes the screen: strong
+  // rumble for as long as it shakes, as the dungeons opened in the overworld
+  else
+    HdRumble(kRumble_DungeonOpen);
 }
 
 void RoomTag_MovingWall_West(int k) {  // 81c98b
@@ -5356,6 +5422,7 @@ void OperateShutterDoors() {  // 81d38f
       if (door_animation_step_indicator == 8) {
         sound_effect_2 = 22;
         dung_door_opened_incl_adjacent ^= mask;
+        FsPalace_ShutterClosed();
       }
     }
     DrawShutterDoorSteps(j);
@@ -5673,8 +5740,8 @@ void ManipBlock_Something(Point16U *pt) {  // 81db41
 void RevealPotItem(uint16 pos6, uint16 pos4) {  // 81e6b2
   BYTE(dung_secrets_unk1) = 0;
 
-  const uint8 *src_ptr = HdIce_Secrets(dungeon_room_index,
-      kDungeonSecrets + WORD(kDungeonSecrets[dungeon_room_index * 2]));
+  const uint8 *src_ptr = FsPalace_Secrets(dungeon_room_index, HdIce_Secrets(dungeon_room_index,
+      kDungeonSecrets + WORD(kDungeonSecrets[dungeon_room_index * 2])));
 
   int index = 0;
   for (;;) {
@@ -6160,7 +6227,9 @@ void Dungeon_ExtinguishTorch() {  // 81f4a6
 
   uint16 r8 = (dung_object_tilemap_pos[y >> 1] &= 0x7fff);
 
-  dung_torch_data[(dung_object_pos_in_objdata[y >> 1] & 0xff) >> 1] = r8;
+  // 0xFFFF: a torch of the Palace of the Four Swords, not in dung_torch_data
+  if (dung_object_pos_in_objdata[y >> 1] != 0xffff)
+    dung_torch_data[(dung_object_pos_in_objdata[y >> 1] & 0xff) >> 1] = r8;
 
   r8 &= 0x3fff;
   RoomDraw_AdjustTorchLightingChange(r8, 0xec2, r8);
@@ -6172,7 +6241,7 @@ void Dungeon_ExtinguishTorch() {  // 81f4a6
     if (dung_num_lit_torches == 0 ||
         ((enhanced_features0 & kFeatures0_GbaMinorFixes) && hdr_dungeon_dark_with_lantern))
       TS_copy = 1;
-    overworld_fixed_color_plusminus = kLitTorchesColorPlus[dung_num_lit_torches];
+    overworld_fixed_color_plusminus = Dungeon_LitTorchesColor(dung_num_lit_torches);
     submodule_index = 10;
     subsubmodule_index = 0;
   }
@@ -6528,7 +6597,7 @@ void Module_PreDungeon() {  // 82821e
     CGADSUB_copy = dung_hdr_bg2_properties == 7 ? 0x32 :
       dung_hdr_bg2_properties == 4 ? 0x62 : 0x20;
   }
-  overworld_fixed_color_plusminus = kLitTorchesColorPlus[x];
+  overworld_fixed_color_plusminus = Dungeon_LitTorchesColor(x);
   Dungeon_ApproachFixedColor_variable(overworld_fixed_color_plusminus);
   BYTE(palette_filter_countdown) = 0x1f;
   mosaic_target_level = 0;
@@ -6584,6 +6653,21 @@ void LoadOWMusicIfNeeded() {  // 82854c
 }
 
 void Module07_Dungeon() {  // 8287a2
+  // As on GBA the dungeon name is a text message: the frame of a text box
+  // (Module0E_Interface, submodule 2), with the whole game paused
+  if (HdMenu_DungeonNamePause()) {
+    main_module_index = 14, submodule_index = 2;
+    Dungeon_PushBlock_Handler();
+    Sprite_Main();
+    LinkOam_Main();
+    Hud_RefillLogic();
+    main_module_index = 7, submodule_index = 0;
+    BG2HOFS_copy = BG2HOFS_copy2 + bg1_x_offset;
+    BG2VOFS_copy = BG2VOFS_copy2 + bg1_y_offset;
+    BG1HOFS_copy = BG1HOFS_copy2 + bg1_x_offset;
+    BG1VOFS_copy = BG1VOFS_copy2 + bg1_y_offset;
+    return;
+  }
   Dungeon_HandleLayerEffect();
   kDungeonSubmodules[submodule_index]();
 
@@ -6682,7 +6766,7 @@ void Module07_00_PlayerControl() {  // 8288de
       main_module_index = 14;
       return;
     } else if (DidPressButtonForMap()) {  // x
-      if ((uint8)cur_palace_index_x2 != 0xff && (uint8)dungeon_room_index) {
+      if (DungeonMap_Available()) {
         overworld_map_state = 0;
         // modern dungeon map as a page of the modern item menu: the menu opens on it
         submodule_index = HdInv_OpenMapPage() ? 1 : 3;
@@ -6858,8 +6942,12 @@ void Module07_02_00_InitializeTransition() {  // 828a4f
 }
 
 void Module07_02_01_LoadNextRoom() {  // 828a5b
+  // (the room left keeps its sprite sheets while in sight: hd_trans.c)
+  HdTrans_RoomLeaving(dungeon_room_index2);
   Dungeon_LoadRoom();
   ResetStarTileGraphics();
+  if (FsPalace_IsRoom(dungeon_room_index))
+    LoadDoorTransitionBgSheets();  // (its rooms 0x9A and 0x8A have different tile sets)
   LoadTransAuxGFX_sprite();
   subsubmodule_index++;
   overworld_map_state = 0;
@@ -6970,9 +7058,18 @@ void Dungeon_InterRoomTrans_State7() {  // 828b2e
   DungeonTransition_RunFiltering();
 }
 
+// Fixed colour of a dark room with lit torches. GBA minor fixes: in room 0x55
+// (the secret passage of the castle) two torches give 7/8 of the full light,
+// as on GBA, instead of 3/4 (see Ppu.coneClampFixed)
+uint8 Dungeon_LitTorchesColor(int lit) {
+  if (lit == 2 && dungeon_room_index == 0x55 && (enhanced_features0 & kFeatures0_GbaMinorFixes))
+    return 2;
+  return kLitTorchesColorPlus[lit];
+}
+
 void DungeonTransition_RunFiltering() {  // 828b67
   if (dung_want_lights_out | dung_want_lights_out_copy) {
-    overworld_fixed_color_plusminus = kLitTorchesColorPlus[dung_want_lights_out ? dung_num_lit_torches : 3];
+    overworld_fixed_color_plusminus = Dungeon_LitTorchesColor(dung_want_lights_out ? dung_num_lit_torches : 3);
     Dungeon_ApproachFixedColor_variable(overworld_fixed_color_plusminus);
     mosaic_target_level = 0;
   }
@@ -6991,7 +7088,7 @@ void Module07_02_FadedFilter() {  // 828b92
 
 void Dungeon_InterRoomTrans_State15() {  // 828bae
   ResetThenCacheRoomEntryProperties();
-  if (!BYTE(dung_flag_trapdoors_down) && (BYTE(dungeon_room_index) != 172 || dung_savegame_state_bits & 0x3000)) {
+  if (!BYTE(dung_flag_trapdoors_down) && ((BYTE(dungeon_room_index) != 172 && !FsPalace_BlindVariant()) || dung_savegame_state_bits & 0x3000)) {
     BYTE(dung_flag_trapdoors_down) = 1;
     BYTE(dung_cur_door_pos) = 0;
     BYTE(door_animation_step_indicator) = 0;
@@ -7001,6 +7098,8 @@ void Dungeon_InterRoomTrans_State15() {  // 828bae
 }
 
 void Dungeon_PlayMusicIfDefeated() {  // 828bd7
+  if (FsPalace_BossMusic())
+    return;
   uint8 x = 0x14;
   if (dungeon_room_index != 18) {
     x = 0x10;
@@ -7016,7 +7115,9 @@ void Dungeon_PlayMusicIfDefeated() {  // 828bd7
 }
 
 void Module07_03_OverlayChange() {  // 828c05
-  const uint8 *overlay_p = kDungeonRoomOverlay + kDungeonRoomOverlayOffs[dung_overlay_to_load];
+  const uint8 *overlay_p = FsPalace_Overlay(dung_overlay_to_load);
+  if (!overlay_p)
+    overlay_p = kDungeonRoomOverlay + kDungeonRoomOverlayOffs[dung_overlay_to_load];
   Dungeon_DrawRoomOverlay(overlay_p);
   int dst_pos = 0;
   for (;;) {
@@ -7778,6 +7879,7 @@ void Module07_14_00_ScrollCamera() {  // 82952a
     if (BG2VOFS_copy2 != BG2VOFS_copy2_cached)
       BG2VOFS_copy2 += BG2VOFS_copy2 < BG2VOFS_copy2_cached ? 1 : -1;
   }
+  HdView_RoomRecover();
   if (BG2HOFS_copy2 == BG2HOFS_copy2_cached && BG2VOFS_copy2 == BG2VOFS_copy2_cached)
     subsubmodule_index++;
   if (!hdr_dungeon_dark_with_lantern)
@@ -8059,7 +8161,7 @@ void Dungeon_LoadSongBankIfNeeded() {  // 829bd7
 }
 
 void Mirror_SaveRoomData() {  // 82a1b1
-  if (cur_palace_index_x2 == 0xff) {
+  if (cur_palace_index_x2 == 0xff && !FsPalace_MirrorWorks()) {
     sound_effect_1 = 60;
     return;
   }
@@ -8102,6 +8204,7 @@ void Dungeon_AdjustForTeleportDoors(uint8 room, uint8 flag) {  // 82a37c
   dungeon_room_index_prev = room;
 
   uint16 xx = (room & 0xf) * 2 - (link_x_coord >> 8) + flag;
+  uint16 link_x0 = link_x_coord, link_y0 = link_y_coord;
   link_x_coord += (xx << 8);
   BG2HOFS_copy2 += (xx << 8);
   room_bounds_x.a1 += (xx << 8);
@@ -8109,7 +8212,8 @@ void Dungeon_AdjustForTeleportDoors(uint8 room, uint8 flag) {  // 82a37c
   room_bounds_x.a0 += (xx << 8);
   room_bounds_x.b0 += (xx << 8);
 
-  xx = ((room & 0xf0) >> 3) - (link_y_coord >> 8);
+  // the GBA palace keeps Link in his half of the room, the SNES puts him on top
+  xx = ((room & 0xf0) >> 3) + FsPalace_TeleportHalfY() - (link_y_coord >> 8);
   link_y_coord += (xx << 8);
   BG2VOFS_copy2 += (xx << 8);
   room_bounds_y.a1 += (xx << 8);
@@ -8119,6 +8223,9 @@ void Dungeon_AdjustForTeleportDoors(uint8 room, uint8 flag) {  // 82a37c
 
   for (int i = 0; i < 20; i++)
     tagalong_y_hi[i] = link_y_coord >> 8;
+  // (the enemies of the room left go along: sprite.c)
+  Dungeon_ShiftSpritesWithLink((int16)(link_x_coord - link_x0), (int16)(link_y_coord - link_y0));
+  HdFx_WarpShift((int16)(link_x_coord - link_x0), (int16)(link_y_coord - link_y0));
 }
 
 void Dungeon_AdjustForRoomLayout() {  // 82b5dc
@@ -8202,6 +8309,12 @@ void SaveQuadrantsToSram() {  // 82b8e5
   save_dung_info[dungeon_room_index] |= dung_quadrants_visited;
 }
 
+// The quadrants Link is in, as SetAndSaveVisitedQuadrantFlags marks them
+// visited (the mini map of hd_inv.c shows them before the game does)
+uint8 Dungeon_LinkQuadrantFlags(void) {
+  return kQuadrantVisitingFlags[(quadrant_fullsize_y << 2) + (quadrant_fullsize_x << 1) + link_quadrant_y + link_quadrant_x];
+}
+
 void AdjustQuadrantAndCamera_left() {  // 82b8f9
   link_quadrant_x ^= 1;
   Dungeon_AdjustQuadrant();
@@ -8249,6 +8362,7 @@ void HandleEdgeTransition_AdjustCameraBoundaries(uint8 arg) {  // 82b9dc
     if (link_quadrant_y) t += 1;
     camera_y_coord_scroll_low = kCameraBoundsY[t];
     camera_y_coord_scroll_hi = camera_y_coord_scroll_low + 2;
+    HdView_RoomEdge();
   }
 }
 
@@ -8257,6 +8371,7 @@ void Dungeon_AdjustQuadrant() {  // 82ba27
 }
 
 void Dungeon_HandleCamera() {  // 82ba31
+  uint16 snes_y = BG2VOFS_copy2;
   if (link_y_vel) {
     int z = (allow_scroll_z && link_z_coord != 0xffff) ? link_z_coord : 0;
     int y = ((link_y_coord - z) & 0x1ff) + 12;
@@ -8284,6 +8399,7 @@ void Dungeon_HandleCamera() {  // 82ba31
       camera_y_coord_scroll_hi = camera_y_coord_scroll_low + 2;
     } while (--y_vel_abs);
   }
+  HdView_RoomWalk(snes_y);
   if (link_x_vel) {
     int x = (link_x_coord & 0x1ff) + 8;
     int scrollamt = 1;
@@ -8469,6 +8585,10 @@ static uint8 TransitionLandingAt(uint16 x, uint16 y) {
     (a == 0x82) ? 2 :
     (a == 0x84 || a == 0x88) ? 3 :
     (a == 0x86) ? 4 : 2;
+  // the warp doors of the GBA palace leave Link on the door frame, as the
+  // normal doors do
+  if (r == 3 && a == 0x88 && FsPalace_WarpDoorLanding())
+    r = 1;
   return r;
 }
 
@@ -8568,10 +8688,15 @@ void Dungeon_LoadAndDrawRoom() {  // 82c57b
 }
 
 void Dungeon_LoadEntrance() {  // 82d8b3
+  // The mirror in the Palace of the Four Swords reloads its entrance from
+  // inside: the exit kept when Link went in (the palace has no exit data,
+  // LoadOverworldFromDungeon) must stay, or he came out in area 0
+  bool fs_mirror = player_is_indoors && which_entrance == kFsPalace_Entrance;
   player_is_indoors = 1;
 
   if (death_var5) {
     death_var5 = 0;
+  } else if (fs_mirror) {
   } else {
     overworld_area_index_exit = overworld_area_index;
     TM_copy_exit = WORD(TM_copy);
@@ -8601,7 +8726,8 @@ void Dungeon_LoadEntrance() {  // 82d8b3
   }
   bg1_y_offset = bg1_x_offset = 0;
   WORD(death_var5) = 0;
-  if (WORD(follower_indicator) == 4 || WORD(death_var4)) {
+  bool start = WORD(follower_indicator) == 4 || WORD(death_var4);
+  if (start) {
     int i = which_starting_point;
     WORD(which_entrance) = kStartingPoint_entrance[i];
     dungeon_room_index = dungeon_room_index2 = kStartingPoint_rooms[i];
@@ -8646,6 +8772,10 @@ void Dungeon_LoadEntrance() {  // 82d8b3
     if (i == 0 && sram_progress_indicator == 0)
       queued_music_control = 0xff;
     death_var4 = 0;
+  } else if (FsPalace_LoadEntrance(which_entrance)) {
+    // entrance 0x85, the Palace of the Four Swords (hd_fspalace.c)
+  } else if (FsEnding_LoadEntrance(which_entrance)) {
+    // the boss rooms of the palace scenes of the ending (hd_fsending.c)
   } else {
     int i = which_entrance;
     dungeon_room_index = dungeon_room_index2 = kEntranceData_rooms[i];
@@ -8696,12 +8826,14 @@ void Dungeon_LoadEntrance() {  // 82d8b3
     if (dungeon_room_index >= 0x100)
       dung_cur_floor = 0;
   }
+  HdView_RoomEntrance(start ? which_starting_point : which_entrance, start);
   player_oam_x_offset = player_oam_y_offset = 0x80;
   link_direction_mask_a = link_direction_mask_b = 0xf;
   BYTE(link_z_coord) = link_actual_vel_z = 0xff;
   memcpy(movable_block_datas, kMovableBlockDataInit, kMovableBlockDataInit_SIZE);
   memcpy(&movable_block_datas[99], kTorchDataInit, 116); // junk
   HdIce_ApplyMovableBlocks();
+  FsPalace_ApplyMovableBlocks();
   memcpy(dung_torch_data, kTorchDataInit, kTorchDataInit_SIZE);
   memcpy(&dung_torch_data[144], kTorchDataJunk, kTorchDataJunk_SIZE);
 
@@ -8924,6 +9056,8 @@ void SpiralStairs_FindLandingSpot() {  // 87f391
 }
 
 void Dungeon_HandleLayerEffect() {  // 8afe80
+  if (FsPalace_LayerEffect(dung_hdr_collision_2))
+    return;
   kDungeon_Effect_Handler[dung_hdr_collision_2]();
 }
 
@@ -9047,7 +9181,7 @@ void LayerEffect_WaterRapids() {  // 8affde
 }
 
 void Dungeon_LoadCustomTileAttr() {  // 8e942a
-  memcpy(&attributes_for_tile[0x140], &kDungAttrsForTile[kDungAttrsForTile_Offs[aux_tile_theme_index]], 0x80);
+  memcpy(&attributes_for_tile[0x140], FsPalace_AuxAttrs(aux_tile_theme_index), 0x80);
 }
 
 void Link_CheckBunnyStatus() {  // 8ffd22

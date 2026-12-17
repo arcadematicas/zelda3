@@ -72,12 +72,16 @@ typedef struct Config {
   bool autosave;
   uint8 extended_aspect_ratio;
   bool extend_y;
+  // 3:2 and 16:10: size of the part of the game shown (hd_view.c), 240 x 160
+  // as on the GBA and 320 x 200; 0 = the whole frame
+  int view_w, view_h;
   bool no_sprite_limits;
   bool display_perf_title;
   uint8 enable_msu;
   bool resume_msu;
   bool disable_frame_delay;
   bool vsync;  // wait for the screen refresh (on unless VSync = 0)
+  // Volume of the MSU music only, on top of Volume ([Sound] MSUVolume, 0-100)
   uint8 msuvolume;
   // Volume of all the sound, the MSU music included ([Sound] Volume, 0-100)
   uint8 volume;
@@ -100,17 +104,30 @@ typedef struct Config {
   // aspetto dei disegni ufficiali (hd_art.c): Agahnim rosso, re in rosso,
   // medaglione con la stella della versione giapponese; Link biondo a parte
   bool official_artwork, blond_link;
-  // titolo "La Triforza degli Dei" / "Triforce of the Gods" (screens_it.c)
+  // titolo "La Triforza delle Dee" / "Triforce of the Gods" (screens_it.c)
   bool triforce_title;
   // Rocce incantate, come su GBA (sprite.c, GbaRock_*)
   bool enchanted_rocks;
   // radura sotto il lago a sud del castello (overworld.c, Overworld_LakeClearing)
   bool lake_clearing;
+  // Dark World shops as on GBA: the shop in the ruined house of the Village of
+  // Outcasts, the Fighter's Shield in the shop of the Red Shield (hd_gbashop.c)
+  bool dark_world_shops_gba;
+  // Palace of the Four Swords, the extra dungeon of the GBA version (hd_fspalace.c)
+  bool four_swords_palace;
+  // only read from an ini of before: 1 = "Sword and items as on GBA" was
+  // turned on by the palace, it goes back off (ApplyConfigRules)
+  bool four_swords_palace_items;
+  // Achievements (hd_achieve.c), off by default
+  bool achievements;
+  // Hero Mode: no new heart refills appear (drops, bushes and pots, hearts
+  // placed in the rooms; sprite.c) and enemies and traps hit twice as hard
+  // (HeroMode_EnemyDamage); falls and the like keep their damage
+  bool hero_mode;
   // divise da SwordAndItemsInteraction: danni dei nemici come su GBA (si
-  // applicano a inizio partita); flipper_dive follows SwordAndItemsInteraction
-  // again (ApplyConfigRules); divisa da
+  // applicano a inizio partita); divisa da
   // BurnAndFreezeInteraction: frecce che restano piantate nei muri
-  bool gba_damage, flipper_dive, stuck_arrows;
+  bool gba_damage, stuck_arrows;
   // Giravolta Tornado come su GBA, sbloccata dal Retino per Farfalle
   bool hurricane_spin;
   // Items as in Four Swords Adventures, holding the button: the boomerang

@@ -29,10 +29,13 @@
 #include "audio.h"
 #include "hd_menu.h"
 #include "hd_triforce.h"
+#include "hd_view.h"
 #include "hd_fx.h"
 #include "hd_art.h"
 #include "select_file.h"
 #include "hd_cheats.h"
+#include "hd_achieve.h"
+#include "hd_chime.h"
 
 static bool g_run_without_emu = 0;
 
@@ -42,6 +45,8 @@ static void LoadLinkGraphics();
 static void RenderNumber(uint8 *dst, size_t pitch, int n, bool big);
 static void HandleInput(int keyCode, int modCode, bool pressed);
 static void HandleCommand(uint32 j, bool pressed);
+static bool NameTyping_HandleKey(int keyCode, int keyMod);
+static int Utf8FirstChar(const char *s);
 static int RemapSdlButton(int button);
 static void HandleGamepadInput(int button, bool pressed);
 static void HandleGamepadAxisInput(int gamepad_id, int axis, int value);
@@ -112,6 +117,36 @@ static void StickCircle_Track(int angle) {
   }
   last = (uint8)angle;
 }
+
+// The same turn made with the D-pad or the keyboard: dirs = bits 4..7 of
+// g_input1_state (up, down, left, right), called when they change. They go
+// round in steps of 45 or 90 degrees; going from one key to the next all of
+// them can be up for a moment, and that does not break the turn. The time
+// starts from the first step, not from how long the first direction was held
+static void DpadCircle_Track(int dirs) {
+  static const int8 kDirs[3][3] = { { 7, 0, 1 }, { 6, -1, 2 }, { 5, 4, 3 } };  // clockwise from up
+  static int last = -1, turn;
+  static uint32 start;
+  uint32 now = SDL_GetTicks();
+  int x = (dirs >> 7 & 1) - (dirs >> 6 & 1), y = (dirs >> 5 & 1) - (dirs >> 4 & 1);
+  int dir = kDirs[y + 1][x + 1];
+  if (dir < 0 || dir == last)
+    return;
+  int d = last < 0 ? 0 : (int8)((dir - last) * 32);
+  last = dir;
+  if (d > 64 || d < -64) {
+    turn = 0, start = now;  // not a step of a turn: turned back
+    return;
+  }
+  if (turn == 0 || (d > 0) != (turn > 0) || now - start > kStickCircleMs)
+    turn = 0, start = now;
+  turn += d;
+  if (turn >= kStickCircleTurn || turn <= -kStickCircleTurn) {
+    g_stick_circle = true;
+    g_stick_circle_at = now;
+    turn = 0;
+  }
+}
 static int g_input1_state;
 static bool g_display_perf;
 static int g_curr_fps;
@@ -155,10 +190,17 @@ static bool MotionClarityActive() {
 
 void NORETURN Die(const char *error) {
 #if defined(NDEBUG) && defined(_WIN32)
-  SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, kWindowTitle, error, NULL);
+  // the launcher sets ZELDA3_LAUNCHER and shows the errors with codes itself
+  if (!getenv("ZELDA3_LAUNCHER"))
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, kWindowTitle, error, NULL);
 #endif
   fprintf(stderr, "Error: %s\n", error);
   exit(1);
+}
+
+void NORETURN DieCode(const char *code, const char *detail, const char *error) {
+  fprintf(stderr, "LauncherError: %s%s%s\n", code, detail ? " " : "", detail ? detail : "");
+  Die(error);
 }
 
 void ChangeWindowScale(int scale_step) {
@@ -256,9 +298,14 @@ static void DrawPpuFrameWithPerf() {
   // Pausa scurita: funziona con qualunque metodo di output. The darkening is
   // done in HdMenu_Draw (Host_PauseDimmed), after the HUD and the texts and
   // before the options menu
-  HdTri_BeforeMenu(pixel_buffer, pitch);  // the sharp Triforce stays under it
+  HdView_BeginUi(pixel_buffer, pitch);
+  // with the GBA view the menus are a picture of their own, drawn over it
+  int tri_pitch = pitch;
+  const uint8 *tri_frame = HdView_Active() ? HdView_Scene(&tri_pitch) : pixel_buffer;
+  HdTri_BeforeMenu(tri_frame, tri_pitch);  // the sharp Triforce stays under it
   HdMenu_Draw(pixel_buffer, pitch, g_snes_width * render_scale, g_snes_height * render_scale, render_scale);
-  HdTri_AfterMenu(pixel_buffer, pitch);
+  HdTri_AfterMenu(tri_frame, tri_pitch);
+  HdView_EndUi(pixel_buffer, pitch);
   g_renderer_funcs.EndDraw();
 }
 
@@ -424,8 +471,33 @@ static void RewindRecord(void) {
     g_hist = (int16 *)calloc(kHistFrames * 2, sizeof(int16));
 }
 
+// Esc menu open (or the game paused under it): the game's sound holds, only
+// our own sounds play (hd_chime.c: the menu opening, an achievement...)
+static void MenuAudio_Fill(Uint8 *stream, int len) {
+  int frames = len / (g_audio_channels * (int)sizeof(int16));
+  SDL_memset(stream, 0, len);
+  if (OutVolume() == SDL_MIX_MAXVOLUME) {
+    HdChime_Mix((int16 *)stream, frames, g_audio_channels, g_config.audio_freq);
+    return;
+  }
+  int16 tmp[512 * 2];
+  int step = 512 * 2 / g_audio_channels;
+  for (int done = 0; done < frames; done += step) {
+    int n = IntMin(frames - done, step);
+    memset(tmp, 0, n * g_audio_channels * sizeof(int16));
+    HdChime_Mix(tmp, n, g_audio_channels, g_config.audio_freq);
+    SDL_MixAudioFormat(stream + done * g_audio_channels * sizeof(int16), (Uint8 *)tmp, AUDIO_S16,
+                       n * g_audio_channels * sizeof(int16), OutVolume());
+  }
+}
+
 static void SDLCALL AudioCallback(void *userdata, Uint8 *stream, int len) {
   if (SDL_LockMutex(g_audio_mutex)) Die("Mutex lock failed!");
+  if (HdMenu_IsOpen() || g_paused) {
+    MenuAudio_Fill(stream, len);
+    SDL_UnlockMutex(g_audio_mutex);
+    return;
+  }
   if (g_audio_reverse) {
     ReverseAudio_Fill((int16 *)stream, len / (g_audio_channels * (int)sizeof(int16)));
     SDL_UnlockMutex(g_audio_mutex);
@@ -546,17 +618,43 @@ static void SdlRenderer_EndDraw() {
   // Testo nitido: si prepara il riquadro dei dialoghi ingrandito 4x
   int rx, ry, rw, rh;
   const uint32 *overlay_pixels = NULL;
+  const uint32 *view_frame = HdView_Frame();
   if (HdText_GetRect(g_sdl_renderer_rect.w, g_sdl_renderer_rect.h, &rx, &ry, &rw, &rh))
-    overlay_pixels = HdText_Scale4x(g_sdl_pixels, g_sdl_pitch, rx, ry, rw, rh);
+    overlay_pixels = view_frame ?
+        HdText_Scale4x((const uint8 *)view_frame, g_sdl_renderer_rect.w * 4, rx, ry, rw, rh) :
+        HdText_Scale4x(g_sdl_pixels, g_sdl_pitch, rx, ry, rw, rh);
   bool hd_text = overlay_pixels != NULL;
 
+  HdFx_VeilApply(g_sdl_pixels, g_sdl_pitch);
 //  uint64 before = SDL_GetPerformanceCounter();
   SDL_UnlockTexture(g_texture);
 //  uint64 after = SDL_GetPerformanceCounter();
 //  float v = (double)(after - before) / SDL_GetPerformanceFrequency();
 //  printf("%f ms\n", v * 1000);
   SDL_RenderClear(g_renderer);
-  SDL_RenderCopy(g_renderer, g_texture, &g_sdl_renderer_rect, NULL);
+  if (view_frame) {
+    // GBA view: its part of the frame on the whole window, HUD and menus over it
+    static SDL_Texture *ui_tex;
+    static int ui_w, ui_h;
+    SDL_Rect part;
+    HdView_Rect(&part.x, &part.y, &part.w, &part.h);
+    SDL_RenderCopy(g_renderer, g_texture, &part, NULL);
+    if (!ui_tex || ui_w != g_sdl_renderer_rect.w || ui_h != g_sdl_renderer_rect.h) {
+      if (ui_tex)
+        SDL_DestroyTexture(ui_tex);
+      ui_w = g_sdl_renderer_rect.w, ui_h = g_sdl_renderer_rect.h;
+      ui_tex = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, ui_w, ui_h);
+    }
+    if (ui_tex) {
+      SDL_UpdateTexture(ui_tex, NULL, HdView_Ui(), ui_w * 4);
+      SDL_SetTextureBlendMode(ui_tex, SDL_ComposeCustomBlendMode(
+          SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_BLENDOPERATION_ADD,
+          SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_BLENDOPERATION_ADD));
+      SDL_RenderCopy(g_renderer, ui_tex, NULL, NULL);
+    }
+  } else {
+    SDL_RenderCopy(g_renderer, g_texture, &g_sdl_renderer_rect, NULL);
+  }
   if (hd_text) {
     if (!g_sdl_overlay || g_sdl_overlay_w != rw * 4 || g_sdl_overlay_h != rh * 4) {
       if (g_sdl_overlay)
@@ -643,6 +741,12 @@ int main(int argc, char** argv) {
   if (g_config.audio_samples <= 0 || ((g_config.audio_samples & (g_config.audio_samples - 1)) != 0))
     g_config.audio_samples = kDefaultSamples;
 
+#ifdef SDL_HINT_WINDOWS_DPI_AWARENESS
+  // With the Windows display scale above 100% the picture is drawn in the real
+  // pixels of the screen, not drawn smaller and then stretched by Windows
+  SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
+#endif
+
   // set up SDL
   if(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
     printf("Failed to init SDL: %s\n", SDL_GetError());
@@ -667,6 +771,9 @@ int main(int argc, char** argv) {
     return 1;
   }
   g_window = window;
+  // started in fullscreen: no mouse pointer, as when switching to it
+  g_cursor = !(g_win_flags & SDL_WINDOW_FULLSCREEN);
+  SDL_ShowCursor(g_cursor);
   SDL_SetWindowHitTest(window, HitTestCallback, NULL);
   UpdateDisplayRefresh();
 
@@ -706,6 +813,7 @@ int main(int argc, char** argv) {
 #endif
 
   ZeldaReadSram();
+  HdAch_Init();
 
   for (int i = 0; i < SDL_NumJoysticks(); i++)
     OpenOneGamepad(i);
@@ -758,8 +866,13 @@ int main(int argc, char** argv) {
         }
         break;
       case SDL_KEYDOWN:
-        if (!HdMenu_HandleKey(event.key.keysym.sym, event.key.keysym.mod, true))
+        if (!HdMenu_HandleKey(event.key.keysym.sym, event.key.keysym.mod, true) &&
+            !NameTyping_HandleKey(event.key.keysym.sym, event.key.keysym.mod))
           HandleInput(event.key.keysym.sym, event.key.keysym.mod, true);
+        break;
+      case SDL_TEXTINPUT:
+        if (NameFile_TypingActive() && !HdMenu_IsOpen())
+          NameFile_TypeChar(Utf8FirstChar(event.text.text));
         break;
       case SDL_KEYUP:
         if (!HdMenu_HandleKey(event.key.keysym.sym, event.key.keysym.mod, false))
@@ -776,8 +889,10 @@ int main(int argc, char** argv) {
     HdMenu_SetRewinding(rewinding);
     // col menu opzioni aperto l'audio e' in pausa: e' un menu "sopra" il
     // gioco (niente musica e niente suoni, anche durante la navigazione)
-    if ((g_paused || menu_open) != audiopaused) {
-      audiopaused = g_paused || menu_open;
+    // The device stays on with the menu open (also over the pause): the game
+    // is silent there (AudioCallback), only the menu's own sounds play
+    if ((g_paused && !menu_open) != audiopaused) {
+      audiopaused = g_paused && !menu_open;
       if (g_audio_device)
         SDL_PauseAudioDevice(g_audio_device, audiopaused);
     }
@@ -1048,10 +1163,13 @@ static void HandleCommand_Locked(uint32 j, bool pressed);
 static void HandleCommand(uint32 j, bool pressed) {
   if (j <= kKeys_Controls_Last) {
     static const uint8 kKbdRemap[] = { 0, 4, 5, 6, 7, 2, 3, 8, 0, 9, 1, 10, 11 };
+    int old_dirs = g_input1_state & 0xf0;
     if (pressed)
       g_input1_state |= 1 << kKbdRemap[j];
     else
       g_input1_state &= ~(1 << kKbdRemap[j]);
+    if ((g_input1_state & 0xf0) != old_dirs)
+      DpadCircle_Track(g_input1_state & 0xf0);
     return;
   }
 
@@ -1164,6 +1282,37 @@ static void HandleInput(int keyCode, int keyMod, bool pressed) {
     if (k != 0 && k != j && k <= kKeys_Controls_Last)
       HandleCommand(k, false);
   }
+}
+
+// Naming Link with a pad connected: the keyboard writes the name instead of
+// pressing pad buttons. Keys with Ctrl or Alt and the other commands
+// (savestates, window...) keep working; characters arrive as SDL_TEXTINPUT.
+static bool NameTyping_HandleKey(int keyCode, int keyMod) {
+  if (!NameFile_TypingActive() || HdMenu_IsOpen() || (keyMod & (KMOD_CTRL | KMOD_ALT)))
+    return false;
+  switch (keyCode) {
+  case SDLK_BACKSPACE: NameFile_TypeKey(kNameKey_Back); return true;
+  case SDLK_DELETE: NameFile_TypeKey(kNameKey_Delete); return true;
+  case SDLK_LEFT: NameFile_TypeKey(kNameKey_Left); return true;
+  case SDLK_RIGHT: NameFile_TypeKey(kNameKey_Right); return true;
+  case SDLK_RETURN: case SDLK_KP_ENTER: NameFile_TypeKey(kNameKey_Enter); return true;
+  }
+  if (keyCode >= 32 && keyCode < 127)
+    return true;
+  int j = FindCmdForSdlKey(keyCode, keyMod);
+  return j >= kKeys_Controls && j <= kKeys_Controls_Last;
+}
+
+// First character of a UTF-8 string, Latin-1 range only (else -1)
+static int Utf8FirstChar(const char *s) {
+  const uint8 *p = (const uint8 *)s;
+  if (p[0] < 0x80)
+    return p[0] ? p[0] : -1;
+  if ((p[0] & 0xe0) == 0xc0 && (p[1] & 0xc0) == 0x80) {
+    int c = (p[0] & 0x1f) << 6 | (p[1] & 0x3f);
+    return c < 0x100 ? c : -1;
+  }
+  return -1;
 }
 
 // Counted only when a pad is added or removed (SDL events), not every frame
@@ -1411,13 +1560,34 @@ static bool ParseLinkGraphics(uint8 *file, size_t length) {
   return true;
 }
 
+// The warning shown when the Link sprite cannot be used. The sprite is chosen
+// in the launcher, so the warning has its languages: Italian when the game is
+// in Italian (as the launcher), English otherwise
+static void LinkGraphicsWarning(const char *path, bool missing) {
+  bool it = g_config.language && StringEqualsNoCase(g_config.language, "it");
+  const char *text = it ?
+      (missing ? "Lo sprite non \xc3\xa8 stato trovato. Verificare che non sia stato spostato, rinominato o eliminato.\nVerr\xc3\xa0 usato l'aspetto classico di Link."
+               : "Lo sprite non \xc3\xa8 valido.\nVerr\xc3\xa0 usato l'aspetto classico di Link.") :
+      (missing ? "The sprite was not found. Check that it has not been moved, renamed or deleted.\nLink's classic look will be used."
+               : "The sprite is not valid.\nLink's classic look will be used.");
+  char buf[1024];
+  snprintf(buf, sizeof(buf), "%s\n(%s)", text, path);
+  SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, kWindowTitle, buf, NULL);
+}
+
 static void LoadLinkGraphics() {
   if (g_config.link_graphics) {
     fprintf(stderr, "Loading Link Graphics: %s\n", g_config.link_graphics);
     size_t length = 0;
     uint8 *file = ReadWholeFile(g_config.link_graphics, &length);
-    if (file == NULL || !ParseLinkGraphics(file, length))
-      Die("Unable to load file");
+    // A missing or invalid sprite file is not fatal: a window tells the
+    // player, the file is dropped and the normal Link is used, as if no
+    // sprite had been chosen.
+    if (file == NULL || !ParseLinkGraphics(file, length)) {
+      fprintf(stderr, "Unable to load Link Graphics, using the normal Link\n");
+      LinkGraphicsWarning(g_config.link_graphics, file == NULL);
+      g_config.link_graphics = NULL;
+    }
     free(file);
   }
 }
@@ -1434,7 +1604,7 @@ static void LoadAssets() {
     uint8 *bps, *bps_src;
     bps = ReadWholeFile("zelda3_assets.bps", &bps_length);
     if (!bps)
-      Die("Failed to read zelda3_assets.dat. Please see the README for information about how you get this file.");
+      DieCode("assets_missing", NULL, "Failed to read zelda3_assets.dat. Please see the README for information about how you get this file.");
     bps_src = ReadWholeFile("zelda3.sfc", &bps_src_length);
     if (!bps_src)
       Die("Missing file: zelda3.sfc");
@@ -1448,7 +1618,7 @@ static void LoadAssets() {
   if (length < 16 + 32 + 32 + 8 + kNumberOfAssets * 4 ||
       memcmp(data, kAssetsSig, 48) != 0 ||
       *(uint32*)(data + 80) != kNumberOfAssets)
-    Die("Invalid assets file");
+    DieCode("assets_invalid", NULL, "Invalid assets file");
 
   uint32 offset = 88 + kNumberOfAssets * 4 + *(uint32 *)(data + 84);
 
@@ -1456,7 +1626,7 @@ static void LoadAssets() {
     uint32 size = *(uint32 *)(data + 88 + i * 4);
     offset = (offset + 3) & ~3;
     if ((uint64)offset + size > length)
-      Die("Assets file corruption");
+      DieCode("assets_corrupt", NULL, "Assets file corruption");
     g_asset_sizes[i] = size;
     g_asset_ptrs[i] = data + offset;
     offset += size;
@@ -1626,6 +1796,31 @@ uint32 Host_GetPpuRenderFlags() {
 
 void Host_SetPpuRenderFlags(uint32 flags) {
   g_ppu_render_flags = flags;
+}
+
+// Stretch (IgnoreAspectRatio) and linear filtering changed by the menu: OpenGL
+// reads them at every frame, SDL needs its logical size and scale mode again
+void Host_ApplyScreenOptions(void) {
+  if (Host_IsOpenGL() || !g_renderer)
+    return;
+  bool stretch = g_config.ignore_aspect_ratio;
+  SDL_RenderSetLogicalSize(g_renderer, stretch ? 0 : g_snes_width, stretch ? 0 : g_snes_height);
+  SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, g_config.linear_filtering ? "best" : "nearest");
+#if SDL_VERSION_ATLEAST(2, 0, 12)
+  SDL_ScaleMode mode = g_config.linear_filtering ? SDL_ScaleModeBest : SDL_ScaleModeNearest;
+  SDL_SetTextureScaleMode(g_texture, mode);
+  if (g_sdl_overlay)
+    SDL_SetTextureScaleMode(g_sdl_overlay, mode);
+#endif
+}
+
+void OpenGLRenderer_SetShader(const char *path);
+// Another GLSL shader at once (the menu's Four Swords shader); NULL = none.
+// Shaders are drawn by OpenGL only
+void Host_SetShader(const char *path) {
+  g_config.shader = path;
+  if (Host_IsOpenGL())
+    OpenGLRenderer_SetShader(path);
 }
 
 void Host_ClearInputs() {

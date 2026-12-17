@@ -37,6 +37,9 @@ typedef void HandlerFuncK(int k);
 static inline void zelda_snes_dummy_write(uint32 adr, uint8 val) {}
 
 void zelda_apu_write(uint32_t adr, uint8_t val);
+// The sound written to port 3 in this frame plays at twice its volume
+void zelda_apu_write_loud3(uint8_t val);
+void zelda_apu_write_vol(int port, uint8_t val);
 uint8_t zelda_read_apui00();
 uint8_t zelda_apu_read(uint32_t adr);
 void zelda_ppu_write(uint32_t adr, uint8_t val);
@@ -62,6 +65,7 @@ void PatchCommand(char cmd);
 void Rewind_Record(void);
 bool Rewind_Step(void);
 void Rewind_End(void);
+void SnesLag_LoadOverworldSongsLater(void);
 extern bool g_rewind_frame;  // a frame played again by the rewind (Rewind_Step)
 
 // Things for state management
@@ -101,13 +105,17 @@ enum {
   kJoypadH_AnyDir = 0xf,
 };
 
-// As in the modern games: the analog stick of a controller has just turned
-// around (main.c HandleGamepadAxisInput); a sword press now is a spin attack
+// As in the modern games: the analog stick, the D-pad or the arrow keys have
+// just turned around (main.c StickCircle_Track, DpadCircle_Track); a sword
+// press now is a spin attack
 // at once (player.c Link_CheckForSwordSwing), which then clears it
 extern bool g_stick_circle;
 
 // Wide screen outdoors without the continuous world: how far the view is
 // pushed inside the area so its bands are never black (zelda_rtl.c)
 int ZeldaEdgeLockDx(void);
+// Warp door: the room left moved by (dx, dy) for the scroll bands (hd_fx.h
+// HdFx_WarpShift)
+void ZeldaSeamWarpShift(int dx, int dy);
 
 #endif  // ZELDA3_ZELDA_RTL_H_

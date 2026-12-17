@@ -85,6 +85,8 @@ void Overworld_Func1F();
 void ConditionalMosaicControl();
 void Overworld_ResetMosaic_alwaysIncrease();
 void Overworld_SetSongList();
+uint8 Overworld_AreaMusic(uint8 area);
+bool Overworld_GbaLightWorldMusic(uint8 area);
 void LoadOverworldFromDungeon();
 void Overworld_LoadNewScreenProperties();
 void LoadCachedEntranceProperties();
@@ -153,6 +155,8 @@ bool Overworld_IsSkyPit(uint16 px, uint16 py, uint16 map8);
 bool Overworld_FallsIntoSky(void);
 void Overworld_UseEntrance();
 uint16 Overworld_ToolAndTileInteraction(uint16 x, uint16 y);
+// Secret dig spot found by the last shovel dig: 0 none, else the rupee type
+extern uint8 g_shovel_rupees;
 int Overworld_BoomerangCut(uint16 px, uint16 py);
 int Overworld_ArrowCut(uint16 px, uint16 py);
 void Overworld_PickHammerSfx(uint16 a);

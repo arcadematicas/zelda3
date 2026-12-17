@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdarg.h>
+#include <sys/stat.h>
 
 char *NextDelim(char **s, int sep) {
   char *r = *s;
@@ -38,7 +39,17 @@ const char *StringStartsWithNoCase(const char *a, const char *b) {
   }
 }
 
+// True for an existing directory
+bool IsDirectory(const char *name) {
+  struct stat st;
+  return stat(name, &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR;
+}
+
 uint8 *ReadWholeFile(const char *name, size_t *length) {
+  // On Linux and macOS fopen opens a directory too, and its size is huge
+  // ("malloc failed"): a directory is no file, as on Windows
+  if (IsDirectory(name))
+    return NULL;
   FILE *f = fopen(name, "rb");
   if (f == NULL)
     return NULL;

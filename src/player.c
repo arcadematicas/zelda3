@@ -18,6 +18,8 @@
 #include "hd_fx.h"
 #include "hd_rumble.h"
 #include "hd_cheats.h"
+#include "hd_stats.h"
+#include "hd_view.h"
 
 static bool g_ApplyLinksMovementToCamera_called;
 // Pages (link coordinate >> 8) already applied to the quadrant in this frame
@@ -130,6 +132,7 @@ void CacheCameraProperties() {  // 81ff28
   link_is_on_lower_level_mirror_cached = link_is_on_lower_level_mirror;
   is_standing_in_doorway_cahed = is_standing_in_doorway;
   dung_cur_floor_cached = dung_cur_floor;
+  HdView_RoomCache();
 }
 
 void CheckAbilityToSwim() {  // 81ffb6
@@ -162,6 +165,13 @@ static void Link_CheckMeltedIce(void) {
   }
   if (!was || attr != 0x08)
     return;
+  Link_DropIntoDeepWater();
+}
+
+// Link lands in deep water from above, as jumping in: the splash makes him
+// swim, or with no flippers takes him back to land (CheckAbilityToSwim).
+// Melted ice, and the bird putting him down over deep water (Ancilla27_Duck)
+void Link_DropIntoDeepWater(void) {
   Link_ResetSwordAndItemUsage();
   Link_CancelDash();
   link_is_in_deep_water = 1;
@@ -200,8 +210,6 @@ void Link_Main() {  // 878000
   link_x_coord_prev = link_x_coord;
   link_y_coord_prev = link_y_coord;
   flag_unk1 = 0;
-  if (g_gold_potion_timer)
-    g_gold_potion_timer--;
   if (!flag_is_link_immobilized) {
     Link_CheckMeltedIce();
     Link_ControlHandler();
@@ -1428,7 +1436,18 @@ void LinkState_ExitingDash() {  // 87915e
   Link_HandleMovingAnimation_FullLongEntry();
 }
 
+static void HurricaneSpin_Stop();
+
 void Link_CancelDash() {  // 879195
+  // As on GBA (0x8093870 at the top of this function): every collision that
+  // cancels the dash also ends the next spins of the Hurricane Spin, with Link
+  // back on the ground
+  if (g_hurricane_spin & 1) {
+    HurricaneSpin_Stop();
+    bitfield_for_a_button = 0;
+    bitmask_of_dragstate = 0;
+    link_player_handler_state = kPlayerState_Ground;
+  }
   if (link_is_running) {
     int i = kAncilla_LinkSlots - 1;
     do {
@@ -1449,7 +1468,12 @@ void RepelDash() {  // 8791f1
     AncillaAdd_DashTremor(29, 1);
     Prepare_ApplyRumbleToSprites();
     HdRumble(kRumble_Link);
-    if ((sound_effect_2 & 0x3f) != 27 && (sound_effect_2 & 0x3f) != 50)
+    // Misc bug fixes (as on GBA): something shaken out of a tree keeps its own sound
+    // (0x30, Entity_ApplyRumbleToSprites), the bump used the same channel
+    // and the SNES lost it
+    uint8 sfx = sound_effect_2 & 0x3f;
+    if (sfx != 27 && sfx != 50 &&
+        !(sfx == 0x30 && (enhanced_features0 & kFeatures0_MiscBugFixes)))
       Ancilla_Sfx3_Near(3);
     LinkApplyTileRebound();
   }
@@ -1761,6 +1785,11 @@ void HandleDungeonLandingFromPit() {  // 879520
     link_speed_setting = 0;
   } else {
     link_player_handler_state = (tiledetect_pit_tile & 0xf) ? kPlayerState_FallingIntoHole : kPlayerState_Ground;
+    // Bug fix: in the Dark World without the Moon Pearl the bunny landed from
+    // a hole with Link's state: still a bunny, but with the sword and the items
+    if ((enhanced_features0 & kFeatures0_MiscBugFixes) && link_player_handler_state == kPlayerState_Ground &&
+        link_is_bunny_mirror && !link_item_moon_pearl && savegame_is_darkworld)
+      link_player_handler_state = kPlayerState_PermaBunny;
   }
 }
 
@@ -1789,7 +1818,9 @@ void PlayerHandler_04_Swimming() {  // 87963b
   // fotogrammi con uno spruzzo; riemerso, la prossima volta solo dopo 64.
   // Sott'acqua si vede solo l'ombra (al chiuso Link passa dietro l'acqua,
   // player_oam.c); si nuota e si fanno le bracciate come prima
-  if (g_config.flipper_dive) {
+  // part of "Sword and items as on GBA": the feature in use, so also inside
+  // the Palace of the Four Swords, where it is always on (WantedFeatures)
+  if (enhanced_features0 & kFeatures0_SwordAndItems) {
     if (g_link_dive_timer == 0) {
       if ((g_link_dive_wait == 0 || --g_link_dive_wait == 0) && (filtered_joypad_H & kJoypadH_B)) {
         g_link_dive_timer = 32;
@@ -1826,6 +1857,7 @@ void PlayerHandler_04_Swimming() {  // 87963b
       return;
     }
     link_swim_hard_stroke = t;
+    HdStats_Add(kStat_Flippers);
     Ancilla_Sfx2_Near(37);
     link_maybe_swim_faster = 1;
     swimming_countdown = 7;
@@ -2116,7 +2148,41 @@ void Link_HandleSwordCooldown() {  // 879ac2
 
 }
 
+// As on GBA (0x80a24c0 called with 1 from the item button): a new press of
+// the item button in front of a sign or a chest reads it or opens it instead
+// of using the item. The GBA bunny gets through here too, so it can open
+// chests and read signs, which the SNES bunny cannot do (it has no A action)
+static bool Link_ItemButtonReadsOrOpens() {
+  static const uint8 kAbilityBitmasks[] = { 0xE0, 0x40, 4, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0 };
+  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes))
+    return false;
+  if (link_item_in_hand || (link_position_mode & 0x1f) || byte_7E0379)
+    return false;
+  if (button_b_frames < 9 && (button_mask_b_y & 0x80))
+    return false;
+  if (link_state_bits | link_grabbing_wall)
+    return false;
+  if (bitfield_for_a_button & 0x80 || link_incapacitated_timer || !(filtered_joypad_H & kJoypadH_Y))
+    return false;
+  uint8 action = Link_HandleLiftables();
+  if ((action != 4 && action != 5) || !(kAbilityBitmasks[action] & link_ability_flags))
+    return false;
+  bitfield_for_a_button |= 0x80;
+  tile_action_index = action;
+  Link_APress_PerformBasic(action * 2);
+  return true;
+}
+
+// While a boss dies (its explosions, until the last one is over) the GBA
+// version ignores the item button: no item can be used, as the menu cannot be
+// opened. With the Lanmolas it happens at the death of each one
+static bool Link_ItemsBlockedByBossDeath(void) {
+  return (enhanced_features0 & kFeatures0_GbaMinorFixes) && flag_block_link_menu;
+}
+
 void Link_HandleYItem() {  // 879b0e
+  if (Link_ItemButtonReadsOrOpens())
+    return;
   if (button_b_frames && button_b_frames < 9)
     return;
 
@@ -2148,8 +2214,15 @@ void Link_HandleYItem() {  // 879b0e
         static const uint8 kButtonIndexKeys[4] = { 0, kJoypadL_X, kJoypadL_L, kJoypadL_R };
         filtered_joypad_H = old_pressed | ((filtered_joypad_L & kButtonIndexKeys[btn_index]) ? kJoypadH_Y : 0);
       }
+    } else if (link_cape_mode && current_item_active == 19 && Hud_ItemOnSpecialButton(kHudItem_Cape)) {
+      // the cape on X, L or R stays on once the button is let go, as on Y
+      item = 19;
     }
   }
+  // The wait before the cape can be worn again was counted only while its
+  // button was held: on X, L or R the press always came too early
+  if (item != 19 && !link_cape_mode && (int8)link_bunny_transform_timer > 0 && Hud_ItemOnSpecialButton(kHudItem_Cape))
+    link_bunny_transform_timer--;
 
   if (item != current_item_active) {
     if (current_item_active == 8 && (link_item_flute & 2))
@@ -2308,7 +2381,7 @@ void Link_CheckForSwordSwing() {  // 879cd9
       if ((R14 & 0x30) == 0x30)
         return;
     }
-    // the stick turned around just before (g_stick_circle, as in the modern
+    // the directions turned around just before (g_stick_circle, as in the modern
     // games): the spin attack at once, as at the end of a full charge
     if (g_stick_circle && link_sword_type != 0 && link_sword_type != 0xff) {
       g_stick_circle = false;
@@ -2319,6 +2392,8 @@ void Link_CheckForSwordSwing() {  // 879cd9
       return;
     }
     button_mask_b_y |= 0x80;
+    if (link_sword_type != 0 && link_sword_type != 0xff)
+      HdStats_Add(kStat_Sword);
     HandleSwordSfxAndBeam();
     link_cant_change_direction |= 1;
     link_animation_steps = 0;
@@ -2581,6 +2656,10 @@ bool Link_RodWalks(void) {
          Link_ItemButtonHeld(g_item_btn);
 }
 
+bool Link_FireStreamOn(void) {
+  return eq_selected_rod == 1 && Link_RodWalks();
+}
+
 // FsaItems: the bow kept drawn while charging and once charged, Link walks
 // with it as with the charged sword (player_oam.c: the charged sword's body
 // walking, the bow moved with its steps, as the rod)
@@ -2730,6 +2809,7 @@ void LinkItem_Rod() {  // 879eef
     g_rod_shot_waits = false;
     if (!LinkCheckMagicCost(0))
       goto out;
+    HdStats_Add(eq_selected_rod == 1 ? kStat_FireRod : kStat_IceRod);
     link_debug_value_2 = 1;
     if (g_config.fsa_items)
       g_rod_shot_waits = true;
@@ -2818,6 +2898,14 @@ enum { kHammerRingLife = 90, kHammerRingAhead = 8, kHammerRingBehind = 90 };
 static int g_hammer_ring_x, g_hammer_ring_y;
 static uint8 g_hammer_ring_t;  // frames since the blow + 1, 0 = no ring
 
+void Link_FsaIO(SaveLoadFunc *func, void *ctx) {
+#define F(v) func(ctx, &v, sizeof(v));
+  F(g_item_btn) F(g_rod_stream) F(g_rod_shot_waits) F(g_rod_walk_speed) F(g_bow_charge)
+  F(g_hammer_charge) F(g_hammer_blow_charged)
+  F(g_hammer_ring_x) F(g_hammer_ring_y) F(g_hammer_ring_t)
+#undef F
+}
+
 static bool HammerRing_Touches(int x, int y, void *ctx) {
   int r = *(int *)ctx;
   int dx = x - g_hammer_ring_x, dy = y - g_hammer_ring_y, d2 = dx * dx + dy * dy;
@@ -2876,7 +2964,7 @@ void LinkItem_Hammer() {  // 879f7b
   if (link_item_in_hand & 0x10)
     return;
   if (!(button_mask_b_y & 0x40)) {
-    if (is_standing_in_doorway || !(filtered_joypad_H & kJoypadH_Y))
+    if (is_standing_in_doorway || !(filtered_joypad_H & kJoypadH_Y) || Link_ItemsBlockedByBossDeath())
       return;
     g_item_btn = GetCurrentItemButtonIndex();
     g_hammer_charge = 0;
@@ -2905,6 +2993,7 @@ void LinkItem_Hammer() {  // 879f7b
   if (player_handler_timer == 1) {
     g_hammer_blow_charged = g_config.fsa_items && g_hammer_charge >= kItemFullCharge;
     g_hammer_charge = 0;
+    HdStats_Add(kStat_Hammer);
     TileDetect_MainHandler(3);
     Ancilla_AddHitStars(22, 0);
     HdRumble(g_hammer_blow_charged ? kRumble_LinkStrong : kRumble_Link);
@@ -2994,6 +3083,8 @@ void LinkItem_Bow() {  // 87a006
       ancilla_type[obj] = 0;
       Ancilla_Sfx2_Near(60);
     }
+    if (ancilla_type[obj] == 9)
+      HdStats_Add(kStat_Arrows);
     if (ancilla_type[obj] == 9 && g_bow_charge >= kItemFullCharge)
       Arrow_MakeCharged(obj);
     // FsaItems: the arrow seen on the bow leaves at once from the string,
@@ -3022,6 +3113,7 @@ void LinkItem_Boomerang() {  // 87a0bb
     link_delay_timer_spin_attack = 7;
 
     int s0 = AncillaAdd_Boomerang(5, 0);
+    HdStats_Add(kStat_Boomerang);
     Boomerang_NoteThrow(GetCurrentItemButtonIndex());
 
     if (button_b_frames >= 9) {
@@ -3063,7 +3155,10 @@ void LinkItem_Bombs() {  // 87a138
   if (is_standing_in_doorway || follower_indicator == 13 || !CheckYButtonPress())
     return;
   button_mask_b_y &= ~0x40;
+  uint8 bombs = link_item_bombs;
   AncillaAdd_Bomb(7, enhanced_features0 & kFeatures0_MoreActiveBombs ? 4 : 1);
+  if (link_item_bombs != bombs)
+    HdStats_Add(kStat_Bombs);
   link_item_in_hand = 0;
 }
 
@@ -3081,6 +3176,7 @@ fail:
   } else if (b == 3) {  // red potion
     if (link_health_capacity == link_health_current)
       goto fail;
+    HdStats_Add(kStat_RedPotion);
     link_bottle_info[btidx] = 2;
     link_item_in_hand = 0;
     submodule_index = 4;
@@ -3091,6 +3187,7 @@ fail:
   } else if (b == 4) { // green potion
     if (link_magic_power == 128)
       goto fail;
+    HdStats_Add(kStat_GreenPotion);
     link_bottle_info[btidx] = 2;
     link_item_in_hand = 0;
     submodule_index = 8;
@@ -3106,6 +3203,7 @@ fail:
       goto fail;
     if (b == 9)
       g_gold_potion_timer = 36000;
+    HdStats_Add(b == 9 ? kStat_GoldPotion : kStat_BluePotion);
     link_bottle_info[btidx] = 2;
     link_item_in_hand = 0;
     submodule_index = 9;
@@ -3117,10 +3215,13 @@ fail:
     link_item_in_hand = 0;
     if (ReleaseFairy() < 0)
       goto fail;
+    HdStats_Add(kStat_Fairy);
     link_bottle_info[btidx] = 2;
     Hud_Rebuild();
   } else if (b == 7 || b == 8) {  // bad/good bee
-    if (!ReleaseBeeFromBottle(btidx))
+    // The slot number comes back, -1 for none (as on GBA): slot 0 kept the
+    // bottle full, no slot emptied it with no bee
+    if (ReleaseBeeFromBottle(btidx) < 0)
       goto fail;
     link_bottle_info[btidx] = 2;
     Hud_Rebuild();
@@ -3131,6 +3232,7 @@ void LinkItem_Lamp() {  // 87a24d
   if (is_standing_in_doorway || !CheckYButtonPress())
     return;
   if (link_item_torch && LinkCheckMagicCost(6)) {
+    HdStats_Add(kStat_Lamp);
     AncillaAdd_MagicPowder(0x1a, 0);
     Dungeon_LightTorch();
     // come su GBA (0x808709c) la fiamma taglia le tende davanti a Link
@@ -3165,6 +3267,7 @@ void LinkItem_Powder() {  // 87a293
     }
     if (!LinkCheckMagicCost(2))
       goto out;
+    HdStats_Add(kStat_Powder);
     link_delay_timer_spin_attack = kMushroomTimer[0];
     player_handler_timer = 0;
     link_animation_steps = 0;
@@ -3201,12 +3304,12 @@ void LinkItem_ShovelAndFlute() {  // 87a313
 // Spada e oggetti: oggetto che esce dalla terra scavata, come la GBA
 // (0x80a30b0): nasce sulla casella davanti a Link e salta verso dove guarda
 // (x, y: corner of the prize sprite; also the charged hammer)
-static void Ground_SpawnPrizeAt(uint8 type, int x, int y) {
+static bool Ground_SpawnPrizeAt(uint8 type, int x, int y) {
   static const int8 kVel[2] = { -22, 22 };                     // 0x816a896
   SpriteSpawnInfo info;
   int j = Sprite_SpawnDynamically(0, type, &info);
   if (j < 0)
-    return;
+    return false;
   int d = link_direction_facing >> 1 & 3;
   if (d > 1)
     sprite_x_vel[j] = kVel[d - 2], sprite_y_vel[j] = 0;
@@ -3219,6 +3322,7 @@ static void Ground_SpawnPrizeAt(uint8 type, int x, int y) {
   Sprite_SetY(j, y);
   sprite_floor[j] = 0;
   SpriteSfx_QueueSfx3WithPan(j, 0x30);
+  return true;
 }
 
 // GBA 0x80a34c8: scavando la terra fuori dal gioco della pala, 6 volte su 32
@@ -3230,18 +3334,69 @@ static void Ground_RandomPrizeAt(int x, int y) {
     Ground_SpawnPrizeAt(kItems[r], x, y);
 }
 
+// The tile dug by the shovel on GBA: corner of the prize sprite
+static const int8 kShovelPrize_X[4] = { 8, 8, -2, 20 };        // 0x81699a0
+static const int8 kShovelPrize_Y[4] = { -2, 22, 20, 20 };      // 0x8169948
+
 static void Shovel_GbaRandomPrize(void) {
-  static const int8 kDx[4] = { 8, 8, -2, 20 };                 // 0x81699a0
-  static const int8 kDy[4] = { -2, 22, 20, 20 };               // 0x8169948
   int d = link_direction_facing >> 1 & 3;
-  Ground_RandomPrizeAt((link_x_coord + kDx[d]) & ~0xf, (link_y_coord + kDy[d]) & ~0xf);
+  Ground_RandomPrizeAt((link_x_coord + kShovelPrize_X[d]) & ~0xf, (link_y_coord + kShovelPrize_Y[d]) & ~0xf);
+}
+
+// GBA 0x80a31fc: the digging game uses the prize of the dug ground
+// (0x80a30b0) on the dug tile; same items and odds as the SNES game
+static bool Shovel_GbaDiggingGamePrize(void) {
+  static const uint8 kItems[4] = { 0xdb, 0xda, 0xd9, 0xdf };
+  beamos_x_hi[1]++;
+  if (link_y_coord >= 0xb18)
+    return false;
+  int r = GetRandomNumber() & 7;
+  uint8 type;
+  if (r < 4) {
+    type = kItems[r];
+  } else if (r == 4) {
+    if (beamos_x_hi[1] < 25 || beamos_x_hi[0] || GetRandomNumber() & 3)
+      return false;
+    type = beamos_x_hi[0] = 0xeb;
+  } else {
+    return false;
+  }
+  int d = link_direction_facing >> 1 & 3;
+  return Ground_SpawnPrizeAt(type, (link_x_coord + kShovelPrize_X[d]) & ~0xf,
+                             (link_y_coord + kShovelPrize_Y[d]) & ~0xf);
+}
+
+// GBA 0x80a32a0 (0x80d1724): ten rupees jump out of a secret dig spot
+static void Shovel_GbaSecretRupees(uint8 type) {
+  static const int8 kVelX[4] = { 0, 0, -8, 8 };                // 0x81762a8
+  static const int8 kVelY[4] = { -8, 8, 0, 0 };
+  int d = link_direction_facing >> 1 & 3;
+  int x = (link_x_coord + kShovelPrize_X[d]) & ~0xf;
+  int y = (link_y_coord + kShovelPrize_Y[d]) & ~0xf;
+  for (int i = 0; i < 10; i++) {
+    SpriteSpawnInfo info;
+    int j = Sprite_SpawnDynamically(0, type, &info);
+    if (j < 0)
+      continue;
+    Sprite_SetX(j, x);
+    Sprite_SetY(j, y);
+    sprite_x_vel[j] = (GetRandomNumber() & 31) + kVelX[d] - 15;
+    sprite_y_vel[j] = (GetRandomNumber() & 31) + kVelY[d] - 15;
+    sprite_z_vel[j] = 24 + (GetRandomNumber() & 7);
+    sprite_stunned[j] = 255;
+    sprite_delay_aux4[j] = 32;
+    sprite_delay_aux3[j] = 32;
+    sprite_floor[j] = link_is_on_lower_level;
+  }
+  save_ow_event_info[overworld_screen_index] |= 4;
+  Ancilla_Sfx3_Near(27);
 }
 
 void LinkItem_Shovel() {  // 87a32c
   static const uint8 kShovelAnimDelaySnes[] = { 7, 18, 16, 7, 18, 16 };
-  // Correzioni minori GBA: pala veloce come su GBA (0x80a3358, tabella 0x816a8a2)
+  // Sword and items as on GBA: the shovel is as fast as on GBA
   static const uint8 kShovelAnimDelayGba[] = { 7, 12, 10, 7, 12, 10 };
-  const uint8 *kShovelAnimDelay = (enhanced_features0 & kFeatures0_GbaMinorFixes) ?
+  const uint8 *kShovelAnimDelay = (enhanced_features0 & kFeatures0_SwordAndItems) ?
       kShovelAnimDelayGba : kShovelAnimDelaySnes;
   static const uint8 kShovelAnimDelay2[] = { 0, 1, 2, 0, 1, 2 };
   if (!(button_mask_b_y & 0x40)) {
@@ -3275,11 +3430,20 @@ void LinkItem_Shovel() {  // 87a32c
       Ancilla_Sfx2_Near(5);
     } else {
       AncillaAdd_ShovelDirt(23, 0); // shovel dirt
-      if (is_archer_or_shovel_game)
-        DiggingGameGuy_AttemptPrizeSpawn();
+      // as on GBA (0x80a34a0) a dig is counted only when it digs the ground
+      HdStats_Add(kStat_Shovel);
+      // Misc bug fixes (as on GBA): in the digging game a prize that comes out has only
+      // its own sound (0x30), without the sound of the dig
+      bool prize = false;
+      if (g_shovel_rupees)
+        Shovel_GbaSecretRupees(g_shovel_rupees);
+      else if (is_archer_or_shovel_game)
+        prize = (enhanced_features0 & kFeatures0_SwordAndItems) ?
+            Shovel_GbaDiggingGamePrize() : DiggingGameGuy_AttemptPrizeSpawn();
       else if (enhanced_features0 & kFeatures0_SwordAndItems)
         Shovel_GbaRandomPrize();
-      Ancilla_Sfx2_Near(18);
+      if (!prize || !(enhanced_features0 & kFeatures0_MiscBugFixes))
+        Ancilla_Sfx2_Near(18);
     }
   }
 
@@ -3301,6 +3465,7 @@ void LinkItem_Flute() {  // 87a3db
   if (!CheckYButtonPress())
     return;
   flute_countdown = 128;
+  HdStats_Add(kStat_Flute);
   Ancilla_Sfx2_Near(19);
   if (player_is_indoors || overworld_screen_index & 0x40 || main_module_index == 11)
     return;
@@ -3310,7 +3475,10 @@ void LinkItem_Flute() {  // 87a3db
       return;
   } while (--i >= 0);
   if (link_item_flute == 2) {
-    if (overworld_screen_index == 0x18 && link_y_coord >= 0x760 && link_y_coord < 0x7e0 && link_x_coord >= 0x1cf && link_x_coord < 0x230) {
+    // SwordAndItems: the weathervane's area ends further north, as on GBA
+    // (0x80a35fe: y up to 0x7b8)
+    uint16 y_end = (enhanced_features0 & kFeatures0_SwordAndItems) ? 0x7b9 : 0x7e0;
+    if (overworld_screen_index == 0x18 && link_y_coord >= 0x760 && link_y_coord < y_end && link_x_coord >= 0x1cf && link_x_coord < 0x230) {
       submodule_index = 45;
       AncillaAdd_ExplodingWeatherVane(55, 0);
     }
@@ -3325,6 +3493,7 @@ void LinkItem_Book() {  // 87a471
     return;
   button_mask_b_y &= ~0x40;
   if (byte_7E02ED) {
+    HdStats_Add(kStat_Book);
     Link_PerformDesertPrayer();
   } else {
     Ancilla_Sfx2_Near(60);
@@ -3347,6 +3516,7 @@ void LinkItem_Ether() {  // 87a494
 
   if (!LinkCheckMagicCost(1))
     return;
+  HdStats_Add(kStat_Ether);
   if (enhanced_features0 & kFeatures0_DimFlashesGba)
     g_gba_dim_timer = 0xf0;  // GBA 0x80a3ea0: lo schermo si scurisce
   link_player_handler_state = kPlayerState_Ether;
@@ -3402,6 +3572,7 @@ void LinkItem_Bombos() {  // 87a569
 
   if (!LinkCheckMagicCost(1))
     return;
+  HdStats_Add(kStat_Bombos);
   link_player_handler_state = kPlayerState_Bombos;
   link_cant_change_direction |= 1;
   link_delay_timer_spin_attack = kBombosAnimDelays[0];
@@ -3450,6 +3621,7 @@ void LinkItem_Quake() {  // 87a64b
 
   if (!LinkCheckMagicCost(1))
     return;
+  HdStats_Add(kStat_Quake);
   link_player_handler_state = kPlayerState_Quake;
   link_cant_change_direction |= 1;
   link_delay_timer_spin_attack = kQuakeAnimDelays[0];
@@ -3560,11 +3732,14 @@ void LinkState_SpinAttack() {  // 87a804
     return;
   }
 
-  if (link_incapacitated_timer) {
+  // as on GBA (0x809d73c), while Link is knocked back B doesn't book another spin
+  bool recoil = link_incapacitated_timer != 0;
+  if (recoil) {
     Link_HandleRecoilAndTimer(false);
   } else {
     // nei giri successivi della Giravolta Tornado Link avanza da solo
-    if (g_hurricane_spin & 1) {
+    bool hurricane = g_hurricane_spin & 1;  // Link_CancelDash may end it in the collision
+    if (hurricane) {
       HurricaneSpin_Move();
     } else {
       link_direction = 0;
@@ -3575,7 +3750,7 @@ void LinkState_SpinAttack() {  // 87a804
     // come su GBA, se avanzando la collisione fa saltare Link da un bordo
     // (dopo 20 fotogrammi contro il dislivello) la giravolta finisce e resta il salto;
     // sulle scale finisce e Link resta in piedi, senza salirle
-    if ((g_hurricane_spin & 1) && (link_player_handler_state != kPlayerState_SpinAttacking || g_link_on_stairs)) {
+    if (hurricane && (link_player_handler_state != kPlayerState_SpinAttacking || g_link_on_stairs)) {
       HurricaneSpin_Stop();
       if (link_player_handler_state == kPlayerState_SpinAttacking)
         link_player_handler_state = kPlayerState_Ground;
@@ -3593,7 +3768,7 @@ void LinkState_SpinAttack() {  // 87a804
     SpinAttackSparkleB_FollowLink();
 
   // Giravolta Tornado: B premuto nei passi 3-11 prenota un altro giro
-  if ((g_hurricane_spin & 0x80) && (filtered_joypad_H & kJoypadH_B) &&
+  if (!recoil && (g_hurricane_spin & 0x80) && (filtered_joypad_H & kJoypadH_B) &&
       step_counter_for_spin_attack >= 3 && step_counter_for_spin_attack <= 11)
     g_hurricane_spin |= 0x40;
 
@@ -3667,6 +3842,9 @@ void LinkItem_Mirror() {  // 87a91a
   }
 
   DoSwordInteractionWithTiles_Mirror();
+  // counted when the warp starts: the room left, or the world crossed
+  if (player_is_indoors ? submodule_index == 25 : link_player_handler_state == kPlayerState_Mirror)
+    HdStats_Add(kStat_Mirror);
 }
 
 void DoSwordInteractionWithTiles_Mirror() {  // 87a95c
@@ -3820,6 +3998,7 @@ void LinkItem_Hookshot() {  // 87ab25
   link_player_handler_state = kPlayerState_Hookshot;
   link_disable_sprite_damage = 1;
   AncillaAdd_Hookshot(31, 3);
+  HdStats_Add(kStat_Hookshot);
 }
 
 void LinkState_Hookshotting() {  // 87ab7c
@@ -3988,6 +4167,7 @@ void LinkItem_Cape() {  // 87adc1
     }
     player_handler_timer = 0;
     link_cape_mode = 1;
+    HdStats_Add(kStat_Cape);
     cape_decrement_counter = kCapeDepletionTimers[link_magic_consumption];
     link_bunny_transform_timer = 20;
     AncillaAdd_CapePoof(35, 4);
@@ -3999,7 +4179,7 @@ void LinkItem_Cape() {  // 87adc1
     if (!--cape_decrement_counter) {
       cape_decrement_counter = kCapeDepletionTimers[link_magic_consumption];
       // Avoid magic underflow if an anti-fairy consumes magic.
-      if (link_magic_power == 0 && (enhanced_features0 & kFeatures0_MiscBugFixes) ||
+      if (link_magic_power == 0 && (enhanced_features0 & (kFeatures0_MiscBugFixes | kFeatures0_SwordAndItems)) ||
           !--link_magic_power) {
         Link_ForceUnequipCape();
         return;
@@ -4047,10 +4227,16 @@ void Link_HandleCape_passive_LiftCheck() {  // 87ae88
 
 void Player_CheckHandleCapeStuff() {  // 87ae8f
   if (link_cape_mode && current_item_active == 19) {
-    if (current_item_active == current_item_y) {
+    if (current_item_active == current_item_y || Hud_ItemOnSpecialButton(kHudItem_Cape)) {
       if (--cape_decrement_counter)
         return;
       cape_decrement_counter = kCapeDepletionTimers[link_magic_consumption];
+      // GBA minor fixes: with no magic left the cape comes off, as on GBA
+      // (0x80a4542); the game kept it on while Link lifts or carries something
+      if (!link_magic_power && (enhanced_features0 & kFeatures0_GbaMinorFixes)) {
+        Link_ForceUnequipCape();
+        return;
+      }
       if (!link_magic_power || --link_magic_power)
         return;
     }
@@ -4086,7 +4272,7 @@ void LinkItem_CaneOfSomaria() {  // 87aec0
       }
       if (pending_press) {
         pending_press = false;
-        if (held && !link_incapacitated_timer) {
+        if (held && !link_incapacitated_timer && !Link_ItemsBlockedByBossDeath()) {
           button_mask_b_y |= 0x40;
           goto pressed;
         }
@@ -4120,6 +4306,8 @@ pressed:
       // magic will be refunded instead of used.
       if (did_charge_magic || !(enhanced_features0 & kFeatures0_MiscBugFixes))
         Refund_Magic(4);
+    } else if (did_charge_magic) {
+      HdStats_Add(kStat_Somaria);  // a new block, not the old one blown up
     }
     link_delay_timer_spin_attack = kRodAnimDelays[0];
     link_animation_steps = 0;
@@ -4156,6 +4344,7 @@ void LinkItem_CaneOfByrna() {  // 87af3e
       return;
     if (!LinkCheckMagicCost(8))
       goto out;
+    HdStats_Add(kStat_Byrna);
     AncillaAdd_CaneOfByrnaInitSpark(48, 0);
     link_spin_attack_step_counter = 0;
     link_delay_timer_spin_attack = kByrnaDelays[0];
@@ -4206,6 +4395,7 @@ void LinkItem_Net() {  // 87aff8
     link_position_mode = 16;
     link_cant_change_direction |= 1;
     link_animation_steps = 0;
+    HdStats_Add(kStat_Net);
     Ancilla_Sfx2_Near(50);
   }
 
@@ -4230,7 +4420,8 @@ void LinkItem_Net() {  // 87aff8
 }
 
 bool CheckYButtonPress() {  // 87b073
-  if (button_mask_b_y & 0x40 || link_incapacitated_timer || !(filtered_joypad_H & kJoypadH_Y))
+  if (button_mask_b_y & 0x40 || link_incapacitated_timer || !(filtered_joypad_H & kJoypadH_Y) ||
+      Link_ItemsBlockedByBossDeath())
     return false;
   button_mask_b_y |= 0x40;
   return true;
@@ -4270,6 +4461,9 @@ void Link_ItemReset_FromOverworldThings() {  // 87b107
   link_cant_change_direction &= ~1;
 }
 
+// Gloves needed by each kind of liftable tile: 0 none, 1 power glove, 2 titan's mitt
+static const uint8 kGetBestActionToPerformOnTile_a[7] = { 0, 1, 0, 0, 2, 1, 2 };
+
 void Link_PerformThrow() {  // 87b11c
 
   if (!(flag_is_sprite_to_pick_up | flag_is_ancilla_to_pick_up)) {
@@ -4285,6 +4479,7 @@ void Link_PerformThrow() {  // 87b11c
       return;
 
     if (interacting_with_liftable_tile_x1 == 5 || interacting_with_liftable_tile_x1 == 6) {
+      HdStats_Add(kStat_Gloves);
       player_handler_timer = 1;
     } else {
       Point16U pt;
@@ -4298,6 +4493,8 @@ void Link_PerformThrow() {  // 87b11c
 
       flag_is_sprite_to_pick_up = 1;
       Sprite_SpawnThrowableTerrain(i, pt.x, pt.y);
+      if (kGetBestActionToPerformOnTile_a[interacting_with_liftable_tile_x1 % 7])
+        HdStats_Add(kStat_Gloves);
       filtered_joypad_L &= ~kJoypadL_A;
       player_handler_timer = 0;
     }
@@ -4391,6 +4588,7 @@ void Link_PerformDash() {  // 87b281
   bitfield_for_a_button = 0;
   link_countdown_for_dash = 29;
   link_dash_ctr = 64;
+  HdStats_Add(kStat_Boots);
   link_player_handler_state = kPlayerState_StartDash;
   link_is_running = 1;
   button_mask_b_y &= 0x80;
@@ -6115,8 +6313,15 @@ void TileDetect_MainHandler(uint8 item) {  // 87d077
 
   static const int8 kDoSwordInteractionWithTiles_x[] = { 8, 8, 8, 8, 6, 8, -1, 22, 19, 19, 0, 19, 6, 8, -1, 22, 8, 8, 8, 8, 8, 8, 0, 15, 6, 8, -10, 29, 6, 8, -6, 22, 6, 8, -4, 22, -4, 22, -4, 22, 8, 8, 8, 8 };
   static const int8 kDoSwordInteractionWithTiles_y[] = { 20, 20, 20, 20, 4, 28, 16, 16, 22, 22, 22, 22, 4, 24, 16, 16, 16, 16, 16, 16, 20, 20, 23, 23, -4, 36, 16, 16, 4, 28, 16, 16, 4, 28, 16, 16, 4, 4, 28, 28, 20, 20, 20, 20 };
-  uint16 x = ((link_x_coord + kDoSwordInteractionWithTiles_x[o]) & tilemap_location_calc_mask) >> 3;
-  uint16 y = ((link_y_coord + kDoSwordInteractionWithTiles_y[o]) & tilemap_location_calc_mask);
+  int dx = kDoSwordInteractionWithTiles_x[o], dy = kDoSwordInteractionWithTiles_y[o];
+  // Sword and items as on GBA: the shovel digs the tile in front of Link in
+  // every direction, the one its prizes come out of (on SNES always at his side)
+  if (item == 2 && (enhanced_features0 & kFeatures0_SwordAndItems)) {
+    int d = link_direction_facing >> 1 & 3;
+    dx = kShovelPrize_X[d], dy = kShovelPrize_Y[d];
+  }
+  uint16 x = ((link_x_coord + dx) & tilemap_location_calc_mask) >> 3;
+  uint16 y = ((link_y_coord + dy) & tilemap_location_calc_mask);
 
   if (item == 1 || item == 2 || item == 3 || item == 6 || item == 7 || item == 8 || item == 9) {
     TileBehavior_HandleItemAndExecute(x, y);
@@ -6302,7 +6507,6 @@ bool PushBlock_AttemptToPushTheBlock(uint8 what, uint16 x, uint16 y) {  // 87d30
 }
 
 uint8 Link_HandleLiftables() {  // 87d383
-  static const uint8 kGetBestActionToPerformOnTile_a[7] = { 0, 1, 0, 0, 2, 1, 2 };
   static const uint8 kGetBestActionToPerformOnTile_b[7] = { 2, 3, 1, 4, 0, 5, 6 };
 
   tiledetect_pit_tile = 0;
@@ -7211,7 +7415,10 @@ void SomariaBlock_HandlePlayerInteraction(int k) {  // 88e7e6
   if (!ancilla_H[k]) {
     if (link_auxiliary_state || (link_state_bits & 1) || ancilla_z[k] != 0 && ancilla_z[k] != 0xff || ancilla_K[k] || ancilla_L[k])
       return;
-    if (!(joypad1H_last & kJoypadH_AnyDir)) {
+    // As on GBA (0x811f934): during the Hurricane Spin the block reads Link's
+    // direction instead of the D-pad (0 while he spins on the spot)
+    uint8 pad = g_hurricane_spin ? (link_direction & kJoypadH_AnyDir) : (joypad1H_last & kJoypadH_AnyDir);
+    if (!pad) {
       ancilla_arr3[k] = 0;
       bitmask_of_dragstate = 0;
       ancilla_A[k] = 255;
@@ -7219,11 +7426,11 @@ void SomariaBlock_HandlePlayerInteraction(int k) {  // 88e7e6
         link_speed_setting = 0;
         return;
       }
-    } else if ((joypad1H_last & kJoypadH_AnyDir) == ancilla_arr3[k]) {
+    } else if (pad == ancilla_arr3[k]) {
       if (link_speed_setting == 18)
         bitmask_of_dragstate |= 0x81;
     } else {
-      ancilla_arr3[k] = (joypad1H_last & kJoypadH_AnyDir);
+      ancilla_arr3[k] = pad;
       link_speed_setting = 0;
     }
 
@@ -7235,7 +7442,7 @@ void SomariaBlock_HandlePlayerInteraction(int k) {  // 88e7e6
       uint8 t;
       ancilla_x_vel[k] = 0;
       ancilla_y_vel[k] = 0;
-      ancilla_arr3[k] = t = joypad1H_last & kJoypadH_AnyDir;
+      ancilla_arr3[k] = t = pad;
       if (t & 3) {
         ancilla_x_vel[k] = t & 1 ? 16 : -16;
         ancilla_dir[k] = t & 1 ? 3 : 2;
@@ -7366,7 +7573,7 @@ void AncillaAdd_ShovelDirt(uint8 a, uint8 y) {  // 898f5b
   if (k >= 0) {
     ancilla_item_to_link[k] = 0;
     // terra scavata: 12 + 6 fotogrammi su GBA (0x811d2bc) invece di 20 + 8
-    ancilla_timer[k] = (enhanced_features0 & kFeatures0_GbaMinorFixes) ? 12 : 20;
+    ancilla_timer[k] = (enhanced_features0 & kFeatures0_SwordAndItems) ? 12 : 20;
     Ancilla_SetXY(k, link_x_coord, link_y_coord);
   }
 }
@@ -7448,14 +7655,14 @@ void SpawnHammerWaterSplash() {  // 9aff3c
   }
 }
 
-void DiggingGameGuy_AttemptPrizeSpawn() {  // 9dfd5c
+bool DiggingGameGuy_AttemptPrizeSpawn() {  // 9dfd5c
   static const int8 kDiggingGameGuy_Xvel[2] = { -16, 16 };
   static const int8 kDiggingGameGuy_X[2] = { 0, 19 };
   static const uint8 kDiggingGameGuy_Items[4] = { 0xdb, 0xda, 0xd9, 0xdf };
 
   beamos_x_hi[1]++;
   if (link_y_coord >= 0xb18)
-    return;
+    return false;
   int j = GetRandomNumber() & 7;
   uint8 item_to_spawn;
   switch (j) {
@@ -7464,11 +7671,11 @@ void DiggingGameGuy_AttemptPrizeSpawn() {  // 9dfd5c
     break;
   case 4:
     if (beamos_x_hi[1] < 25 || beamos_x_hi[0] || GetRandomNumber() & 3)
-      return;
+      return false;
     item_to_spawn = beamos_x_hi[0] = 0xeb;
     break;
   default:
-    return;
+    return false;
   }
   SpriteSpawnInfo info;
   j = Sprite_SpawnDynamically(4, item_to_spawn, &info); // zelda bug: 4 wtf...
@@ -7484,5 +7691,6 @@ void DiggingGameGuy_AttemptPrizeSpawn() {  // 9dfd5c
     sprite_floor[j] = 0;
     SpriteSfx_QueueSfx3WithPan(j, 0x30);
   }
+  return j >= 0;
 }
 

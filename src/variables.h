@@ -376,6 +376,14 @@ enum { kAncilla_LinkSlots = 15, kAncilla_Slots = 20 };
 #define door_debris_y ((uint16*)(g_ram+0x1F4F0))
 #define door_debris_direction ((uint8*)(g_ram+0x1F4B4))
 
+typedef struct RoomView {
+  uint8 link_y;   // Link's row in the view when it starts moving up, 0 = not set
+  uint8 cached_link_y;  // both as they were where Link comes back after a fall
+  uint16 y;       // top of the view
+  uint16 cached_y;
+  uint16 snes_y;  // the SNES camera y goes with
+} RoomView;
+
 // State of our GBA/HD additions in free RAM (0x1F590-0x1F5EF), so that it
 // ends up in quick saves like the rest of the game (see also g_gba_rock)
 #define g_gold_potion_timer (*(uint16*)(g_ram+0x1F590))  // gold potion effect frames
@@ -393,8 +401,14 @@ enum { kAncilla_LinkSlots = 15, kAncilla_Slots = 20 };
 #define g_snes_lag_poly (*(uint8*)(g_ram+0x1F59E))       // the 3D Triforce drawn every second frame
 #define g_gold_potion_receipt (*(uint8*)(g_ram+0x1F59F)) // the item being received is the gold potion (bottle, colours, message)
 #define g_world_sprite_pal ((uint8*)(g_ram+0x1F5A0))     // 4 bytes: sp5l+1, sp6l+1 of the Light, then Dark World (0 = none)
+#define g_room_view (*(RoomView *)(g_ram+0x1F5B4))       // 8 bytes: where the GBA keeps its view in a room (hd_view.c)
 #define g_sprite_hop_age ((uint8*)(g_ram+0x1F5C0))       // 16 bytes: sprite type + 1 of each enemy that has ever been in the air, 0 none (HdFx_SpriteHopStep)
 #define g_bomb_frozen ((uint8*)(g_ram+0x1F5D0))          // kAncilla_Slots (20) bytes: Link's bomb in that slot frozen by the Ice Rod (Bombs_Freeze)
+#define g_gba_shop (*(uint8*)(g_ram+0x1F5E4))            // Link went in by the door of the GBA shop (hd_gbashop.c)
+#define g_gba_shop_fill (*(uint8*)(g_ram+0x1F5E5))       // bottle content of the fairy or Golden Bee being bought there
+#define g_world_music_wait (*(uint8*)(g_ram+0x1F5E6))    // continuous world: frames before the new area's music starts (WorldMusic_Step)
+#define g_fs_copy ((uint8*)(g_ram+0x1F5EA))              // 6 bytes, the Link copies of room 0x8A of the Palace of the Four Swords (hd_fspalace.c)
+#define g_fs_blind ((uint8*)(g_ram+0x1F5E7))             // 3 bytes, Blind in the Palace of the Four Swords: heads out, heads that hit him, heads left (hd_fspalace.c)
 #define ancilla_arr26 ((uint8*)(g_ram+0x1F298))
 #define ancilla_arr25 ((uint8*)(g_ram+0x1F2AC))
 #define ancilla_arr22 ((uint8*)(g_ram+0x1F2C0))
@@ -1503,9 +1517,9 @@ extern const uint8 kLayoutQuadrantFlags[];
 extern const uint8 kVariousPacks[16];
 extern const uint8 kMaxBombsForLevel[];
 extern const uint8 kMaxArrowsForLevel[];
-extern const uint8 kReceiveItem_Tab1[76];
+extern const uint8 kReceiveItem_Tab1[80];
 extern const uint8 kHealthAfterDeath[21];
-extern const uint8 kReceiveItemGfx[76];
+extern const uint8 kReceiveItemGfx[80];
 extern const uint16 kOverworld_OffsetBaseY[64];
 extern const uint16 kOverworld_OffsetBaseX[64];
 

@@ -147,3 +147,10 @@ void SpcPlayer_CopyVariablesToRam(SpcPlayer *p);
 int SpcPlayer_SongPosMs(const SpcPlayer *p);
 // Starts song `song` ms milliseconds in, without playing what comes before
 void SpcPlayer_StartSongAt(SpcPlayer *p, uint8 song, int ms);
+// Set with the port values: the sound starting on port 3 plays at twice its
+// volume (zelda_apu_write_loud3, e.g. the hammer's rumble on a bush)
+extern uint8 g_spc_port3_loud;
+// Set with the port values: the volume of the sound starting on port 2 or 3,
+// 1-127 of 128 (0: its own, as always). The palace scenes of the ending, as
+// on the GBA, where the sounds of the characters fade off the screen
+extern uint8 g_spc_port_vol[4];
