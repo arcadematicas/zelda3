@@ -1,6 +1,6 @@
 // Stanza di sotto nelle buche dei labirinti (FxPitDepth)
 //
-// Al posto della trama scura delle buche si vede, appena sfocata e in ombra,
+// Al posto della trama scura delle buche si vede, sfocata e in ombra,
 // la stanza in cui si cade (dung_hdr_travel_destinations[0]). Cadendo Link
 // tiene la stessa posizione dentro la stanza, quindi ogni punto della buca
 // corrisponde allo stesso punto (x & 0x1ff, y & 0x1ff) della stanza di sotto.
@@ -27,6 +27,7 @@
 #include "dungeon.h"
 #include "assets.h"
 #include "load_gfx.h"
+#include "misc.h"
 #include "snes/ppu.h"
 #include "sprite.h"
 #include "sprite_main.h"
@@ -42,14 +43,11 @@ enum {
   kEntries = 2,
 };
 
-// The room below is drawn sharp (no blur): the user tried radius 2, 1, 0 and
-// 1.5 and chose sharp, the room must be recognisable. The removed blur was a
-// separable box blur run once per axis (rows img -> tmp, then columns tmp ->
-// img, edges clamped) with a float radius R: integer part ri = (int)R taps
-// at weight 256, the two taps just beyond (+-(ri+1)) at weight
-// wf = (R - ri) * 256 (R = 1.5: weights 0.5 1 1 1 0.5), sum divided by
-// (2 * ri + 1) * 256 + 2 * wf; it needed a second 512x512 buffer.
-static const float kDepth = 0.12f;     // quanto la stanza di sotto e' rimpicciolita
+// The room below is far down: drawn kBelowScale times its size around the
+// centre of the screen, so it also scrolls that much slower than the pits, and
+// a little out of focus (two box blurs of radius kBelowBlur, in its pixels)
+static const float kBelowScale = 0.72f;
+enum { kBelowBlur = 1 };
 static const float kShadeTop = 18.0f;  // ombra del bordo in alto (pixel)
 static const float kShadeSide = 10.0f; // ombra dei bordi ai lati e in basso
 
@@ -60,6 +58,7 @@ typedef struct PitRoom {
   uint8 pit[64 * 64];  // 1 = casella buca (attributo 0x20 di BG2 o BG1)
   uint8 hole[2][128];  // colori del "vuoto" (palette*16 + indice) per BG1/BG2
   uint8 show[64 * 64]; // 1 = casella di una buca grande: ci si vede la stanza sotto
+  uint8 plain[64 * 64]; // pit cell the shader does not paint: 1 = its void colours, 2 = whole
   bool holes_known;
   bool black;          // il gioco disegna le buche nere: stanza di sotto nascosta
   uint32 *img;         // stanza di sotto: 0x00RRGGBB, gia' sfocata e scurita
@@ -215,6 +214,8 @@ static void Darken(uint32 *img) {
   }
 }
 
+static void BlurImage(uint32 *img, uint32 *tmp, int w, int h, int r);
+
 static void BuildImage(uint32 *img, int dest) {
   Ppu *ppu = g_zenv.ppu;
   static uint16 pal[256];
@@ -248,6 +249,12 @@ static void BuildImage(uint32 *img, int dest) {
   HdWorld_RestoreRamVram();
 
   Darken(img);
+  uint32 *tmp = malloc(kRoomPx * kRoomPx * sizeof(uint32));
+  if (tmp) {
+    BlurImage(img, tmp, kRoomPx, kRoomPx, kBelowBlur);
+    BlurImage(img, tmp, kRoomPx, kRoomPx, kBelowBlur);
+    free(tmp);
+  }
 }
 
 // Stanza di sotto delle buche della stanza attuale, -1 se le buche non
@@ -302,6 +309,23 @@ static bool IsInnerPitCell(const PitRoom *pr, int cx, int cy) {
   return true;
 }
 
+// Cell of a floor tile that fell (Garnish03_FallingTile): all void, no rim. The
+// path they leave is one floor tile wide and has no inner cells
+static bool IsFallenTileCell(const PitRoom *pr, int cx, int cy) {
+  if (!IsPitCell(pr, cx, cy))
+    return false;
+  const uint16 *fallen = SrcPtr(0x5aa);  // Dungeon_UpdateTileMapWithCommonTile, 4
+  for (int i = 0; i < 4; i++)
+    if (((dung_bg2[cy * 64 + cx] ^ fallen[i]) & 0x3ff) == 0)
+      return true;
+  return false;
+}
+
+// Cell that is all void: the colours of the void are read from these
+static bool IsVoidCell(const PitRoom *pr, int cx, int cy) {
+  return IsInnerPitCell(pr, cx, cy) || IsFallenTileCell(pr, cx, cy);
+}
+
 // Colore BGR555 quasi nero (al massimo 2 su 31 per canale)
 static bool IsBlack15(uint16 c) {
   return (c & 31) <= 2 && (c >> 5 & 31) <= 2 && (c >> 10 & 31) <= 2;
@@ -322,6 +346,7 @@ static void ComputeHoles(PitRoom *pr) {
   Ppu *ppu = g_zenv.ppu;
   memset(pr->hole, 0, sizeof(pr->hole));
   memset(pr->show, 0, sizeof(pr->show));
+  memset(pr->plain, 0, sizeof(pr->plain));
   // buche come gruppi di caselle vicine (4 direzioni); grande = con una
   // casella interna
   static uint16 queue[64 * 64];
@@ -335,7 +360,7 @@ static void ComputeHoles(PitRoom *pr) {
     queue[tail++] = start, seen[start] = 1;
     while (head < tail) {
       int i = queue[head++], cx = i & 63, cy = i >> 6;
-      big |= IsInnerPitCell(pr, cx, cy);
+      big |= IsVoidCell(pr, cx, cy);
       square |= IsPitCell(pr, cx + 1, cy) && IsPitCell(pr, cx, cy + 1) && IsPitCell(pr, cx + 1, cy + 1);
       static const int8 kD[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
       for (int d = 0; d < 4; d++) {
@@ -350,6 +375,8 @@ static void ComputeHoles(PitRoom *pr) {
     if (big || (square && tail >= 6))
       for (int q = 0; q < tail; q++)
         pr->show[queue[q]] = 1;
+    for (int q = 0; q < tail; q++)
+      pr->plain[queue[q]] = big ? 1 : 2;
   }
   bool any = false;
   static uint32 count[2][128];  // pixels of each colour inside the pits
@@ -359,7 +386,7 @@ static void ComputeHoles(PitRoom *pr) {
     uint16 chr = ppu->bgLayer[n].tileAdr;
     for (int cy = 0; cy < 64; cy++) {
       for (int cx = 0; cx < 64; cx++) {
-        if (!IsInnerPitCell(pr, cx, cy))
+        if (!IsVoidCell(pr, cx, cy))
           continue;
         uint16 e = map[cy * 64 + cx];
         const uint16 *t = &ppu->vram[(chr + (e & 0x3ff) * 16) & 0x7fff];
@@ -385,7 +412,7 @@ static void ComputeHoles(PitRoom *pr) {
   uint32 seen_px = 0, lit_px = 0;
   for (int cy = 0; cy < 64; cy++) {
     for (int cx = 0; cx < 64; cx++) {
-      if (!IsInnerPitCell(pr, cx, cy))
+      if (!IsVoidCell(pr, cx, cy))
         continue;
       uint16 e1 = dung_bg1[cy * 64 + cx], e2 = dung_bg2[cy * 64 + cx];
       const uint16 *t1 = &ppu->vram[(ppu->bgLayer[0].tileAdr + (e1 & 0x3ff) * 16) & 0x7fff];
@@ -443,14 +470,18 @@ static bool RoomIndoors(void) {
   return player_is_indoors || HdFx_DungeonRoomRuns();
 }
 
-static bool SceneOn(void) {
+static bool RoomSceneOn(void) {
   // labirinto (anche scorrimenti, scale e la dissolvenza della caduta) e
   // dialoghi; mai la mappa del mondo in Mode 7
-  return g_config.fx_pit && RoomIndoors() && g_zenv.ppu->mode == 1 &&
+  return RoomIndoors() && g_zenv.ppu->mode == 1 &&
          (HdFx_DungeonRoomRuns() || main_module_index == 14 ||
           // the room stays on screen until the screen changes: the closing
           // circle on the way out (15), boss victory, save and quit...
           HdFx_SceneModule() == 7);
+}
+
+static bool SceneOn(void) {
+  return g_config.fx_pit && RoomSceneOn();
 }
 
 // Entry for a room: the one not used for longest
@@ -507,7 +538,7 @@ static void PrepareOldRoom(void) {
 }
 
 void HdPit_BeforeRender(void) {
-  if (!g_config.fx_pit || !RoomIndoors()) {
+  if (!RoomIndoors()) {
     ForgetAll();
     return;
   }
@@ -515,10 +546,12 @@ void HdPit_BeforeRender(void) {
   // e' pronta prima che si veda. Se la si legge a meta' (attributi o
   // intestazione non ancora aggiornati) si rifa' al fotogramma dopo; i pixel
   // della stanza vecchia usano la sua voce, che qui non si tocca
-  // (SceneOn() reduced: g_config.fx_pit and the room were checked above)
+  // (RoomSceneOn() reduced: the room was checked above). With the option off
+  // only the pits are needed (HdPit_MarkPlain)
   if (g_zenv.ppu->mode != 1 || !HdFx_DungeonRoomRuns())
     return;
-  SkyViewBeforeRender();
+  if (g_config.fx_pit)
+    SkyViewBeforeRender();
   // New room not loaded yet (falling, stairs): the old one is still on screen,
   // ready since Link was in it. Not when the rewind comes back to it from the
   // room below: it is made here, or its pits were the game's until Link was
@@ -526,20 +559,23 @@ void HdPit_BeforeRender(void) {
   int room = HdFx_LoadedRoom();
   if (room != dungeon_room_index && FindRoom(room))
     return;
-  int dest = PitDestination(room);
+  int dest = g_config.fx_pit ? PitDestination(room) : -1;
   PitRoom *pr = FindRoom(room);
   if (!pr)
     pr = NewRoom(room);
   pr->last_use = ++g_use;
-  PrepareOldRoom();
+  if (g_config.fx_pit)
+    PrepareOldRoom();
   // le buche possono cambiare (pavimenti che crollano): mappa a ogni fotogramma
-  bool ok;
-  if (!ReadPitMap(room, pr->pit, &ok))
-    dest = -1;
+  bool ok, any = ReadPitMap(room, pr->pit, &ok);
   if (!ok)
     return;
+  if (!any)
+    dest = -1;
   // colori del vuoto a gioco fermo (nelle dissolvenze le palette cambiano)
-  if (dest >= 0 && (submodule_index == 0 || !pr->holes_known || pr->black))
+  if (!any)
+    memset(pr->plain, 0, sizeof(pr->plain));
+  else if (submodule_index == 0 || !pr->holes_known || pr->black)
     ComputeHoles(pr);
   if (pr->black)
     dest = -1;  // buche nere: niente stanza di sotto (e niente immagine)
@@ -586,8 +622,8 @@ static int g_view_w, g_view_h;                      // misure dell'immagine
 static uint32 g_view_normal;                        // colore normale del vuoto
 static uint32 *g_view_img;
 
-static void BlurView(uint32 *img, uint32 *tmp, int w, int h) {
-  const int r = kViewBlur, n = 2 * r + 1;
+static void BlurImage(uint32 *img, uint32 *tmp, int w, int h, int r) {
+  const int n = 2 * r + 1;
   for (int pass = 0; pass < 2; pass++) {
     const uint32 *src = pass ? tmp : img;
     uint32 *dst = pass ? img : tmp;
@@ -640,7 +676,7 @@ static void SkyViewBeforeRender(void) {
         img[y * w + x] = Pack(sr / n, sg / n, sb / n);
       }
     }
-    BlurView(img, tmp, w, h);
+    BlurImage(img, tmp, w, h, kViewBlur);
     free(g_view_img);
     g_view_img = img, img = NULL;
     g_view_room = room, g_view_w = w, g_view_h = h, g_view_normal = v->normal;
@@ -744,12 +780,15 @@ static inline int PitLayer(uint32 p) {
 }
 
 // Stanza del punto del mondo (512x512 pixel per stanza) con le sue buche
+static PitRoom *PitsAt(int wx, int wy) {
+  PitRoom *pr = FindRoom((wy >> 9) * 16 + (wx >> 9));
+  return pr && pr->holes_known ? pr : NULL;
+}
+
+// The same, only if the room below is seen in them
 static PitRoom *RoomAt(int wx, int wy) {
-  int room = (wy >> 9) * 16 + (wx >> 9);
-  for (int i = 0; i < kEntries; i++)
-    if (g_rooms[i].room == room)
-      return g_rooms[i].dest >= 0 && g_rooms[i].holes_known && !g_rooms[i].black ? &g_rooms[i] : NULL;
-  return NULL;
+  PitRoom *pr = PitsAt(wx, wy);
+  return pr && pr->dest >= 0 && !pr->black ? pr : NULL;
 }
 
 // Distanza in pixel (fino a lim) dal bordo della buca nella direzione (dx, dy)
@@ -776,13 +815,29 @@ static void DepthCenter(const Ppu *ppu, int height, int *cxw, int *cyw) {
   *cyw = BG2VOFS_copy + ppu->bgBiasY + 1 + height / 2;
 }
 
-// Pixel of the room below seen at world point (wx, wy), with the depth effect
+// Past its walls the room below is seen mirrored, as if another one was there
+static inline int MirrorInRoom(int v) {
+  v &= 2 * kRoomPx - 1;
+  return v < kRoomPx ? v : 2 * kRoomPx - 1 - v;
+}
+
+// Pixel of the room below seen at world point (wx, wy), with the depth effect.
+// Between its pixels the colours are mixed: smaller and slower than the
+// screen's, they would flicker as the camera moves
 static uint32 BelowPixel(const PitRoom *pr, int wx, int wy, int cxw, int cyw) {
-  int lx = wx & 0x1ff, ly = wy & 0x1ff;
-  int sx = lx - (int)((wx - cxw) * kDepth), sy = ly - (int)((wy - cyw) * kDepth);
-  sx = sx < 0 ? 0 : sx >= kRoomPx ? kRoomPx - 1 : sx;
-  sy = sy < 0 ? 0 : sy >= kRoomPx ? kRoomPx - 1 : sy;
-  return pr->img[sy * kRoomPx + sx];
+  // in 1/256 of a pixel
+  const int step = (int)(256 / kBelowScale);
+  int fx = ((wx & 0x1ff) - (wx - cxw)) * 256 + (wx - cxw) * step;
+  int fy = ((wy & 0x1ff) - (wy - cyw)) * 256 + (wy - cyw) * step;
+  int x0 = MirrorInRoom(fx >> 8), x1 = MirrorInRoom((fx >> 8) + 1);
+  int y0 = MirrorInRoom(fy >> 8) * kRoomPx, y1 = MirrorInRoom((fy >> 8) + 1) * kRoomPx;
+  uint32 ax = fx & 0xff, ay = fy & 0xff;
+  uint32 w00 = (256 - ax) * (256 - ay), w10 = ax * (256 - ay), w01 = (256 - ax) * ay, w11 = ax * ay;
+  uint32 a = pr->img[y0 + x0], b = pr->img[y0 + x1], c = pr->img[y1 + x0], d = pr->img[y1 + x1];
+  uint32 out = 0;
+  for (int sh = 0; sh <= 16; sh += 8)
+    out |= ((a >> sh & 0xff) * w00 + (b >> sh & 0xff) * w10 + (c >> sh & 0xff) * w01 + (d >> sh & 0xff) * w11) >> 16 << sh;
+  return out;
 }
 
 // Misc bug fixes (as on GBA): nella Malapalude la casella vuota
@@ -941,6 +996,68 @@ void HdPit_Apply(uint8 *pixels, int pitch, int width, int height) {
       float k = (0.30f + 0.70f * top) * (0.60f + 0.40f * side) * bright / 15.0f;
       int r = (int)((s >> 16 & 0xff) * k), g = (int)((s >> 8 & 0xff) * k), b = (int)((s & 0xff) * k);
       row[x] = (row[x] & 0xff000000) | Pack(r, g, b);
+    }
+  }
+}
+
+enum { kAnimTiles = 16 };  // animated characters of a room: water or lava (the next 16: flames)
+
+// The character (0-15) with a palette is drawn as lava: most of its pixels are
+// lava in its three phases together (one alone can be dark), kept in RAM
+static bool IsLavaTile(int tile, int pal) {
+  static uint8 lava[kAnimTiles][8];  // 1 = no, 2 = yes, in this frame
+  static uint32 frame = ~0u;
+  if (frame != g_fx_frames)
+    frame = g_fx_frames, memset(lava, 0, sizeof(lava));
+  uint8 *known = &lava[tile][pal];
+  if (*known)
+    return *known == 2;
+  int seen = 0, red = 0;
+  for (int ph = 0; ph < 3; ph++) {
+    const uint16 *t = (const uint16 *)&g_ram[0xa680 + ph * 0x400 + tile * 32];
+    for (int i = 0; i < 64; i++) {
+      int v = HdFx_Pixel4bpp(t[i >> 3], t[(i >> 3) + 8], i & 7);
+      if (!v)
+        continue;
+      uint32 c = HdFx_Bgr15ToRgb(HdFx_RealBg(g_zenv.ppu->cgram, pal * 16 + v));
+      seen++, red += HdFx_IsLavaRgb(c >> 16 & 0xff, c >> 8 & 0xff, c & 0xff);
+    }
+  }
+  *known = red * 2 > seen ? 2 : 1;
+  return *known == 2;
+}
+
+// The point (wx, wy) of layer n shows lava, also where Link cannot fall into it
+// (the forge of the smithy)
+static bool LavaAt(int n, int wx, int wy) {
+  Ppu *ppu = g_zenv.ppu;
+  const BgLayer *bg = &ppu->bgLayer[n];
+  uint16 e = ppu->vram[HdFx_VramMapAdr(bg, wx >> 3 & 63, wy >> 3 & 63) & 0x7fff];
+  int tile = (e & 0x3ff) - ((animated_tile_vram_addr - bg->tileAdr) >> 4);
+  return tile >= 0 && tile < kAnimTiles && IsLavaTile(tile, e >> 10 & 7) && !HdFx_DungWarpAt(wx, wy);
+}
+
+// The Four Swords shader does not paint the inside of the pits, black, with the
+// room below or with lava, nor any other lava: layer 3, as the sky
+// (HdFx_MarkBackdrop). The rim drawn around them stays painted
+void HdPit_MarkPlain(uint8 *pixels, int pitch, int width, int height) {
+  if (!RoomSceneOn())
+    return;
+  Ppu *ppu = g_zenv.ppu;
+  int ext = ppu->extraLeftRight;
+  for (int y = 0; y < height; y++) {
+    uint32 *row = (uint32 *)(pixels + y * pitch);
+    for (int x = 0; x < width; x++) {
+      int n = PitLayer(row[x]);
+      if (n > 1)
+        continue;
+      int wx, wy;
+      WorldAt(n, x, y, ext, &wx, &wy);
+      const PitRoom *pr = PitsAt(wx, wy);
+      int plain = pr ? pr->plain[((wy & 0x1ff) >> 3) * 64 + ((wx & 0x1ff) >> 3)] : 0;
+      if (plain == 2 || (plain && pr->hole[n][HdFx_BgTilePixel(ppu, &ppu->bgLayer[n], wx, wy) & 0x7f]) ||
+          LavaAt(n, wx, wy))
+        row[x] = (row[x] & 0xffffff) | 3u << 24;
     }
   }
 }

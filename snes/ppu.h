@@ -128,6 +128,12 @@ struct Ppu {
   uint8_t *objShadowOut;
   int objShadowStride;
   uint8_t objShadowLine[kPpuXPixels];
+  // Tiles under others (hud_it.c, the N behind the weathervane): where the
+  // map entry at the VRAM address bgUnderAdr is drawn, the map entry
+  // bgUnderEntry shows through its empty pixels, always with low priority, as
+  // on a layer below. bgUnderN: how many (0: none), bgUnderLayer: their layer
+  int bgUnderN, bgUnderLayer;
+  uint16_t bgUnderAdr[4], bgUnderEntry[4];
   // Floor map (hd_fx.c): where a BG1/BG2 tile won the pixel, 1 with low
   // priority (the floor), 2 with high priority: both cover the sprites of
   // the lower floor (priority 0 and 1). Per pixel of the frame

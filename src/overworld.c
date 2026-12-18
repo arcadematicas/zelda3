@@ -4068,12 +4068,17 @@ void Ancilla_TerminateWaterfallSplashes() {  // 8ffd3c
 // and is back on the last ground he walked on with half a heart less, as in
 // the pits of area 0x05 (Overworld_FallsIntoSky).
 // The point (px, py) of the world is on Death Mountain (areas 0x03, 0x05 and
-// 0x07 of both worlds), with this fix on
-static bool Overworld_SkyFallArea(uint16 px, uint16 py) {
-  if (player_is_indoors || !(enhanced_features0 & kFeatures0_GameChangingBugFixes) || overworld_screen_index >= 0x80)
+// 0x07 of both worlds)
+static bool Overworld_IsSkyArea(uint16 px, uint16 py) {
+  if (player_is_indoors || overworld_screen_index >= 0x80)
     return false;
   int sq = (py >> 9 & 7) * 8 + (px >> 9 & 7);
   return (sq >= 3 && sq <= 7) || (sq >= 11 && sq <= 14);
+}
+
+// The same with this fix on
+static bool Overworld_SkyFallArea(uint16 px, uint16 py) {
+  return (enhanced_features0 & kFeatures0_GameChangingBugFixes) && Overworld_IsSkyArea(px, py);
 }
 
 // The Dark World has its own tiles, told apart by the palette: the dark sky
@@ -4082,9 +4087,7 @@ static bool Overworld_SkyFallArea(uint16 px, uint16 py) {
 // and their shadow (0x1c6-0x1cd palette 7), the pink clouds (0x165, 0x175
 // palette 7) and their rim (0x1c6-0x1cd palette 3). There 0x16f and 0x17f
 // with palette 3 are the cracked floor below the mountain, not sky
-bool Overworld_IsSkyPit(uint16 px, uint16 py, uint16 map8) {
-  if (!Overworld_SkyFallArea(px, py))
-    return false;
+static bool Overworld_IsSkyTile(uint16 map8) {
   int pal = map8 >> 10 & 7;
   map8 &= 0x1ff;
   if (overworld_screen_index & 0x40) {
@@ -4096,6 +4099,33 @@ bool Overworld_IsSkyPit(uint16 px, uint16 py, uint16 map8) {
     return pal == 3 && map8 >= 0x1c6 && map8 <= 0x1cd;
   }
   return map8 == 0x16f || map8 == 0x17f || map8 == 0x1e3 || (map8 >= 0x1d6 && map8 <= 0x1dd);
+}
+
+bool Overworld_IsSkyPit(uint16 px, uint16 py, uint16 map8) {
+  return Overworld_SkyFallArea(px, py) && Overworld_IsSkyTile(map8);
+}
+
+// Sky under the body of Link standing at x, y
+static bool Overworld_SkyUnder(uint16 x, uint16 y) {
+  if (!Overworld_IsSkyArea(x, y))
+    return false;
+  for (int dy = 8; dy <= 24; dy += 8)
+    for (int dx = 0; dx <= 16; dx += 8)
+      if (Overworld_IsSkyTile(Overworld_GetMap8AtLocation((uint16)(x + dx) >> 3, y + dy)))
+        return true;
+  return false;
+}
+
+// Link on the sky of Death Mountain, with the fix on or off, or falling into
+// it, until he is back on the ground (submodule 42). Also when the place a
+// fall would bring him back to is on the sky
+bool Overworld_LinkOnSky(void) {
+  if (!Overworld_IsSkyArea(link_x_coord, link_y_coord))
+    return false;
+  return submodule_index == 42 || (main_module_index == 9 && submodule_index == 7) ||
+         link_player_handler_state == kPlayerState_FallingIntoHole ||
+         Overworld_SkyUnder(link_x_coord, link_y_coord) ||
+         Overworld_SkyUnder(link_x_coord_cached, link_y_coord_cached);
 }
 
 // Link falling into a pit with no hole below (no entry in kFallHole_Pos, where

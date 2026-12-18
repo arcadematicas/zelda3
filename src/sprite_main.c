@@ -1146,10 +1146,10 @@ void Garnish_SetY(int k, uint16 y) {
   garnish_y_hi[k] = y >> 8;
 }
 
-// The fairy's harp music (0x1b) starts again: with the GBA minor fixes only
-// if it is not already playing
+// The fairy's harp music (0x1b) starts again: with MiscBugFixes only if it is
+// not already playing
 static bool FairyMusic_ShouldStart(void) {
-  return !(enhanced_features0 & kFeatures0_GbaMinorFixes) || music_unk1 != 0x1b;
+  return !(enhanced_features0 & kFeatures0_MiscBugFixes) || music_unk1 != 0x1b;
 }
 
 void Sprite_WishPond3(int k) {
@@ -19379,10 +19379,10 @@ void Sprite_EvilBarrier(int k) {  // 9df06b
   if (Sprite_ReturnIfInactive(k))
     return;
   // GBA: in the Palace of the Four Swords the sword level does not count
-  // GBA minor fixes: with the cape on or the Cane of Byrna's sparks out the
-  // sword hits it with no shock, as on GBA (0x80f920c)
+  // MiscBugFixes, as in the GBA version: with the cape on or the Cane of
+  // Byrna's sparks out the sword hits it with no shock
   bool shielded = false;
-  if (enhanced_features0 & kFeatures0_GbaMinorFixes) {
+  if (enhanced_features0 & kFeatures0_MiscBugFixes) {
     shielded = link_cape_mode != 0;
     for (int i = 4; i >= 0 && !shielded; i--)
       shielded = ancilla_type[i] == 0x31;
@@ -20826,8 +20826,9 @@ void Sprite_A7_Stalfos(int k) {  // 9e906c
   {
     sprite_x_vel[k] = 1;
     sprite_y_vel[k] = 1;
-    if ((enhanced_features0 & kFeatures0_GbaMinorFixes))
-      sprite_ignore_projectile[k] = 0;
+    // appeared: the weapons hit it again, also when the option was turned off
+    // meanwhile (it is already 0 without the fix above)
+    sprite_ignore_projectile[k] = 0;
     if (Sprite_CheckTileCollision(k)) {
       sprite_state[k] = 0;
       return;
@@ -23766,11 +23767,11 @@ void YellowStalfos_DrawHead(int k, PrepOamCoordsRet *info) {  // 9ec69a
 }
 
 void SpritePrep_Eyegore(int k) {  // 9ec700
-  // Correzioni minori GBA (0x80ef010): la stanza si confronta a 16 bit, cosi'
-  // nella grotta 0x10C (sporgenza della Rocca della Tartaruga, byte basso 12)
-  // restano Eyegore veri invece dei Goriya
-  uint16 t = (enhanced_features0 & kFeatures0_GbaMinorFixes) ? dungeon_room_index2 :
-                                                               BYTE(dungeon_room_index2);
+  // GameChangingBugFixes, as in the GBA version: the room is compared with all
+  // its 16 bits, so the cave 0x10C (the ledge of Turtle Rock, low byte 12) has
+  // real Eyegores instead of Goriyas
+  uint16 t = (enhanced_features0 & kFeatures0_GameChangingBugFixes) ? dungeon_room_index2 :
+                                                                     BYTE(dungeon_room_index2);
   if (t == 12 || t == 27 || t == 75 || t == 107) {
     sprite_B[k]++;
     if (sprite_type[k] == 0x83)

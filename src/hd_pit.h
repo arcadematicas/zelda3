@@ -9,6 +9,8 @@
 void HdPit_BeforeRender(void);
 // Dopo il disegno: i pixel "vuoto" delle buche prendono la stanza di sotto
 void HdPit_Apply(uint8 *pixels, int pitch, int width, int height);
+// After the light: the void of the pits is not painted by the Four Swords shader
+void HdPit_MarkPlain(uint8 *pixels, int pitch, int width, int height);
 
 // After loading a quick save (zelda_rtl.c LoadSnesState)
 void HdPit_ResetAfterLoad(void);

@@ -636,10 +636,7 @@ static bool SpriteLight(const HdShownSprite *s, float *radius, int *kind) {
   case 0x80: *radius = 30; return true;  // serpente di fuoco
   case 0x87: *radius = 30; return true;  // fiamma dei Kodongo
   case 0xcc: *radius = 48; return true;  // testa di fuoco di Trinexx
-  case 0xcd:  // Trinexx's ice head; its breath (sprite_E set) gives no light, as ice
-    if (s->k >= 0 && sprite_E[s->k])
-      return false;
-    *radius = 48; *kind = kLitCold; return true;
+  case 0xcd: return false;  // Trinexx's ice head and its breath: ice gives no light
   case 0x7b: *radius = 36; *kind = kLitCold; return true;  // sfere di energia di Agahnim
   }
   // the rest depends on the state of the sprite: only the game's own sprites

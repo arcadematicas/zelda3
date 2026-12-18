@@ -1382,6 +1382,9 @@ static uint32 WantedFeatures(void) {
   // pad is connected or the keyboard has keys for them
   if (Hud_ItemOnLR() && !Host_TriggersAvailable())
     wanted &= ~(kFeatures0_SwitchLR | kFeatures0_SwitchLRLimit);
+  // those the place of Link was loaded with stay as they are until he is out
+  uint32 held = HdMenu_HeldFeatures();
+  wanted = (wanted & ~held) | (enhanced_features0 & held);
   // inside the Palace of the Four Swords the game changing bug fixes (Mothula
   // is hurt by the sword, as on GBA) and "Sword and items as on GBA" (needed
   // to complete it) are always on; they go back to the options chosen as
@@ -1615,6 +1618,7 @@ static void ZeldaDrawPpuFrameWith(uint8 *pixel_buffer, size_t pitch, uint32 rend
       HdFx_AfterLight(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
       HdFx_MarkWater(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
       HdFx_MarkBackdrop(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
+      HdPit_MarkPlain(pixel_buffer, (int)pitch, frame_w, height);
       HdWater_Apply(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
       HdFx_FrozenWater(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
       HdFx_AfterIce(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
