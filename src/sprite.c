@@ -2554,7 +2554,11 @@ void Guard_ParrySwordAttacks(int k) {  // 86eb5e
 
 void Sprite_AttemptZapDamage(int k) {  // 86ec02
   uint8 a = sprite_type[k];
-  if ((a == 0x7a || a == 0xd && (a = link_sword_type) < 4 || (a == 0x24 || a == 0x23) && sprite_delay_main[k] != 0) && sprite_state[k] == 9) {
+  // The GBA adds the puffs of Arrghus while they flash (second timer, set
+  // only by the Palace of the Four Swords: FsPalace_ArrghiTimers): they zap
+  // like the Bari
+  bool puff_zaps = a == 0x8d && sprite_delay_aux2[k] != 0;
+  if ((a == 0x7a || a == 0xd && (a = link_sword_type) < 4 || (a == 0x24 || a == 0x23) && sprite_delay_main[k] != 0 || puff_zaps) && sprite_state[k] == 9) {
     if (!countdown_for_blink) {
       sprite_delay_aux1[k] = 64;
       link_electrocute_on_touch = 64;
