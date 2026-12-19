@@ -2790,7 +2790,10 @@ void FluteMenu_LoadTransport() {  // 82ec39
   int k = birdtravel_var1[0];
   WORD(birdtravel_var1[0]) <<= 1;
   // 8 e' anche la Piramide del finale (che non passa dal menu del flauto)
-  if (k == 8 && main_module_index == 14 && (enhanced_features0 & kFeatures0_BirdTravel9))
+  // From the flute map 8 can only be the 9, chosen with the option on: the
+  // trip goes there even if the option is turned off after the choice (the
+  // map no longer checks the number then), so the option can always change
+  if (k == 8 && main_module_index == 14)
     Overworld_LoadBirdTravel9();
   else
     Overworld_LoadBirdTravelPos(k);

@@ -1741,33 +1741,16 @@ static bool LinkInLakeArea(void) {
 static bool LinkOutdoorsIn(int area) {
   return HdFx_GameLoaded() && !player_is_indoors && overworld_screen_index == area;
 }
-// Bird travel point 9: not while the 9 is the chosen number on the flute map
-// (birdtravel_var1 8; 16 once its place is loaded, FluteMenu_LoadTransport),
-// nor during the trip there, until the bird puts Link down (Ancilla27_Duck)
-static bool LinkFlyingToPoint9(void) {
-  if (main_module_index == 14 && submodule_index == 10)  // (the number is reset in state 1)
-    return overworld_map_state >= 2 && (birdtravel_var1[0] == 8 || birdtravel_var1[0] == 16);
-  if (!HdFx_GameLoaded() || player_is_indoors || overworld_screen_index != 7 || birdtravel_var1[0] != 16)
-    return false;
-  for (int k = 0; k < kAncilla_Slots; k++)
-    if (ancilla_type[k] == 0x27 && ancilla_L[k] && ancilla_step[k])
-      return true;
-  return false;
-}
 // The two Dark World shops as on GBA: the new one of the Village of Outcasts
-// (area 0x58, inside room 0x10F by its door) and the shield shop of room
-// 0x110, outdoors in the areas with a door to it
+// (area 0x58, whose building is drawn with the area, and inside room 0x10F by
+// its door) and the shield shop of room 0x110, only inside: outdoors its door
+// does not change, the room is built when Link goes in
 static bool LinkAtGbaShops(void) {
   if (!HdFx_GameLoaded())
     return false;
   if (player_is_indoors)
     return dungeon_room_index == 0x110 || (dungeon_room_index == 0x10f && g_gba_shop);
-  if (overworld_screen_index == 0x58)
-    return true;
-  for (int i = 0; i < (int)(kOverworld_Entrance_Area_SIZE / 2); i++)
-    if (kOverworld_Entrance_Area[i] == overworld_area_index && kEntranceData_rooms[kOverworld_Entrance_Id[i]] == 0x110)
-      return true;
-  return false;
+  return overworld_screen_index == 0x58;
 }
 // What the scenes of the ending show (captions, credits) is built with each one
 static bool InEnding(void) {
@@ -1822,8 +1805,6 @@ uint32 HdMenu_HeldFeatures(void) {
     held = 0;
   if (LinkInIcePalace())
     held |= kFeatures0_IcePalaceGba;
-  if (LinkFlyingToPoint9())
-    held |= kFeatures0_BirdTravel9;
   if (LinkAtGbaFixes())
     held |= kFeatures0_GbaMinorFixes;
   if (LinkAtGameFixes())
