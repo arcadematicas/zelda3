@@ -2910,21 +2910,19 @@ void Sprite_Zora_Main(int k) {  // 859725
       Sprite_SetY(k, org_y + kSprite_Zora_Surface_XY[GetRandomNumber() & 7]);
       Sprite_Get16BitCoords(k);
       Sprite_CheckTileCollision(k);
-      if (sprite_tiletype == 8) spawn_anyway: {
+      if (sprite_tiletype == 8) {
         sprite_delay_main[k] = 127;
         sprite_ai_state[k]++;
         sprite_flags3[k] |= 0x40;
       } else {
         // In Misery Mire some Zoras are placed in shallow water so they can't spawn
-        // This fixes so they will be able to spawn in shallow water after a delay.
+        // The hidden Zora goes back to its place, out of reach of the arrows.
+        // It comes up only in deep water, as on the SNES and the GBA: coming
+        // up in shallow water after a delay, it surfaced all over the swamp
         if (enhanced_features0 & kFeatures0_GameChangingBugFixes) {
-          if (sprite_tiletype == 9 && sprite_delay_aux2[k] == 1)
-            goto spawn_anyway;
           Sprite_SetX(k, org_x);
           Sprite_SetY(k, org_y);
           sprite_ignore_projectile[k] = 1;
-          if (sprite_delay_aux2[k] == 0)
-            sprite_delay_aux2[k] = 32;
         }
       }
     }
@@ -11827,6 +11825,14 @@ void Sprite_WishPond2(int k) {  // 86c41d
     Sprite_HappinessPond(k);
 }
 
+// GbaMinorFixes: after a capacity upgrade the GBA gives Link one bomb (0x27)
+// or one arrow (0x43) that rises over him (item receipt method 2: no pose, no
+// message; with method 2 the bomb adds nothing). The item waits in the
+// sprite's subtype2, as on the GBA; 0xff = nothing (refund at the last level).
+static bool HappinessPond_GbaItem(uint8 item) {
+  return (enhanced_features0 & kFeatures0_GbaMinorFixes) && (item == 0x27 || item == 0x43);
+}
+
 void Sprite_HappinessPond(int k) {  // 86c44c
   static const uint8 kHappinessPondCost[4] = {5, 20, 25, 50};
   static const uint8 kHappinessPondCostHex[4] = {5, 0x20, 0x25, 0x50};
@@ -11837,6 +11843,8 @@ void Sprite_HappinessPond(int k) {  // 86c44c
       return;
     if (Sprite_ShowMessageOnContact(k, 0x89) & 0x100) {
       sprite_ai_state[k] = 1;
+      if (enhanced_features0 & kFeatures0_GbaMinorFixes)
+        sprite_subtype2[k] = 0xff;
       Link_ResetProperties_A();
       Ancilla_TerminateSparkleObjects();
       link_direction_facing = 0;
@@ -11936,6 +11944,8 @@ show_later_msg:
     if (i != 8) {
       link_bomb_upgrades = i;
       dialogue_number[0] = link_bomb_filler = kMaxBombsForLevelHex[i];
+      if (enhanced_features0 & kFeatures0_GbaMinorFixes)
+        sprite_subtype2[k] = 0x27;
       Sprite_ShowMessageUnconditional(0x96);
     } else {
       link_rupees_goal += 100;
@@ -11964,6 +11974,11 @@ show_later_msg:
   case 11:
     PaletteFilter_RestoreSP5F();
     Palette_RevertTranslucencySwap();
+    if (HappinessPond_GbaItem(sprite_subtype2[k])) {
+      item_receipt_method = 2;
+      Link_ReceiveItem(sprite_subtype2[k], 0);
+      sprite_subtype2[k] = 0xff;
+    }
     sprite_ai_state[k] = 0;
     sprite_delay_main[k] = 255;
     break;
@@ -11973,6 +11988,8 @@ show_later_msg:
     if (i != 8) {
       link_arrow_upgrades = i;
       dialogue_number[0] = link_arrow_filler = kMaxArrowsForLevelHex[i];
+      if (enhanced_features0 & kFeatures0_GbaMinorFixes)
+        sprite_subtype2[k] = 0x43;
       Sprite_ShowMessageUnconditional(0x97);
     } else {
       link_rupees_goal += 100;
@@ -14657,7 +14674,12 @@ void Sprite_Chimney(int k) {  // 9d858f
     ChimneySmoke_Draw(k);
     if (Sprite_ReturnIfInactive(k))
       return;
+    int ox = Sprite_GetX(k), oy = Sprite_GetY(k);
     Sprite_MoveXY(k);
+    if (HdWorld_SmokeGone(k, ox, oy)) {
+      sprite_state[k] = 0;
+      return;
+    }
     if (!(++sprite_subtype2[k] & 7)) {
       int j = sprite_D[k] & 1;
       sprite_x_vel[k] += j ? -1 : 1;
@@ -15143,6 +15165,17 @@ void Sprite_D6_Ganon(int k) {  // 9d8eb4
 
   Ganon_Draw(k);
   if (sprite_delay_aux1[k]) {
+    // MiscBugFixes: relighting the left torch right after Ganon put it out
+    // starts this flash, and the frame he puts out the right one went by
+    // here: that torch, which has no timer, burned forever. Only a lit torch
+    // is put out (the timers stand still while the game is paused)
+    if (enhanced_features0 & kFeatures0_MiscBugFixes) {
+      const uint16 *torch = &dung_object_tilemap_pos[dung_index_of_torches_start >> 1];
+      if (sprite_delay_aux2[k] == 1 && (torch[1] & 0x8000))
+        Ganon_ExtinguishTorch();
+      else if (sprite_delay_aux2[k] == 16 && (torch[0] & 0x8000))
+        Ganon_ExtinguishTorch_adjust_translucency();
+    }
     sprite_graphics[k] = 15;
     Ganon_EnableInvincibility(k);
     Sprite_CheckDamageToAndFromLink(k);

@@ -1828,7 +1828,8 @@ static bool InEnding(void) {
 // of area 0x5D and the ledges of the graveyard (0x14, Overworld_GbaAddTiles),
 // the music of the areas beside Kakariko (Overworld_GbaLightWorldMusic), the
 // enemies of room 0xB0 (HdIce_Sprites), the platform of room 0x4D
-// (HdIce_RoomLayout), the Lantern cone and the light of a dark room with one
+// (HdIce_RoomLayout), the GBA chest pedestal (Overworld_GbaDungeonCharsInRoom), the telepathic tile of
+// room 0x03 (Dungeon_GbaNoTelepathicTile), the Lantern cone and the light of a dark room with one
 // or two torches lit (Dungeon_LightTorch), the messages shown by pages
 static bool LinkAtGbaFixes(void) {
   if (!HdFx_GameLoaded())
@@ -1838,7 +1839,7 @@ static bool LinkAtGbaFixes(void) {
   if (!player_is_indoors)
     return LinkOutdoorsIn(0x5d) || LinkOutdoorsIn(0x14) || LinkOutdoorsIn(0x22) ||
            LinkOutdoorsIn(0x28) || LinkOutdoorsIn(0x29);
-  return dungeon_room_index == 0xb0 || dungeon_room_index == 0x4d ||
+  return dungeon_room_index == 0xb0 || dungeon_room_index == 0x4d || dungeon_room_index == 3 || Overworld_GbaDungeonCharsInRoom() ||
          (dung_want_lights_out && dung_num_lit_torches >= 1 && dung_num_lit_torches <= 2);
 }
 // Game changing fixes: the Eyegores or Goriyas of the cave 0x10C, chosen when

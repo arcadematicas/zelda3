@@ -1062,10 +1062,76 @@ static bool MapUsesBridgeChars(void) {
   return s_uses;
 }
 
+// Indoors the GBA redrew the 8x8 char of the chest pedestal (a quarter of the
+// green octagon the trigger chests come out of, Eastern Palace 0xB8): a
+// cross with small squares instead of the octagon. Same palette, same char
+// number and flips in the room maps: only its drawing changes. Swapped
+// wherever the SNES drawing is among the BG chars, only while drawing
+static const uint16 kSnesPedestalChar[16] = {
+  0xff07, 0xff08, 0xff11, 0xff23, 0xff41, 0xff83, 0xff96, 0xffbc,
+  0x0007, 0x000f, 0x001f, 0x003f, 0x007f, 0x00ff, 0x00ff, 0x00ff,
+};
+static const uint16 kGbaPedestalChar[16] = {
+  0xff1f, 0xff1f, 0xff18, 0xfff8, 0xffff, 0xffcf, 0xffcc, 0xffcd,
+  0x001f, 0x001f, 0x001f, 0x00ff, 0x00ff, 0x00ff, 0x00ff, 0x00ff,
+};
+enum { kMaxGbaDungChars = 8 };
+static uint16 g_gba_dung_chr[kMaxGbaDungChars];
+static int g_gba_dung_num_chr;
+
+// Puts the GBA drawings in the BG chars of ppu; how many, their places in
+// out (if not NULL)
+static int GbaDungeonChars(Ppu *ppu, uint16 *out) {
+  int n = 0;
+  for (int chr = 0; chr < 0x200 && n < kMaxGbaDungChars; chr++) {
+    uint16 *t = BridgeChar(ppu, chr);
+    if (memcmp(t, kSnesPedestalChar, sizeof(kSnesPedestalChar)))
+      continue;
+    memcpy(t, kGbaPedestalChar, sizeof(kGbaPedestalChar));
+    if (out)
+      out[n] = (uint16)chr;
+    n++;
+  }
+  return n;
+}
+
+// The same for a room drawn apart (the room left in a scroll, the room below
+// the pits) on a VRAM that is not the game's
+void Overworld_GbaDungeonChars(Ppu *ppu) {
+  if ((enhanced_features0 & kFeatures0_GbaMinorFixes) && ppu->mode == 1)
+    GbaDungeonChars(ppu, NULL);
+}
+
+// The room Link is in shows one of those chars: its maps use a char with the
+// SNES drawing (the game's VRAM keeps it, the GBA one is only put in while
+// drawing)
+bool Overworld_GbaDungeonCharsInRoom(void) {
+  static uint8 used[0x400 / 8];
+  Ppu *ppu = g_zenv.ppu;
+  bool any = false;
+  memset(used, 0, sizeof(used));
+  for (int chr = 0; chr < 0x200; chr++)
+    if (!memcmp(BridgeChar(ppu, chr), kSnesPedestalChar, sizeof(kSnesPedestalChar)))
+      used[chr >> 3] |= 1 << (chr & 7), any = true;
+  if (!any)
+    return false;
+  for (int i = 0; i < 64 * 64; i++) {
+    int a = dung_bg2[i] & 0x3ff, b = dung_bg1[i] & 0x3ff;
+    if ((used[a >> 3] >> (a & 7) & 1) || (used[b >> 3] >> (b & 7) & 1))
+      return true;
+  }
+  return false;
+}
+
 void Overworld_GbaCharsBeforeRender(Ppu *ppu) {
   g_gba_bridge_chars = false;
-  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes) || player_is_indoors || ppu->mode != 1)
+  g_gba_dung_num_chr = 0;
+  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes) || ppu->mode != 1)
     return;
+  if (player_is_indoors) {
+    g_gba_dung_num_chr = GbaDungeonChars(ppu, g_gba_dung_chr);
+    return;
+  }
   if (main_module_index == 9 && submodule_index == 0)
     g_gba_rest_area = overworld_screen_index;
   bool left_bridge = main_module_index == 9 && submodule_index != 0 && g_gba_rest_area == 0x5d &&
@@ -1082,6 +1148,9 @@ void Overworld_GbaCharsBeforeRender(Ppu *ppu) {
 }
 
 void Overworld_GbaCharsAfterRender(Ppu *ppu) {
+  for (int i = 0; i < g_gba_dung_num_chr; i++)
+    memcpy(BridgeChar(ppu, g_gba_dung_chr[i]), kSnesPedestalChar, sizeof(kSnesPedestalChar));
+  g_gba_dung_num_chr = 0;
   if (!g_gba_bridge_chars)
     return;
   g_gba_bridge_chars = false;
@@ -2747,9 +2816,13 @@ void Overworld_LoadBirdTravelPos(int k) {  // 82ec47
 // piattaforma dei pioli, sopra la scala. Valori ricavati come quelli delle
 // tabelle originali: scroll = Link - (0x78, 0x5e), telecamera = Link + (7, 0xf),
 // unk = -(scroll & 0xf), map16 dalla posizione dello scroll nell'area.
+// Link lands where the GBA puts him (its table at 0x81522e4, point 9 = entry 8):
+// centred above the ladder; scroll and camera stay (the camera is scroll +
+// (0x7f, 0x6d) in all the original entries). Link faces where he faced when
+// the bird took him, as at every point on the SNES and the GBA
 static void Overworld_LoadBirdTravel9() {
   static const BirdTravelPos kPos = {
-    0x07, 0x590, 0xe88, 0xb2, 0xf00, 0x110, 0xf07, 0x11f, -2, -8,
+    0x07, 0x590, 0xe88, 0xb2, 0xf07, 0x115, 0xf07, 0x11f, -2, -8,
   };
   LoadBirdTravelPosFrom(&kPos);
 }

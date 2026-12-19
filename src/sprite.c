@@ -2078,8 +2078,14 @@ void Sprite_PrepOamCoord(int k, PrepOamCoordsRet *ret) {  // 86e416
 uint16 g_sprite_drawn_frame[16], g_sprite_drawn_x[16], g_sprite_drawn_y[16];
 
 bool Sprite_PrepOamCoordOrDoubleRet(int k, PrepOamCoordsRet *ret) {  // 86e41e
-  g_sprite_drawn_frame[k] = frame_counter | 0x100;
-  g_sprite_drawn_x[k] = cur_sprite_x, g_sprite_drawn_y[k] = cur_sprite_y - sprite_z[k];
+  // A piece the game placed far off the world (high byte 0x80): the body of
+  // the Swamola on the places its head had under water. Hidden, as off the
+  // SNES camera, but not where the enemy was drawn
+  bool parked_piece = ((cur_sprite_x | cur_sprite_y) & 0x8000) != 0;
+  if (!parked_piece) {
+    g_sprite_drawn_frame[k] = frame_counter | 0x100;
+    g_sprite_drawn_x[k] = cur_sprite_x, g_sprite_drawn_y[k] = cur_sprite_y - sprite_z[k];
+  }
   // not for the enemies of the room being left
   if (g_hd_spawner == k && g_draw_bits != (sprite_obj_prio[k] & 0xe)) {
     if (g_draw_bits != 0xff)
@@ -2101,7 +2107,9 @@ bool Sprite_PrepOamCoordOrDoubleRet(int k, PrepOamCoordsRet *ret) {  // 86e41e
   // della telecamera del gioco, che inoltre al cambio d'area salta di colpo
   // mentre la vista resta dov'e'), non dalla telecamera del gioco
   uint16 kx = x, ky = y;
-  bool live = Sprite_LiveWorld();
+  // (a sprite the game parked off the world follows the game's camera: its
+  // pieces still drawn in sight show, HdWorld_SpriteParked)
+  bool live = Sprite_LiveWorld() && !HdWorld_SpriteParked(k);
   if (live) {
     xt = g_zenv.ppu->extraLeftRight;
     kx = cur_sprite_x - g_view_wx, ky = cur_sprite_y - g_view_wy;
@@ -2122,7 +2130,14 @@ bool Sprite_PrepOamCoordOrDoubleRet(int k, PrepOamCoordsRet *ret) {  // 86e41e
     xr = IntMin(xt, IntMax(g_zenv.ppu->extraRightCur + g_cam_dx, 0));
   }
 
-  if ((uint16)(kx + 0x40 + xl) >= (0x170 + xl + xr) ||
+  if (live && parked_piece) {
+    // Continuous world: only this piece is hidden. Taken as the enemy out of
+    // view, it hid the whole worm rising from the water (head and body showed
+    // only once the last piece had come up, after its ripples); the pause is
+    // the SNES's, whose camera never shows such a piece
+    sprite_pause[k]++;
+    out_of_bounds = true;
+  } else if ((uint16)(kx + 0x40 + xl) >= (0x170 + xl + xr) ||
       (uint16)(ky + 0x40) >= 0x170 && !(sprite_flags4[k] & 0x20)) {
     // mondo continuo tutto attivo: i nemici dell'area continuano a muoversi
     // anche fuori dalla vista (senza disegnarsi, vedi Sprite_Main)
@@ -2539,7 +2554,11 @@ void Guard_ParrySwordAttacks(int k) {  // 86eb5e
 
 void Sprite_AttemptZapDamage(int k) {  // 86ec02
   uint8 a = sprite_type[k];
-  if ((a == 0x7a || a == 0xd && (a = link_sword_type) < 4 || (a == 0x24 || a == 0x23) && sprite_delay_main[k] != 0) && sprite_state[k] == 9) {
+  // The GBA adds the puffs of Arrghus while they flash (second timer, set
+  // only by the Palace of the Four Swords: FsPalace_ArrghiTimers): they zap
+  // like the Bari
+  bool puff_zaps = a == 0x8d && sprite_delay_aux2[k] != 0;
+  if ((a == 0x7a || a == 0xd && (a = link_sword_type) < 4 || (a == 0x24 || a == 0x23) && sprite_delay_main[k] != 0 || puff_zaps) && sprite_state[k] == 9) {
     if (!countdown_for_blink) {
       sprite_delay_aux1[k] = 64;
       link_electrocute_on_touch = 64;

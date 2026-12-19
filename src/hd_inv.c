@@ -2064,6 +2064,34 @@ static float StepScore(float vx, float vy, int dx, int dy) {
   return vx * vx + vy * vy + 1.5f * across * across;
 }
 
+// Wrap around, as in the classic menu: past the last place that way, the
+// cursor goes to the outermost line of places on the other side of the
+// whole page (all its groups as one: equipment, dungeon items, swords,
+// pendants and crystals), to the place there most in line with it. Places
+// at (x[i], y[i]), ok[i]: one the cursor stops on; -1 if there is none
+static int WrapPlace(const float *x, const float *y, const bool *ok, int n, int from, int dx, int dy) {
+  // along: how far each place is the way pressed; the outermost line is
+  // the one least that way (within a few pixels counts as the same line)
+  // only places on the other side of the cursor (not beside it on its line)
+  float here = x[from] * dx + y[from] * dy, least = 1e9f;
+  for (int i = 0; i < n; i++)
+    if (i != from && ok[i] && x[i] * dx + y[i] * dy < here - 4)
+      least = fminf(least, x[i] * dx + y[i] * dy);
+  if (least > here - 4)
+    return -1;
+  int best = -1;
+  float best_d = 1e9f;
+  for (int i = 0; i < n; i++) {
+    float along = x[i] * dx + y[i] * dy;
+    if (i == from || !ok[i] || along >= here - 4 || along > least + 8)
+      continue;
+    float d = fabsf(dx ? y[i] - y[from] : x[i] - x[from]);
+    if (d < best_d)
+      best_d = d, best = i;
+  }
+  return best;
+}
+
 static int QuestStep(int from, int dx, int dy) {
   const QuestPlace *a = &kQuest[from];
   int best = -1;
@@ -2082,6 +2110,14 @@ static int QuestStep(int from, int dx, int dy) {
   return best;
 }
 
+static int QuestWrap(int from, int dx, int dy) {
+  float x[countof(kQuest)], y[countof(kQuest)];
+  bool ok[countof(kQuest)];
+  for (int i = 0; i < kQuestCount; i++)
+    x[i] = kQuest[i].x, y[i] = kQuest[i].y, ok[i] = QuestOwned(i);
+  return WrapPlace(x, y, ok, kQuestCount, from, dx, dy);
+}
+
 // Nearest slot with an item Link has from slot in direction (dx, dy), by
 // position; -1 if there is none that way
 static int ItemStep(int slot, int dx, int dy) {
@@ -2096,6 +2132,37 @@ static int ItemStep(int slot, int dx, int dy) {
       best_d = d, best = k;
   }
   return best;
+}
+
+static int ItemWrap(int slot, int dx, int dy) {
+  enum { kMax = 64 };
+  float x[kMax], y[kMax];
+  bool ok[kMax];
+  int cols = Hud_MenuColumns(), count = IntMin(Hud_MenuSlotCount(), kMax);
+  if (slot < 0 || slot >= count)
+    return -1;
+  for (int k = 0; k < count; k++) {
+    x[k] = (float)(k % cols) * (kSlot + kGap), y[k] = (float)(k / cols) * (kSlot + kGap);
+    ok[k] = Hud_HaveItem(Hud_MenuItemAt(k));
+  }
+  return WrapPlace(x, y, ok, count, slot, dx, dy);
+}
+
+// The arrows on a page: the next place that way; past the edge up and down
+// wrap around, left and right too unless they go on the side arrow (L and R
+// hold items: then the side arrow is the way to the other page)
+static int ItemMove(int slot, int dx, int dy) {
+  int n = ItemStep(slot, dx, dy);
+  if (n < 0 && !(dx && Hud_ItemOnLR()))
+    n = ItemWrap(slot, dx, dy);
+  return n;
+}
+
+static int QuestMove(int from, int dx, int dy) {
+  int n = QuestStep(from, dx, dy);
+  if (n < 0 && !(dx && Hud_ItemOnLR()))
+    n = QuestWrap(from, dx, dy);
+  return n;
 }
 
 // Floor shown by the map one up (dir 1) or down, within the dungeon
@@ -2243,7 +2310,7 @@ bool HdInv_HandleInput(void) {
     // the arrows go to the nearest item Link has that way, as with Y alone,
     // without changing the buttons; with none that way, left and right go
     // on the side arrow (only when L and R hold items: otherwise they change page)
-    int n = dx || dy ? ItemStep(cur, dx, dy) : -1;
+    int n = dx || dy ? ItemMove(cur, dx, dy) : -1;
     if (n >= 0) {
       g_icur = n;
       sound_effect_2 = 32;
@@ -2259,7 +2326,7 @@ bool HdInv_HandleInput(void) {
     // go on the side arrow
     if (!dx && !dy)
       return false;
-    int best = ItemStep(CursorSlot(), dx, dy);
+    int best = ItemMove(CursorSlot(), dx, dy);
     if (best >= 0) {
       hud_cur_item = Hud_MenuItemAt(best);
       timer_for_flashing_circle = 16;
@@ -2272,7 +2339,7 @@ bool HdInv_HandleInput(void) {
   }
   // Quest page: the arrows move the cursor; past the side, on the side arrow
   if (dx || dy) {
-    int n = QuestStep(g_qcur, dx, dy);
+    int n = QuestMove(g_qcur, dx, dy);
     if (n >= 0) {
       g_qfrom = g_qcur, g_qcur = n;
       sound_effect_2 = 32;

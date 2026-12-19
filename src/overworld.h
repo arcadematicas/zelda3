@@ -178,6 +178,8 @@ struct Ppu;
 void Overworld_GbaCharsBeforeRender(struct Ppu *ppu);
 void Overworld_GbaBridgeChars(struct Ppu *ppu, int head);
 void Overworld_GbaCharsAfterRender(struct Ppu *ppu);
+void Overworld_GbaDungeonChars(struct Ppu *ppu);
+bool Overworld_GbaDungeonCharsInRoom(void);
 void Overworld_DrawMap16(uint16 pos, uint16 value);
 void Overworld_AlterTileHardcore(uint16 pos, uint16 value);
 uint16 Overworld_FindMap16VRAMAddress(uint16 addr);

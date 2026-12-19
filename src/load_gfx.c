@@ -2146,7 +2146,7 @@ void Palette_Load_Sp0L() {  // 9bec77
 }
 
 void Palette_Load_SpriteMain() {  // 9bec9e
-  const uint16 *src = kPalette_MainSpr + (overworld_screen_index & 0x40 || FsPalace_DarkSprites() ? 60 : 0);
+  const uint16 *src = kPalette_MainSpr + (overworld_screen_index & 0x40 ? 60 : 0);
   Palette_LoadMultiple(src, kPal_sp1to4, 14, 3);
 }
 
@@ -2160,8 +2160,9 @@ void Palette_Load_Sp5L() {  // 9becc5
 }
 
 void Palette_Load_Sp6L() {  // 9bece4
-  const uint16 *src = kPalette_SpriteAux1 + (palette_sp6l) * 7;
+  const uint16 *src = FsPalace_Sp6Colors(kPalette_SpriteAux1 + (palette_sp6l) * 7);
   Palette_LoadSingle(src, kPal_sp6l, 6);
+  FsPalace_RoomSpritePalettes();
 }
 
 void Palette_Load_Sword() {  // 9bed03
@@ -2208,9 +2209,20 @@ void Palette_Load_LinkArmorAndGloves() {  // 9bedf9
   Palette_UpdateGlovesColor();
 }
 
+// GbaMinorFixes: on the GBA Link's hands keep the color of his tunic when he
+// gets the gloves (the SNES gives them a third color): the hands get back the
+// color of the armor palette, also when the option is turned on in game
+static bool Palette_GlovesAsGba(void) {
+  return (enhanced_features0 & kFeatures0_GbaMinorFixes) != 0;
+}
+
 void Palette_UpdateGlovesColor() {  // 9bee1b
-  if (link_item_gloves)
-    main_palette_buffer[0xfd] = aux_palette_buffer[0xfd] = kGlovesColor[link_item_gloves - 1];
+  if (link_item_gloves) {
+    uint16 c = kGlovesColor[link_item_gloves - 1];
+    if (Palette_GlovesAsGba())
+      c = kPalette_ArmorAndGloves[(link_is_bunny ? 3 : link_armor) * 15 + 12];
+    main_palette_buffer[0xfd] = aux_palette_buffer[0xfd] = c;
+  }
   flag_update_cgram_in_nmi += 1;
 }
 
@@ -2285,7 +2297,7 @@ void Palette_LoadForFileSelect_Armor(int k, uint8 armor, uint8 gloves) {  // 9bf
   const uint16 *pal = kPalette_ArmorAndGloves + armor * 15;
   for (int i = 0; i != 15; i++)
     aux_palette_buffer[k + 0x81 + i] = main_palette_buffer[k + 0x81 + i] = pal[i];
-  if (gloves)
+  if (gloves && !Palette_GlovesAsGba())
     aux_palette_buffer[k + 0x8d] = main_palette_buffer[k + 0x8d] = kGlovesColor[gloves - 1];
 }
 
