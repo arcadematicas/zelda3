@@ -20,6 +20,7 @@
 #include "tagalong.h"
 #include "ancilla.h"
 #include "sprite.h"
+#include "sprite_main.h"
 #include "assets.h"
 #include "load_gfx.h"
 #include "player_oam.h"
@@ -1115,6 +1116,9 @@ static void SpawnFuseSmoke(void) {
       continue;
     // the big bomb a Hinox throws in the ending: its own fuse, below
     if (sprite_graphics[k] == 1 && FsEnding_InScenes())
+      continue;
+    // the bomb that looks like the head of the maiden (GBA fixes): no fuse
+    if (SpriteBomb_GbaMaidenHead(k))
       continue;
     float tx = (float)Sprite_GetX(k) + 14;
     float ty = (float)(Sprite_GetY(k) - sprite_z[k]) + 2;
@@ -3740,6 +3744,12 @@ bool HdFx_FadeActive(void) {
 // Colore i della palette pal (main_palette_buffer o la CGRAM) come lo vede
 // la PPU nel disegno: durante la dissolvenza quello vero per il fondale
 uint16 HdFx_RealBg(const uint16 *pal, int i) {
+  // Single rule for the mirror warp too: the effects (HD water, lights, pits)
+  // read the colours drawn, not the whitened palette (the Dark World shore
+  // lost its HD look as soon as the warp began to fade to white)
+  const uint16 *warp = HdWorld_WarpDrawnColors();
+  if (warp)
+    return warp[i];
   return g_fade_on && FadeEntry(i) ? g_fade_real[i] : pal[i];
 }
 
@@ -4708,6 +4718,14 @@ void HdFx_SuperBombBeforeRender(Ppu *ppu) {
         ppu->objScale[i] = (uint16)SuperBombPulse(frame_counter);
     }
     return;
+  }
+  // The bomb that looks like the head of the maiden (GBA fixes,
+  // SpriteBomb_GbaMaidenHead): the GBA bomb calls the same 0x8116afc when its
+  // frame is 1 (0x80e54d2), so it swells and shrinks as the super bomb
+  for (int i = 0; i < 128; i++) {
+    int o = g_sprite_oam_owner[i];
+    if (o < 16 && SpriteBomb_GbaMaidenHead(o) && (ppu->oam[i * 2 + 1] & 0xff) == 0x22)
+      ppu->objScale[i] = (uint16)SuperBombPulse(frame_counter);
   }
   if (follower_indicator != 13 ||
       g_super_bomb_oam >= 128 || (ppu->oam[g_super_bomb_oam * 2 + 1] & 0xff) != 0x22)

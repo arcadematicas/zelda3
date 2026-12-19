@@ -1637,6 +1637,15 @@ bool SpriteDraw_AbsorbableTransient(int k, bool transient) {  // 86d22f
     return false;
   if (sort_sprites_setting == 0 && player_is_indoors != 0)
     sprite_obj_prio[k] = 0x30;
+  // Misc bug fixes: with the graphics of a medallion loaded the original left
+  // before the check for a hidden absorbable, so on the first frame after the
+  // spell the one hidden in a tree took a step of its own (up, frame 1), and
+  // the bomb it becomes when Link dashes into the tree kept that frame: a
+  // wrong picture in place of the bomb. The GBA fixes win here: the GBA kept
+  // the step and drew that frame as something else (SpriteBomb_ExplosionIncoming)
+  if (sprite_E[k] != 0 && byte_7E0FC6 >= 3 &&
+      (enhanced_features0 & (kFeatures0_MiscBugFixes | kFeatures0_GbaMinorFixes)) == kFeatures0_MiscBugFixes)
+    return true;
   if (byte_7E0FC6 >= 3)
     return false;
   if (sprite_delay_aux2[k] != 0)

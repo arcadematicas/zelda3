@@ -122,6 +122,7 @@ void Recruit_Draw(int k);
 void Sprite_4A_BombGuard(int k);
 void SpriteBomb_CheckDamageToSprite(int k, int j);
 void SpriteBomb_ExplosionIncoming(int k);
+bool SpriteBomb_GbaMaidenHead(int k);
 void BombGuard(int k);
 void BombGuard_CreateBomb(int k);
 void BombTrooper_Draw(int k);

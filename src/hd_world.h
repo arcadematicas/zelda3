@@ -198,6 +198,9 @@ void HdWorld_WarpLine(int line);
 void HdWorld_WarpAfterRender(void);
 void HdWorld_WarpMask(uint8 *pixels, int pitch, int width, int height);
 void HdWorld_WarpPost(uint8 *pixels, int pitch, int width, int height);
+// During the mirror warp: the colours the PPU drew the frame with (the game's
+// palette and the CGRAM are whitened by the warp filter), otherwise NULL
+const uint16 *HdWorld_WarpDrawnColors(void);
 // Per lo shader: quanto e' bianco lo schermo (0-1) e l'onda di ogni riga (240)
 float HdWorld_WarpWhite(void);
 const float *HdWorld_WarpRowDx(void);

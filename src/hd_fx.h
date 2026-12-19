@@ -241,6 +241,7 @@ void HdFx_FadeBeforeRender(Ppu *ppu);
 void HdFx_FadeAfterRender(Ppu *ppu);
 bool HdFx_FadeActive(void);
 // colore della palette per gli effetti: durante la dissolvenza quello vero
+// (single rule: also during the mirror warp, the colour drawn)
 uint16 HdFx_RealBg(const uint16 *pal, int i);
 // all'aperto senza mondo continuo: casella map8 che la PPU mostra nel punto del
 // mondo fuori dall'area corrente (nel cambio d'area e' la parte vecchia, che

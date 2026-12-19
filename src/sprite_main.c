@@ -4534,6 +4534,15 @@ static bool SpriteBomb_Frozen(int k) {
   return false;
 }
 
+// GBA fixes: the lit bomb with frame 1 (the one hidden in a tree after a
+// medallion, see SpriteDraw_AbsorbableTransient) looks like the head of the
+// maiden, with no fuse and no smoke: the one rule for its picture and for
+// the HD fuse (SpawnFuseSmoke) that it must not have
+bool SpriteBomb_GbaMaidenHead(int k) {
+  return (enhanced_features0 & kFeatures0_GbaMinorFixes) && sprite_type[k] == 0x4a &&
+         sprite_C[k] == 1 && sprite_graphics[k] == 1 && main_module_index != 0x1a;
+}
+
 void SpriteBomb_ExplosionIncoming(int k) {  // 85bed3
   if (sprite_E[k])
     sprite_obj_prio[k] |= 48;
@@ -4544,6 +4553,16 @@ void SpriteBomb_ExplosionIncoming(int k) {  // 85bed3
     PrepOamCoordsRet info;
     HdFx_MarkBigBomb((int)(GetOamCurPtr() - oam_buf), k);
     Sprite_DrawMultiple(k, &kBigBombDmd, 1, &info);
+    if (sprite_flags3[k] & 0x10)
+      SpriteDraw_Shadow(k, &info);
+  } else if (SpriteBomb_GbaMaidenHead(k)) {
+    // GBA fixes: frame 1 of the bomb (the one hidden in a tree after a
+    // medallion, see SpriteDraw_AbsorbableTransient) is drawn with char 0x22,
+    // the follower's tile, in the bomb's own colours: there the GBA shows
+    // the head of the maiden instead of the wrong tiles of the SNES
+    static const DrawMultipleData kBombFrame1Dmd = {0, 0, 0x0022, 2};
+    PrepOamCoordsRet info;
+    Sprite_DrawMultiple(k, &kBombFrame1Dmd, 1, &info);
     if (sprite_flags3[k] & 0x10)
       SpriteDraw_Shadow(k, &info);
   } else {
