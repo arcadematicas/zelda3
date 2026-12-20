@@ -2135,7 +2135,7 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line) {
     // grey of the GBA: colour 5 (the outline) darker, all the others the same
     static const uint8 kObjGreyRemap[16] = { 0, 0, 0, 0, 0, 0x10 };
     uint8 grey = ppu->objGrey[(index >> 1) & 127];
-    if (grey && !is_shadow) {
+    if (grey) {  // the shadow too, as on the GBA
       ice = kObjGreyRemap;
       z = (grey == 2 ? 0xc0 : 0x80) + (prio << 8);
     }

@@ -4387,6 +4387,14 @@ bool HdFx_ShadowMarks(Ppu *ppu, int height, const uint8 *owner, const uint8 *lin
                 !HiddenEnemy(k) && !ShopItem(k) &&
                 (shadow_top[k] == (1 << 20) || shadow_top[k] <= body_bottom[k] + 2)) ||
                 (sprite_state[k] == 9 && sprite_z[k] == 0 && SceneryWithShadow(k));
+  // Fewer flashes (GBA): a hit enemy turns grey with its shadow (HdFx_GreyMarks):
+  // while its shadow is grey the game's one stays, grey and shaking with the
+  // body, in place of the soft one
+  uint8 grey[128], shake[128];
+  if (HdFx_GreyMarks(ppu, link, grey, shake))
+    for (int i = 0; i < 128; i++)
+      if (grey[i] && owner[i] < 16 && IsGameShadowTile(ppu->oam[i * 2 + 1]))
+        ground[owner[i]] = false;
   memset(g_cast_low, 0, sizeof(g_cast_low));
   memset(g_cast_top, 0, sizeof(g_cast_top));
   for (int i = 0; i < 128; i++) {
