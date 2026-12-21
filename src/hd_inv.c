@@ -229,14 +229,16 @@ static bool InDungeon(void) {
 }
 
 // Map (0), compass (1) and big key (2) are found in dungeon d: in all but
-// Hyrule Castle (map and the big key of the guard of the cell, no compass),
-// Agahnim's Tower and the Palace of the Four Sword (none of them), as the
-// chests and the sprites of the game have them. Their slots, on the Quest
-// page and on the modern map, only for those
+// Hyrule Castle (1: map and the big key of the guard of the cell, no compass),
+// the sewers up to the Sanctuary (0: a dungeon of their own for the game, what
+// is found in the castle does not count there), Agahnim's Tower (4) and the
+// Palace of the Four Sword (14), with none of them, as the chests and the
+// sprites of the game have them. Their slots, on the Quest page and on the
+// modern map, only for those
 static bool DungeonHasItem(int d, int i) {
-  if (d == 0 || d == 1)
+  if (d == 1)
     return i != 1;
-  return d != 4 && d != 14;
+  return d != 0 && d != 4 && d != 14;
 }
 
 static bool QuestDungeonItem(int what) {
