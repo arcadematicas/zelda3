@@ -1049,16 +1049,24 @@ void HdPit_MarkPlain(uint8 *pixels, int pitch, int width, int height) {
   int ext = ppu->extraLeftRight;
   for (int y = 0; y < height; y++) {
     uint32 *row = (uint32 *)(pixels + y * pitch);
+    // room, kind and lava are the same for a whole 8x8 cell: looked up once
+    // for each cell the row crosses, on each layer
+    struct { bool known, lava; int col, plain; const PitRoom *pr; } cell[2] = { 0 };
     for (int x = 0; x < width; x++) {
       int n = PitLayer(row[x]);
       if (n > 1)
         continue;
       int wx, wy;
       WorldAt(n, x, y, ext, &wx, &wy);
-      const PitRoom *pr = PitsAt(wx, wy);
-      int plain = pr ? pr->plain[((wy & 0x1ff) >> 3) * 64 + ((wx & 0x1ff) >> 3)] : 0;
-      if (plain == 2 || (plain && pr->hole[n][HdFx_BgTilePixel(ppu, &ppu->bgLayer[n], wx, wy) & 0x7f]) ||
-          LavaAt(n, wx, wy))
+      if (!cell[n].known || cell[n].col != wx >> 3) {
+        const PitRoom *pr = PitsAt(wx, wy);
+        cell[n].known = true, cell[n].col = wx >> 3, cell[n].pr = pr;
+        cell[n].plain = pr ? pr->plain[((wy & 0x1ff) >> 3) * 64 + ((wx & 0x1ff) >> 3)] : 0;
+        cell[n].lava = LavaAt(n, wx, wy);
+      }
+      int plain = cell[n].plain;
+      if (plain == 2 || cell[n].lava ||
+          (plain && cell[n].pr->hole[n][HdFx_BgTilePixel(ppu, &ppu->bgLayer[n], wx, wy) & 0x7f]))
         row[x] = (row[x] & 0xffffff) | 3u << 24;
     }
   }

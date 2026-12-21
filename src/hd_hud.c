@@ -55,17 +55,13 @@ static bool ModernHudOn(void) {
 
 // Moduli di gioco: labirinti (7), esterno (9) e aree speciali (11: Dominio
 // di Zora, sotto il ponte, Piedistallo...)
-static bool IsPlayModule(int mod) {
-  return mod == 7 || mod == 9 || mod == 11;
-}
-
 // Durante il gioco e nei dialoghi (non nei menu, sulla mappa o nei titoli)
 static bool HudContext(bool *in_dialog) {
   int mod = main_module_index;
   *in_dialog = false;
   // il gioco in vista (HdFx_SceneModule: cerchio, cadute, pozioni, mappe che
   // si scuriscono, vittorie, Salva ed esci...)
-  if (IsPlayModule(HdFx_SceneModule())) {
+  if (HdFx_IsPlayModule(HdFx_SceneModule())) {
     // dialogo (2) e menu di salvataggio aperto con SELECT (11)
     *in_dialog = mod == 14 && (submodule_index == 2 || submodule_index == 11);
     return true;
@@ -82,12 +78,12 @@ static bool HudContext(bool *in_dialog) {
 // moderno si vede nel menu di salvataggio e scende con l'inventario)
 static bool InGameMenu(void) {
   return main_module_index == 14 && (submodule_index == 1 || submodule_index == 11) &&
-         IsPlayModule(saved_module_for_menu);
+         HdFx_IsPlayModule(saved_module_for_menu);
 }
 
 // Menu START (inventario, 14/1) aperto durante il gioco
 static bool InItemMenu(void) {
-  return main_module_index == 14 && submodule_index == 1 && IsPlayModule(saved_module_for_menu);
+  return main_module_index == 14 && submodule_index == 1 && HdFx_IsPlayModule(saved_module_for_menu);
 }
 
 // Pixel di cui il menu START e' sceso (0-232, Hud_BringMenuDown e
@@ -197,7 +193,7 @@ void HdHud_CanTalk(void) {
 // Azione del tasto A, calcolata senza cambiare lo stato del gioco
 
 static int ComputeAction(void) {
-  if (!IsPlayModule(main_module_index))
+  if (!HdFx_IsPlayModule(main_module_index))
     return kAction_None;
   if (link_player_handler_state == kPlayerState_Swimming)
     return link_item_flippers ? kAction_Swim : kAction_None;
@@ -504,7 +500,7 @@ static void DrawCount(Canvas *cv, int right, int bottom, const char *s, uint32 c
 // one of North America for English (US, also when no language is set: the
 // game's own English), French (CA) and Redux (made from the US version); the
 // coloured one of the Super Famicom, Europe and Brazil for the others
-bool HdHud_UsController(void) {
+static bool UsController(void) {
   const char *l = g_config.language;
   return !l || !*l || StringEqualsNoCase(l, "us") || StringEqualsNoCase(l, "fr-c") ||
          StringEqualsNoCase(l, "redux");
@@ -512,7 +508,7 @@ bool HdHud_UsController(void) {
 
 // (the same values as COLORS and COLORS_US in tasti.js)
 uint32 HdHud_ButtonColor(char ch) {
-  if (HdHud_UsController())
+  if (UsController())
     return ch == 'X' || ch == 'Y' ? 0xc4c2f0 : 0x5a44c0;
   return ch == 'A' ? 0xeb1a1d : ch == 'B' ? 0xfece15 : ch == 'X' ? 0x0749b4 : 0x008d45;
 }
@@ -1016,7 +1012,7 @@ static void HudDraw(uint8 *pixels, int pitch, int width, int height, int scale) 
     gy = sy + 1 + HD_SHOULDER_H + 2;
   }
   // buttons of the American controller with English (US) (HdHud_ButtonColor)
-  bool us = HdHud_UsController();
+  bool us = UsController();
   if (show_x) {
     int gx = W - bedge - HD_BUTTONS4_W;
     const uint32 *img = us ? kHdButtons4Us : kHdButtons4;

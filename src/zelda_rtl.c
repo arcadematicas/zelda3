@@ -2402,6 +2402,18 @@ static void Rewind_MakePatch(ByteArray *out, const uint8 *old, const uint8 *now,
   size_t words = size / 4, i = 0, last = 0;
   const uint32 *o = (const uint32 *)old, *n = (const uint32 *)now;
   while (i < words) {
+    // most of the state stays the same from one frame to the next: 16 words at
+    // a time while they are all equal
+    while (i + 16 <= words) {
+      uint32 diff = 0;
+      for (int k = 0; k < 16; k++)
+        diff |= o[i + k] ^ n[i + k];
+      if (diff)
+        break;
+      i += 16;
+    }
+    if (i >= words)
+      break;
     if (o[i] == n[i]) {
       i++;
       continue;

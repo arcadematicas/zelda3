@@ -1577,6 +1577,11 @@ static void PpuNoteBg3Shown(Ppu *ppu, uint y) {
     0xff, 0x00, 0xff, 0x00,
   };
   uint32 keep = (cwin.bits & kCwBitsMod[ppu->clipMode]) ^ kCwBitsMod[ppu->clipMode + 4];
+  if (win.nr == 1 && cwin.nr == 1) {  // no window edge on the line: all or nothing
+    if (!(win.bits & 1) && (keep & 1))
+      memset(m, 0xff, sizeof(ppu->bg3Shown[0]));
+    return;
+  }
   for (int x = 0, wi = 0, ci = 0; x < 256; x++) {
     while (wi + 1 < win.nr && x >= win.edges[wi + 1])
       wi++;

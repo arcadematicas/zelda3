@@ -68,15 +68,11 @@ void HdMenu_ShowMessage(const char *msg);
 void HdMenu_ShowAchievement(const char *name);
 // Rewind key held (main.c): a card says so while the game goes back
 void HdMenu_SetRewinding(bool on);
-// Suggerimenti dei tasti accesi e disegnabili (solo con le fasce del 16:9 o 16:10)
-bool HdMenu_ButtonHintsOn(void);
 // Link entra da una porta del mondo esterno: se e' la porta principale di un
 // dungeon ne mostra il nome al centro
 void HdMenu_ShowDungeonName(void);
 // Name of dungeon d (cur_palace_index_x2 / 2), NULL out of range
 const char *HdMenu_DungeonName(int d);
-// Scritta del dungeon visibile
-bool HdMenu_FreezeEnemies(void);
 // Dungeon name on the screen (or just removed): the game is paused as for a
 // text message, as on GBA (Module07_Dungeon)
 bool HdMenu_DungeonNamePause(void);

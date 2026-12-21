@@ -77,6 +77,7 @@ typedef struct MenuItem {
 
 // Testi del menu: scritti in italiano, in inglese con le altre lingue
 static const char *Tr(const char *it);
+static bool ButtonHintsOn(void);
 static void UpdateDungeonName(void);
 
 static bool g_menu_open;
@@ -2115,7 +2116,7 @@ static void AddGfx(int id, int off) {
   case 12: label = "Sfocatura dietro menu e dialoghi", value = YesNo(g_config.fx_menu_blur); break;
   case 13: label = "Ombre di personaggi e nemici", value = YesNo(g_config.fx_sprite_shadows); break;
   case 14: label = "Cerchio di transizione morbido", value = YesNo(g_config.fx_soft_iris); break;
-  case 15: label = "Suggerimenti dei tasti", value = YesNo(HdMenu_ButtonHintsOn()); break;
+  case 15: label = "Suggerimenti dei tasti", value = YesNo(ButtonHintsOn()); break;
   case 16: label = "Acqua e cascate realistiche", value = YesNo(g_config.fx_water); break;
   case 17: label = "Vortici distinti dagli Zora", value = YesNo(g_config.fx_whirlpool); break;
   case 23: label = "Stanza sotto le buche", value = YesNo(g_config.fx_pit); break;
@@ -3203,12 +3204,12 @@ static void DrawInventoryLetterOutlines(Canvas *cv) {
 
 // I suggerimenti stanno nelle fasce del widescreen (16:9, 16:10, 3:2, 18:9): in 4:3 non
 // c'e' posto e coprirebbero il menu o uscirebbero dallo schermo
-bool HdMenu_ButtonHintsOn(void) {
+static bool ButtonHintsOn(void) {
   return g_config.fx_button_hints && g_zenv.ppu->extraLeftRight > 0;
 }
 
 static void DrawButtonHints(Canvas *cv) {
-  if (!HdMenu_ButtonHintsOn() || main_module_index != 14)
+  if (!ButtonHintsOn() || main_module_index != 14)
     return;
   // il tasto della mappa e' X, oppure Select se a X e' assegnato un oggetto
   int map_btn = hud_cur_item_x != 0 ? kBtn_Select : kBtn_X;
@@ -3567,12 +3568,12 @@ static void UpdateDungeonName(void) {
   }
 }
 
-bool HdMenu_FreezeEnemies(void) {
+static bool DungeonNameArmed(void) {
   return g_dungeon_name && g_dungeon_name_armed && main_module_index == 7;
 }
 
 static bool DungeonNameVisible(void) {
-  return HdMenu_FreezeEnemies() && submodule_index == 0 && (INIDISP_copy & 0x8f) == 0x0f;
+  return DungeonNameArmed() && submodule_index == 0 && (INIDISP_copy & 0x8f) == 0x0f;
 }
 
 // As on GBA the name is a message (module 0x0E, submodule 2): while it shows,

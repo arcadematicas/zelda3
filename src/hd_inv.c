@@ -70,17 +70,13 @@ static int g_cursor_frames;     // game frames since the menu opened (cursor bea
 static uint8 g_saved_tm[2];
 static bool g_tm_saved;
 
-static bool IsPlayModule(int mod) {
-  return mod == 7 || mod == 9 || mod == 11;
-}
-
 bool HdInv_Option(void) {
   return g_config.modern_items;
 }
 
 bool HdInv_Enabled(void) {
   return g_config.modern_items && main_module_index == 14 && submodule_index == 1 &&
-         IsPlayModule(saved_module_for_menu);
+         HdFx_IsPlayModule(saved_module_for_menu);
 }
 
 bool HdInv_OnSideArrow(void) {

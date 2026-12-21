@@ -46,9 +46,8 @@ enum {
   kStat_Words,
 };
 
-// One more use of the item, or n more (rupees). Up to 9999, as on GBA
+// One more use of the item. Up to 9999, as on GBA
 void HdStats_Add(int which);
-void HdStats_AddN(int which, int n);
 // The count of the game being played
 uint16 HdStats_Get(int which);
 // Seconds played in the game file
