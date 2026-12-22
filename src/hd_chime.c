@@ -677,6 +677,58 @@ static void MixGbaTones(int16 *buf, int samples, int channels, int freq) {
   }
 }
 
+// The bird trip called off with B on the flute map. The GBA plays a sound of
+// its own there (its effect 0x2F, sequence 0x11 of its sound bank at
+// 0x81FA1A7): a B flat major arpeggio falling from D7 to D5 (D7 B6b F6 D6
+// B5b F5 D5), a note every 50 ms (one tick), each held for two ticks, in an
+// almost pure voice (the 2nd and 3rd harmonics 35-40 dB down). Each note
+// comes up in 10 ms and dies away (1/e in 40 ms) while held, then stops in
+// a few ms. Level: the GBA's, 6 dB above the confirm chime (our Sfx2 0x10)
+#define kBirdCancelTick 0.05
+#define kBirdCancelLength 0.44
+static const float kBirdCancelFreq[7] = { 2349.3f, 1864.7f, 1396.9f, 1174.7f, 932.3f, 698.5f, 587.3f };
+static volatile int g_bird_requests;  // game thread
+static int g_bird_taken;              // audio thread
+static double g_bird_pos = -1;
+
+void HdChime_BirdCancel(void) {
+  g_bird_requests++;
+}
+
+static float BirdCancelAt(double t) {
+  float v = 0;
+  for (int i = 0; i < 7; i++) {
+    double u = t - i * kBirdCancelTick;
+    if (u < 0)
+      break;
+    const double held = 2 * kBirdCancelTick;
+    double env = u < 0.01 ? u / 0.01 : exp(-(u - 0.01) / 0.04);
+    if (u > held)
+      env *= exp(-(u - held) / 0.006);
+    if (env < 1e-4)
+      continue;
+    double ph = kTwoPi * kBirdCancelFreq[i] * u;
+    v += (float)(env * (sin(ph) + 0.018 * sin(2 * ph + 0.7) + 0.01 * sin(3 * ph + 1.9)));
+  }
+  if (t > kBirdCancelLength - 0.01)
+    v *= (float)((kBirdCancelLength - t) / 0.01);
+  return 0.158f * v;
+}
+
+static void MixBirdCancel(int16 *buf, int samples, int channels, int freq) {
+  int req = g_bird_requests;
+  if (req != g_bird_taken)
+    g_bird_taken = req, g_bird_pos = 0;
+  double dt = 1.0 / freq;
+  for (int i = 0; i < samples && g_bird_pos >= 0; i++) {
+    int x = (int)(BirdCancelAt(g_bird_pos) * 32767.0f);
+    g_bird_pos += dt;
+    if (g_bird_pos >= kBirdCancelLength)
+      g_bird_pos = -1;
+    AddSample(buf + i * channels, channels, x);
+  }
+}
+
 // Adds the sounds playing to the audio buffer (samples frames of channels at
 // freq Hz)
 void HdChime_Mix(int16 *buf, int samples, int channels, int freq) {
@@ -686,6 +738,7 @@ void HdChime_Mix(int16 *buf, int samples, int channels, int freq) {
   MixFinale(buf, samples, channels, freq);
   MixSign(buf, samples, channels, freq);
   MixGbaTones(buf, samples, channels, freq);
+  MixBirdCancel(buf, samples, channels, freq);
   double dt = 1.0 / freq;
   for (int w = 0; w < kChime_Count; w++) {
     int req = g_requests[w];

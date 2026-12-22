@@ -169,12 +169,6 @@ bool FsPalace_ExitLikeHouse(void) {
   return s_leaving_palace;
 }
 
-// The palace stands on the Pyramid: its sprites take the main palettes of
-// the Dark World (green Kyamerons), however Link got in (a save, a fall)
-bool FsPalace_DarkSprites(void) {
-  return FsPalace_LinkInside();
-}
-
 bool FsPalace_IsRoom(int room) {
   return FsPalace_On() && InList(kPalaceRooms, sizeof(kPalaceRooms), room);
 }
@@ -683,6 +677,8 @@ void FsPalace_AfterTransitionPalette(void) {
     return;
   memcpy(main_palette_buffer + 0x20, aux_palette_buffer + 0x20, 0x60 * 2);
   memcpy(main_palette_buffer + 0x81, aux_palette_buffer + 0x81, 15 * 2);
+  memcpy(main_palette_buffer + 0x91, aux_palette_buffer + 0x91, 7 * 2);  // FsPalace_RoomSpritePalettes
+  memcpy(main_palette_buffer + 0xa1, aux_palette_buffer + 0xa1, 7 * 2);
   memcpy(main_palette_buffer + 0xd1, aux_palette_buffer + 0xd1, 7 * 2);
   memcpy(main_palette_buffer + 0xe1, aux_palette_buffer + 0xe1, 7 * 2);
   flag_update_cgram_in_nmi++;
@@ -762,9 +758,9 @@ int FsPalace_NumMovableBlocks(void) {
 // Arrghus of room 0xCD, as the GBA code makes it from the SNES one (the GBA
 // checks the room number in the code of Arrghus, of its puffs and of the
 // Kyameron):
-// - body: sprite palette 1 instead of 6 (red); puffs: small green helmets
-//   with eyes, tiles 0x22/0x23 of the first sprite sheet of the room (sheet
-//   31) in two mirrored halves, with a shadow;
+// - body: sprite palette 1 instead of 6 (red); puffs: Bari, tiles 0x22/0x23
+//   of the first sprite sheet of the room (sheet 31) in two mirrored halves,
+//   with a shadow (here in the colors of the SNES Bari, FsPalace_Sp6Colors);
 // - four times the health, contact damage of class 7 for both;
 // - after the fall Arrghus swims for 0xC0 frames leaving a Kyameron every 64
 //   frames, then goes back to the middle of the top of the room and charges
@@ -921,6 +917,62 @@ static void DrawLarge(int k, uint8 chr, uint8 flip) {
     SpriteDraw_Shadow(k, &info);
 }
 
+// The puffs are drawn as the Bari (RedBari_Draw), which the GBA colors green
+// with orange tentacles (sprite palette 6 of the room, aux palette 7). Here
+// they have the colors of the SNES blue Bari (sprite palette 2): stuck to
+// Arrghus they keep the orange tentacles (colors 3 and 4) of palette 6, which
+// gets the body colors of the Bari; once away from him (pushed off, flashing,
+// pulled by the Hookshot) they take palette 2, as the Bari
+enum { kPuffPal = 6, kBariPal = 2 };
+static const uint8 kBariBodyColors[3] = { 2, 6, 7 };
+
+// Colors 1-15 of main sprite palette p (1-4) of the Light World, as the SNES
+// loads them in every dungeon (Palette_Load_SpriteMain)
+static const uint16 *MainSpritePal(int p) {
+  return kPalette_MainSpr + (p - 1) * 15;
+}
+
+// The sprites of the palace take the main palettes of the Light World, as
+// the SNES gives every dungeon; a few keep the Dark World colors of the GBA
+// (user's choice), in the palettes they use: Agahnim's barrier (0x78), the
+// guardian (0x88), the body of Arrghus (0xCD), the beam of Mothula (0xAD)
+// in palette 1, Blind and his robe (0xEC) in palettes 1 and 2
+static const struct { uint8 room, pals; } kDarkPalRooms[5] = {
+  { 0x78, 1 << 1 }, { 0x88, 1 << 1 }, { 0xcd, 1 << 1 }, { 0xad, 1 << 1 }, { 0xec, 1 << 1 | 1 << 2 },
+};
+enum { kDarkSprites = 60 };
+
+// Called with the room's sprite colors (Palette_Load_Sp6L): the game loads
+// the main palettes only when Link comes in, so the room sets colors 1-7 of
+// palettes 1 and 2 (9-15 are the same in both worlds, and the swords at the
+// start of room 0x8A borrow them)
+void FsPalace_RoomSpritePalettes(void) {
+  if (!FsPalace_LinkInside())
+    return;
+  uint8 dark = 0;
+  for (int i = 0; i < (int)countof(kDarkPalRooms); i++)
+    if (InRoom(kDarkPalRooms[i].room))
+      dark = kDarkPalRooms[i].pals;
+  for (int p = 1; p <= 2; p++)
+    memcpy(aux_palette_buffer + 0x80 + p * 16 + 1, MainSpritePal(p) + (dark >> p & 1 ? kDarkSprites : 0), 7 * 2);
+}
+
+const uint16 *FsPalace_Sp6Colors(const uint16 *p) {
+  static uint16 c[7];
+  if (!ArrghusVariant())
+    return p;
+  memcpy(c, p, sizeof(c));
+  for (int i = 0; i < 3; i++)
+    c[kBariBodyColors[i] - 1] = MainSpritePal(kBariPal)[kBariBodyColors[i] - 1];
+  return c;
+}
+
+// A puff flashing away from Arrghus (state 2) is a Bari giving its shock:
+// the electric light of the Bari (hd_light.c)
+bool FsPalace_ArrghiElectric(int k) {
+  return ArrghusVariant() && sprite_ai_state[k] == 2 && sprite_delay_aux2[k];
+}
+
 bool FsPalace_DrawArrghi(int k) {
   // frames 0 and 1: the helmet; frame 2, shown only while the puff flashes,
   // is the puff of sheet 31 (GBA character 0x46; the SNES 0x8E is another
@@ -931,6 +983,8 @@ bool FsPalace_DrawArrghi(int k) {
   };
   if (!ArrghusVariant())
     return false;
+  int pal = sprite_ai_state[k] || sprite_B[k] ? kBariPal : kPuffPal;  // B: on the Hookshot
+  sprite_oam_flags[k] = (sprite_oam_flags[k] & ~0xe) | pal << 1;
   if (sprite_graphics[k] == 2) {
     DrawLarge(k, 0x26, 0);
     return true;
@@ -2012,7 +2066,7 @@ bool FsPalace_IsLinkCopy(int k) {
 // they are gone palettes 1-3 get theirs back (as Palette_Load_SpriteMain);
 // palette 0 is the copy's from then on
 static void RestoreMainSpriteColors(void) {
-  const uint16 *src = kPalette_MainSpr + (overworld_screen_index & 0x40 || FsPalace_DarkSprites() ? 60 : 0);
+  const uint16 *src = kPalette_MainSpr + (overworld_screen_index & 0x40 ? 60 : 0);
   for (int p = 1; p < 4; p++) {
     memcpy(main_palette_buffer + 0x80 + p * 16 + 9, src + (p - 1) * 15 + 8, 6 * 2);
     memcpy(aux_palette_buffer + 0x80 + p * 16 + 9, src + (p - 1) * 15 + 8, 6 * 2);

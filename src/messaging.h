@@ -135,6 +135,7 @@ void Text_MeasureMessage(int *lines, int *first);
 int Text_MaxLineWidth(int (*adv)(int c));
 // Testo moderno: il messaggio aspetta un tasto
 bool Text_WaitingForKey(void);
+bool Text_PagedMessageOpen(void);
 // Testo moderno: ripete le lettere gia' scritte del messaggio
 void Text_ReplayMessage(void (*on_char)(int line, int slot, int c), void (*on_lines_up)(void));
 // Modern text: all the letters of the loaded message, a space for each new line

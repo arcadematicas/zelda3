@@ -70,17 +70,13 @@ static int g_cursor_frames;     // game frames since the menu opened (cursor bea
 static uint8 g_saved_tm[2];
 static bool g_tm_saved;
 
-static bool IsPlayModule(int mod) {
-  return mod == 7 || mod == 9 || mod == 11;
-}
-
 bool HdInv_Option(void) {
   return g_config.modern_items;
 }
 
 bool HdInv_Enabled(void) {
   return g_config.modern_items && main_module_index == 14 && submodule_index == 1 &&
-         IsPlayModule(saved_module_for_menu);
+         HdFx_IsPlayModule(saved_module_for_menu);
 }
 
 bool HdInv_OnSideArrow(void) {
@@ -233,14 +229,16 @@ static bool InDungeon(void) {
 }
 
 // Map (0), compass (1) and big key (2) are found in dungeon d: in all but
-// Hyrule Castle (map and the big key of the guard of the cell, no compass),
-// Agahnim's Tower and the Palace of the Four Sword (none of them), as the
-// chests and the sprites of the game have them. Their slots, on the Quest
-// page and on the modern map, only for those
+// Hyrule Castle (1: map and the big key of the guard of the cell, no compass),
+// the sewers up to the Sanctuary (0: a dungeon of their own for the game, what
+// is found in the castle does not count there), Agahnim's Tower (4) and the
+// Palace of the Four Sword (14), with none of them, as the chests and the
+// sprites of the game have them. Their slots, on the Quest page and on the
+// modern map, only for those
 static bool DungeonHasItem(int d, int i) {
-  if (d == 0 || d == 1)
+  if (d == 1)
     return i != 1;
-  return d != 4 && d != 14;
+  return d != 0 && d != 4 && d != 14;
 }
 
 static bool QuestDungeonItem(int what) {
@@ -1710,6 +1708,17 @@ bool HdInv_MiniMapOn(void) {
   return g_config.modern_map && MapAvailable() && !DungeonMap_InBossRoom();
 }
 
+// A coordinate of Link inside the room that starts at org, in pixels of the
+// map. In a doorway the middle of his body is already past the edge of the
+// room, or not yet in the new one: it stays at that edge (wrapped with & 0x1ff
+// his spot jumped to the opposite side of the room)
+static float MiniMapSpot(uint16 pos, int org) {
+  int d = (int16)(pos - org);
+  if (d < -128 || d >= 512 + 128)  // coordinates of another place
+    d &= 0x1ff;
+  return IntMin(IntMax(d, 0), 511) / 32.0f;
+}
+
 void HdInv_DrawMiniMap(uint8 *pixels, int pitch, int width, int height, int scale, int bri,
                        int edge_r, int edge_b, int drop) {
   // Falling through a pit the game takes Link to the room below as he
@@ -1719,6 +1728,7 @@ void HdInv_DrawMiniMap(uint8 *pixels, int pitch, int width, int height, int scal
   static int s_floor, s_col, s_row;
   static float s_lx, s_ly;
   static uint16 s_room;
+  static uint8 s_quads;
   static bool s_valid, s_saw_black;
   if (!HdInv_MiniMapOn() || bri <= 0)
     return;
@@ -1728,15 +1738,20 @@ void HdInv_DrawMiniMap(uint8 *pixels, int pitch, int width, int height, int scal
     s_saw_black = false;
   else if (light < 0.03f)
     s_saw_black = true;
-  if (!(falling && !s_saw_black && s_valid)) {
+  // Going out of the dungeon (module 15, the circle closes) the game has
+  // already flipped Link's quadrant to the far half of the room: the mini map
+  // stays as it was
+  bool leaving = main_module_index == 15 && s_room == dungeon_room_index;
+  if (!(s_valid && (leaving || (falling && !s_saw_black)))) {
     int c, r, f;
     if (!DungeonMap_LinkRoomAnyFloor(&f, &c, &r))
       return;
     s_floor = f, s_col = c, s_row = r, s_room = dungeon_room_index, s_valid = true;
+    s_quads = Dungeon_LinkQuadrantFlags();
     // Link's spot on the 80x80 floor: a pixel of the map is 32 of the room
     // (512 pixels), taken at the middle of his body
-    s_lx = c * 16 + ((link_x_coord + 8) & 0x1ff) / 32.0f;
-    s_ly = r * 16 + ((link_y_coord + 12) & 0x1ff) / 32.0f;
+    s_lx = c * 16 + MiniMapSpot(link_x_coord + 8, (s_room & 15) * 512);
+    s_ly = r * 16 + MiniMapSpot(link_y_coord + 12, (s_room >> 4 & 31) * 512);
   }
   int floor = s_floor;
   float lx = s_lx, ly = s_ly;
@@ -1792,7 +1807,7 @@ void HdInv_DrawMiniMap(uint8 *pixels, int pitch, int width, int height, int scal
   // (Module07_07_0F_FallingFadeIn), here it is only drawn as visited
   uint16 *info = &save_dung_info[s_room];
   uint16 info_org = *info;
-  *info |= Dungeon_LinkQuadrantFlags();
+  *info |= s_quads;
   DrawFloorMapZ(floor, ox, oy, kMiniZoom, false);
   *info = info_org;
   // Link: a dot of 2x2 with a dark edge, white and yellow in turn
@@ -2064,6 +2079,34 @@ static float StepScore(float vx, float vy, int dx, int dy) {
   return vx * vx + vy * vy + 1.5f * across * across;
 }
 
+// Wrap around, as in the classic menu: past the last place that way, the
+// cursor goes to the outermost line of places on the other side of the
+// whole page (all its groups as one: equipment, dungeon items, swords,
+// pendants and crystals), to the place there most in line with it. Places
+// at (x[i], y[i]), ok[i]: one the cursor stops on; -1 if there is none
+static int WrapPlace(const float *x, const float *y, const bool *ok, int n, int from, int dx, int dy) {
+  // along: how far each place is the way pressed; the outermost line is
+  // the one least that way (within a few pixels counts as the same line)
+  // only places on the other side of the cursor (not beside it on its line)
+  float here = x[from] * dx + y[from] * dy, least = 1e9f;
+  for (int i = 0; i < n; i++)
+    if (i != from && ok[i] && x[i] * dx + y[i] * dy < here - 4)
+      least = fminf(least, x[i] * dx + y[i] * dy);
+  if (least > here - 4)
+    return -1;
+  int best = -1;
+  float best_d = 1e9f;
+  for (int i = 0; i < n; i++) {
+    float along = x[i] * dx + y[i] * dy;
+    if (i == from || !ok[i] || along >= here - 4 || along > least + 8)
+      continue;
+    float d = fabsf(dx ? y[i] - y[from] : x[i] - x[from]);
+    if (d < best_d)
+      best_d = d, best = i;
+  }
+  return best;
+}
+
 static int QuestStep(int from, int dx, int dy) {
   const QuestPlace *a = &kQuest[from];
   int best = -1;
@@ -2082,6 +2125,14 @@ static int QuestStep(int from, int dx, int dy) {
   return best;
 }
 
+static int QuestWrap(int from, int dx, int dy) {
+  float x[countof(kQuest)], y[countof(kQuest)];
+  bool ok[countof(kQuest)];
+  for (int i = 0; i < kQuestCount; i++)
+    x[i] = kQuest[i].x, y[i] = kQuest[i].y, ok[i] = QuestOwned(i);
+  return WrapPlace(x, y, ok, kQuestCount, from, dx, dy);
+}
+
 // Nearest slot with an item Link has from slot in direction (dx, dy), by
 // position; -1 if there is none that way
 static int ItemStep(int slot, int dx, int dy) {
@@ -2096,6 +2147,37 @@ static int ItemStep(int slot, int dx, int dy) {
       best_d = d, best = k;
   }
   return best;
+}
+
+static int ItemWrap(int slot, int dx, int dy) {
+  enum { kMax = 64 };
+  float x[kMax], y[kMax];
+  bool ok[kMax];
+  int cols = Hud_MenuColumns(), count = IntMin(Hud_MenuSlotCount(), kMax);
+  if (slot < 0 || slot >= count)
+    return -1;
+  for (int k = 0; k < count; k++) {
+    x[k] = (float)(k % cols) * (kSlot + kGap), y[k] = (float)(k / cols) * (kSlot + kGap);
+    ok[k] = Hud_HaveItem(Hud_MenuItemAt(k));
+  }
+  return WrapPlace(x, y, ok, count, slot, dx, dy);
+}
+
+// The arrows on a page: the next place that way; past the edge up and down
+// wrap around, left and right too unless they go on the side arrow (L and R
+// hold items: then the side arrow is the way to the other page)
+static int ItemMove(int slot, int dx, int dy) {
+  int n = ItemStep(slot, dx, dy);
+  if (n < 0 && !(dx && Hud_ItemOnLR()))
+    n = ItemWrap(slot, dx, dy);
+  return n;
+}
+
+static int QuestMove(int from, int dx, int dy) {
+  int n = QuestStep(from, dx, dy);
+  if (n < 0 && !(dx && Hud_ItemOnLR()))
+    n = QuestWrap(from, dx, dy);
+  return n;
 }
 
 // Floor shown by the map one up (dir 1) or down, within the dungeon
@@ -2243,7 +2325,7 @@ bool HdInv_HandleInput(void) {
     // the arrows go to the nearest item Link has that way, as with Y alone,
     // without changing the buttons; with none that way, left and right go
     // on the side arrow (only when L and R hold items: otherwise they change page)
-    int n = dx || dy ? ItemStep(cur, dx, dy) : -1;
+    int n = dx || dy ? ItemMove(cur, dx, dy) : -1;
     if (n >= 0) {
       g_icur = n;
       sound_effect_2 = 32;
@@ -2259,7 +2341,7 @@ bool HdInv_HandleInput(void) {
     // go on the side arrow
     if (!dx && !dy)
       return false;
-    int best = ItemStep(CursorSlot(), dx, dy);
+    int best = ItemMove(CursorSlot(), dx, dy);
     if (best >= 0) {
       hud_cur_item = Hud_MenuItemAt(best);
       timer_for_flashing_circle = 16;
@@ -2272,7 +2354,7 @@ bool HdInv_HandleInput(void) {
   }
   // Quest page: the arrows move the cursor; past the side, on the side arrow
   if (dx || dy) {
-    int n = QuestStep(g_qcur, dx, dy);
+    int n = QuestMove(g_qcur, dx, dy);
     if (n >= 0) {
       g_qfrom = g_qcur, g_qcur = n;
       sound_effect_2 = 32;

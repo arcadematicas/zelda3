@@ -39,7 +39,8 @@ static bool Stats_Valid(int which) {
   return (unsigned)which < kStat_Words && (which < kTimeWord || which > kTimeWord + 1);
 }
 
-void HdStats_AddN(int which, int n) {
+// n more (rupees)
+static void AddN(int which, int n) {
   if (!Stats_Valid(which) || n <= 0 || main_module_index == 20)  // not in the attract mode
     return;
   uint16 *p = Stats_At(which);
@@ -47,7 +48,7 @@ void HdStats_AddN(int which, int n) {
 }
 
 void HdStats_Add(int which) {
-  HdStats_AddN(which, 1);
+  AddN(which, 1);
 }
 
 uint16 HdStats_Get(int which) {
@@ -83,7 +84,7 @@ void HdStats_LoadedState(void) {
 void HdStats_RupeesBefore(void) {
   // the infinite rupees cheat puts back what was spent: not a gain
   if (g_rupees_seen && link_rupees_goal > g_rupees_last && !g_config.cheats.infinite_rupees)
-    HdStats_AddN(kStat_Rupees, link_rupees_goal - g_rupees_last);
+    AddN(kStat_Rupees, link_rupees_goal - g_rupees_last);
   g_rupees_last = link_rupees_goal;
   g_rupees_seen = true;
 }

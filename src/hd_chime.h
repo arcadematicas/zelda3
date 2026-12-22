@@ -32,5 +32,7 @@ void HdChime_SignCut(void);
 // there)
 void HdChime_SaveMenuOpen(void);
 void HdChime_SaveMenuClose(void);
+// The bird trip called off on the flute map, as on GBA (its own sound there)
+void HdChime_BirdCancel(void);
 
 #endif  // ZELDA3_HD_CHIME_H_

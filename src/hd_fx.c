@@ -13,6 +13,7 @@
 #include "variables.h"
 #include "snes/ppu.h"
 #include "hd_world.h"
+#include "hd_cave.h"
 #include "overworld.h"
 #include "hd_burn.h"
 #include "hd_water.h"
@@ -20,6 +21,7 @@
 #include "tagalong.h"
 #include "ancilla.h"
 #include "sprite.h"
+#include "sprite_main.h"
 #include "assets.h"
 #include "load_gfx.h"
 #include "player_oam.h"
@@ -1116,6 +1118,9 @@ static void SpawnFuseSmoke(void) {
     // the big bomb a Hinox throws in the ending: its own fuse, below
     if (sprite_graphics[k] == 1 && FsEnding_InScenes())
       continue;
+    // the bomb that looks like the head of the maiden (GBA fixes): no fuse
+    if (SpriteBomb_GbaMaidenHead(k))
+      continue;
     float tx = (float)Sprite_GetX(k) + 14;
     float ty = (float)(Sprite_GetY(k) - sprite_z[k]) + 2;
     if (!SpawnFuse(tx, ty, HdFx_UnderFloor(sprite_floor[k] != 0), k + kAncilla_Slots))
@@ -1467,6 +1472,28 @@ static void StepPortals(int cam_x, int cam_y, int ext, int width, int height, bo
   }
 }
 
+// Soft elliptical glow on the ground, centred on (cx, cy) of the frame. logs:
+// top left of a 16x16 block whose brown pixels stay unlit, or NULL
+static void AddGroundGlow(uint8 *pixels, int pitch, int width, int height, float cx, float cy, float rx, float ry,
+                          uint32 color, float a, const int *logs) {
+  float r = (float)(color >> 16 & 0xff), g = (float)(color >> 8 & 0xff), b = (float)(color & 0xff);
+  int x0 = IntMax((int)(cx - rx), 0), x1 = IntMin((int)(cx + rx) + 1, width - 1);
+  int y0 = IntMax((int)(cy - ry), 0), y1 = IntMin((int)(cy + ry) + 1, height - 1);
+  for (int y = y0; y <= y1; y++) {
+    uint32 *row = (uint32 *)(pixels + y * pitch);
+    for (int x = x0; x <= x1; x++) {
+      float dx = (x + 0.5f - cx) / rx, dy = (y + 0.5f - cy) / ry;
+      float d2 = dx * dx + dy * dy;
+      if (d2 >= 1 || HdFx_IsHudOrSprite(row[x]))
+        continue;
+      if (logs && x >= logs[0] && x < logs[0] + 16 && y >= logs[1] && y < logs[1] + 16 &&
+          (row[x] >> 16 & 0xff) >= (row[x] >> 8 & 0xff))
+        continue;
+      AddColor(&row[x], r, g, b, a * (1 - d2) * (1 - d2));
+    }
+  }
+}
+
 // Soft elliptical glow on the ground around each portal, breathing slowly
 static void ApplyPortals(uint8 *pixels, int pitch, int width, int height, int cam_x, int cam_y, int ext) {
   if (PortalsPaused())
@@ -1475,21 +1502,7 @@ static void ApplyPortals(uint8 *pixels, int pitch, int width, int height, int ca
   float a = 0.26f + 0.16f * (0.5f + 0.5f * sinf(g_fx_frames * 0.06f));
   for (int i = 0; i < g_num_portals; i++) {
     float cx = (float)(g_portal_x[i] - cam_x + ext), cy = (float)(g_portal_y[i] - cam_y);
-    int x0 = IntMax((int)(cx - rx), 0), x1 = IntMin((int)(cx + rx) + 1, width - 1);
-    int y0 = IntMax((int)(cy - ry), 0), y1 = IntMin((int)(cy + ry) + 1, height - 1);
-    for (int y = y0; y <= y1; y++) {
-      uint32 *row = (uint32 *)(pixels + y * pitch);
-      for (int x = x0; x <= x1; x++) {
-        float dx = (x + 0.5f - cx) / rx, dy = (y + 0.5f - cy) / ry;
-        float d2 = dx * dx + dy * dy;
-        if (d2 >= 1 || HdFx_IsHudOrSprite(row[x]))
-          continue;
-        if (g_portals_gold)
-          AddColor(&row[x], 255, 205, 100, a * (1 - d2) * (1 - d2));
-        else
-          AddColor(&row[x], 100, 155, 255, a * (1 - d2) * (1 - d2));
-      }
-    }
+    AddGroundGlow(pixels, pitch, width, height, cx, cy, rx, ry, g_portals_gold ? 0xffcd64 : 0x649bff, a, NULL);
   }
 }
 
@@ -1526,7 +1539,7 @@ uint32 HdFx_SpriteClock(int k) {
   return (unsigned)k < 16 ? g_sprite_clock[k] : g_fx_frames;
 }
 
-bool HdFx_SpriteMoving(int k) {
+static bool SpriteMoving(int k) {
   return (unsigned)k < 16 && g_sprite_moving[k];
 }
 
@@ -1537,7 +1550,7 @@ bool HdFx_SpriteMoving(int k) {
 // the sprite shows (it stays when the sprite is frozen)
 float HdFx_CampfirePulse(int k) {
   int tall = SmallSpritePixels(k, 1) > SmallSpritePixels(k, 0) ? 1 : 0;
-  int g = sprite_graphics[k] & 1, p = HdFx_SpriteMoving(k) ? frame_counter & 7 : 7;
+  int g = sprite_graphics[k] & 1, p = SpriteMoving(k) ? frame_counter & 7 : 7;
   float now = g == tall ? 1.0f : 0.72f, before = g == tall ? 0.72f : 1.0f;
   float w = p >= 2 ? 1.0f : (p + 1) / 3.0f;
   return before + (now - before) * w;
@@ -1552,26 +1565,13 @@ static void ApplyCampfireGlow(uint8 *pixels, int pitch, int width, int height, i
       continue;
     float pulse = HdFx_CampfirePulse(k);
     // centred on the base of the flame, in the middle of the logs (the 16x16
-    // block below, lx/ly), as the light of hd_light.c
+    // block below, logs), as the light of hd_light.c
     float cx = (float)(((Sprite_GetX(k) + 4) & ~15) + 8 - cam_x + ext), cy = (float)(((Sprite_GetY(k) + 8) & ~15) + 5 - cam_y);
     float rx = 34 * (0.94f + 0.06f * pulse), ry = rx * 0.8f, a = 0.42f * pulse;
     // the logs are background tiles: the 16x16 block under the flame (screen
     // row 0 is background row 1); its brown pixels stay unlit, the grass not
-    int lx = ((Sprite_GetX(k) + 4) & ~15) - cam_x + ext, ly = ((Sprite_GetY(k) + 8) & ~15) - cam_y - 1;
-    int x0 = IntMax((int)(cx - rx), 0), x1 = IntMin((int)(cx + rx) + 1, width - 1);
-    int y0 = IntMax((int)(cy - ry), 0), y1 = IntMin((int)(cy + ry) + 1, height - 1);
-    for (int y = y0; y <= y1; y++) {
-      uint32 *row = (uint32 *)(pixels + y * pitch);
-      for (int x = x0; x <= x1; x++) {
-        float dx = (x + 0.5f - cx) / rx, dy = (y + 0.5f - cy) / ry;
-        float d2 = dx * dx + dy * dy;
-        if (d2 >= 1 || HdFx_IsHudOrSprite(row[x]))
-          continue;
-        if (x >= lx && x < lx + 16 && y >= ly && y < ly + 16 && (row[x] >> 16 & 0xff) >= (row[x] >> 8 & 0xff))
-          continue;
-        AddColor(&row[x], 255, 150, 60, a * (1 - d2) * (1 - d2));
-      }
-    }
+    int logs[2] = { ((Sprite_GetX(k) + 4) & ~15) - cam_x + ext, ((Sprite_GetY(k) + 8) & ~15) - cam_y - 1 };
+    AddGroundGlow(pixels, pitch, width, height, cx, cy, rx, ry, 0xff963c, a, logs);
   }
 }
 
@@ -1847,13 +1847,16 @@ static bool CrystalCutsceneOn(void) {
 // still brush strokes of the floor while the body moved over them. While
 // Trinexx is there its BG1 pixels (layer 0) count as a sprite (layer 4), like
 // its heads
+static int TrinexxSlot(void) {  // -1: it is not here
+  if (player_is_indoors)
+    for (int k = 0; k < 16; k++)
+      if (sprite_state[k] && sprite_type[k] == 0xcb)
+        return k;
+  return -1;
+}
+
 static void TrinexxBodyAsSprite(uint8 *pixels, int pitch, int width, int height) {
-  if (!player_is_indoors)
-    return;
-  bool trinexx = false;
-  for (int k = 0; k < 16 && !trinexx; k++)
-    trinexx = sprite_state[k] && sprite_type[k] == 0xcb;
-  if (!trinexx)
+  if (TrinexxSlot() < 0)
     return;
   for (int y = 0; y < height; y++) {
     uint32 *row = (uint32 *)(pixels + y * pitch);
@@ -3475,14 +3478,15 @@ void HdFx_DialogGlass(uint8 *pixels, int pitch, int width, int height) {
 
 static float g_blur_amount;  // 0 = niente sfocatura, 1 = piena
 
-bool HdFx_MenuBlurActive(void) {
+// Blur in progress: the shader is not applied while there is some
+static bool MenuBlurActive(void) {
   // sulla mappa del mondo (Mode 7) la sfocatura non viene disegnata
   return g_blur_amount > 0 && g_zenv.ppu->mode != 7;
 }
 
 // How much of the menu blur is on screen (0-1): the GL shader fades with it
 float HdFx_MenuBlurAmount(void) {
-  return HdFx_MenuBlurActive() ? g_blur_amount : 0.0f;
+  return MenuBlurActive() ? g_blur_amount : 0.0f;
 }
 
 // What HdFx_MenuBlur did to the game (not the interface) in this draw: the
@@ -3737,6 +3741,19 @@ bool HdFx_FadeActive(void) {
 // Colore i della palette pal (main_palette_buffer o la CGRAM) come lo vede
 // la PPU nel disegno: durante la dissolvenza quello vero per il fondale
 uint16 HdFx_RealBg(const uint16 *pal, int i) {
+  if (i == kHdCave_DarkColor)  // unused by the game: the hole of hd_cave.c
+    return HdCave_DarkColor(HdFx_RealBg(pal, kHdCave_RockColor));
+  // An area loaded only to make its image (continuous world) has its own true
+  // colours: made during the mirror warp, or a fade, it got those of the area
+  // of Link and kept them (white hedges at the Palace of Darkness)
+  if (pal == main_palette_buffer && HdWorld_RamLent())
+    return pal[i];
+  // Single rule for the mirror warp too: the effects (HD water, lights, pits)
+  // read the colours drawn, not the whitened palette (the Dark World shore
+  // lost its HD look as soon as the warp began to fade to white)
+  const uint16 *warp = HdWorld_WarpDrawnColors();
+  if (warp)
+    return warp[i];
   return g_fade_on && FadeEntry(i) ? g_fade_real[i] : pal[i];
 }
 
@@ -4374,6 +4391,14 @@ bool HdFx_ShadowMarks(Ppu *ppu, int height, const uint8 *owner, const uint8 *lin
                 !HiddenEnemy(k) && !ShopItem(k) &&
                 (shadow_top[k] == (1 << 20) || shadow_top[k] <= body_bottom[k] + 2)) ||
                 (sprite_state[k] == 9 && sprite_z[k] == 0 && SceneryWithShadow(k));
+  // Fewer flashes (GBA): a hit enemy turns grey with its shadow (HdFx_GreyMarks):
+  // while its shadow is grey the game's one stays, grey and shaking with the
+  // body, in place of the soft one
+  uint8 grey[128], shake[128];
+  if (HdFx_GreyMarks(ppu, link, grey, shake))
+    for (int i = 0; i < 128; i++)
+      if (grey[i] && owner[i] < 16 && IsGameShadowTile(ppu->oam[i * 2 + 1]))
+        ground[owner[i]] = false;
   memset(g_cast_low, 0, sizeof(g_cast_low));
   memset(g_cast_top, 0, sizeof(g_cast_top));
   for (int i = 0; i < 128; i++) {
@@ -4706,6 +4731,14 @@ void HdFx_SuperBombBeforeRender(Ppu *ppu) {
     }
     return;
   }
+  // The bomb that looks like the head of the maiden (GBA fixes,
+  // SpriteBomb_GbaMaidenHead): the GBA bomb calls the same 0x8116afc when its
+  // frame is 1 (0x80e54d2), so it swells and shrinks as the super bomb
+  for (int i = 0; i < 128; i++) {
+    int o = g_sprite_oam_owner[i];
+    if (o < 16 && SpriteBomb_GbaMaidenHead(o) && (ppu->oam[i * 2 + 1] & 0xff) == 0x22)
+      ppu->objScale[i] = (uint16)SuperBombPulse(frame_counter);
+  }
   if (follower_indicator != 13 ||
       g_super_bomb_oam >= 128 || (ppu->oam[g_super_bomb_oam * 2 + 1] & 0xff) != 0x22)
     return;
@@ -4734,6 +4767,61 @@ static void BoxBlurF(const float *src, float *dst, int w, int h, int dx, int dy,
           s += src[yy * w + xx];
       }
       dst[y * w + x] = s * (1.0f / 3);
+    }
+}
+
+// Trinexx lies on the floor, wide and low: the shadow of who stands (each
+// column from its own feet) made it a thin blade under the head, and its
+// shell, which the game draws on BG1, had none. All its pieces (shell, legs,
+// tail, necks, heads, and the snake left without the shell) are one body
+// whose outline falls to the right and down by its height, which follows
+// the thickness of the body there: much for the shell, little for the tail.
+static bool IsTrinexxCode(int who) {
+  if (who < kCastEnemy || who >= kCastEnemy + 16)
+    return false;
+  uint8 type = sprite_type[who - kCastEnemy];
+  return type >= 0xcb && type <= 0xcd;
+}
+
+// Its shell joins the map of who casts (TrinexxBodyAsSprite: in its room
+// BG1, layer 0, holds nothing else)
+static void AddTrinexxShell(const uint8 *pixels, int pitch, int width, int height, int slot) {
+  for (int y = 0; y < height; y++) {
+    const uint32 *row = (const uint32 *)(pixels + y * pitch);
+    for (int x = 0; x < width; x++)
+      if ((row[x] >> 24) == 0)
+        g_shadow_src[y * width + x] = kCastEnemy + slot;
+  }
+}
+
+// Marks in map the shadow of the pixels of Trinexx within the sources' box
+// (x0, y0, x1, y1) and widens box to what it wrote. tmp: the length of the
+// vertical run of each pixel (the marks cover the sources too, so the blur
+// overwrites it)
+static void TrinexxShadow(float *map, float *tmp, int width, int height, int x0, int y0, int x1, int y1, int box[4]) {
+  enum { kMaxHeight = 11 };
+  for (int x = x0; x < x1; x++)
+    for (int y = y0, e; y < y1; y = e) {
+      for (e = y; e < y1 && IsTrinexxCode(g_shadow_src[e * width + x]); e++) {}
+      for (int i = y; i < e; i++)
+        tmp[i * width + x] = (float)(e - y);
+      e += e == y;
+    }
+  for (int y = y0; y < y1; y++)
+    for (int x = x0, e; x < x1; x = e) {
+      for (e = x; e < x1 && IsTrinexxCode(g_shadow_src[y * width + e]); e++) {}
+      for (int i = x; i < e; i++) {
+        int h = IntMin(IntMin((int)tmp[y * width + i], e - x) * 2 / 5, kMaxHeight);
+        for (int t = 0; t <= h; t++) {
+          int sx = i + t, sy = y + t / 2;
+          if (sx >= width || sy >= height)
+            break;
+          map[sy * width + sx] = 1;
+        }
+        box[0] = IntMin(box[0], i), box[1] = IntMin(box[1], y);
+        box[2] = IntMax(box[2], IntMin(i + h + 1, width)), box[3] = IntMax(box[3], IntMin(y + h / 2 + 1, height));
+      }
+      e += e == x;
     }
 }
 
@@ -4773,6 +4861,9 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
     memset(g_shadow_top + y * width + dx0, 0, (dx1 - dx0) * sizeof(float));
   }
   memset(g_shadow_dirty, 0, sizeof(g_shadow_dirty));
+  int trinexx = TrinexxSlot();
+  if (trinexx >= 0)
+    AddTrinexxShell(pixels, pitch, width, height, trinexx);
   // and the lowest row of each one who casts: its feet, for the columns
   // where a sprite in front of it hides them
   int sx0 = width, sx1 = 0, sy0 = height, sy1 = 0;
@@ -4808,7 +4899,7 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
     int y = sy0;
     while (y < sy1) {
       int who = g_shadow_src[y * width + x];
-      if (!who || !CASTS(*(uint32 *)(pixels + y * pitch + x * 4))) {
+      if (!who || (trinexx >= 0 && IsTrinexxCode(who)) || !CASTS(*(uint32 *)(pixels + y * pitch + x * 4))) {
         y++;
         continue;
       }
@@ -4841,6 +4932,14 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
     }
   }
 #undef CASTS
+  if (trinexx >= 0 && sx0 < sx1) {
+    // drawn over everything, as its sprites (OBJ priority 3)
+    int box[4] = { mx0, my0, mx1, my1 };
+    TrinexxShadow(g_shadow_top, g_shadow_tmp, width, height, sx0, sy0, sx1, sy1, box);
+    mx0 = box[0], my0 = box[1], mx1 = box[2], my1 = box[3];
+    if (mx0 < mx1)
+      any = any_top = true;
+  }
   if (!any)
     return;
   dx0 = IntMax(mx0 - 2, 0), dx1 = IntMin(mx1 + 2, width);
@@ -4866,7 +4965,7 @@ void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height) {
       // the lower floor's under every floor tile, priority 3 ones on all
       float v = (FloorCoversHigh(x, y) ? 0 : m[x]) + (any_lo && !FloorCovers(x, y) ? ml[x] : 0) +
                 (any_top ? mt[x] : 0);
-      if (v < 0.01f || IsSprite(row[x]) || IsHud(row[x]))
+      if (v < 0.01f || IsSprite(row[x]) || IsHud(row[x]) || (trinexx >= 0 && (row[x] >> 24) == 0))
         continue;
       float k = 1.0f - 0.42f * (v > 1 ? 1 : v);
       row[x] = ScaleUnderWhite(row[x], k);

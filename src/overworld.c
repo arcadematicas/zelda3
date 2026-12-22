@@ -25,6 +25,7 @@
 #include "hd_lumber.h"
 #include "hd_gbashop.h"
 #include "hd_fspalace.h"
+#include "hd_cave.h"
 #include "hd_fsending.h"
 
 const uint16 kOverworld_OffsetBaseX[64] = {
@@ -264,7 +265,7 @@ const uint8 *GetMap8toTileAttr() {
 
 // Correzioni minori GBA: blocchi (map16) che la GBA aggiunge allo SNES.
 // Le caselle 8x8 sono quelle della VRAM GBA, nel formato dello SNES
-enum { kMap16_GbaBridge = 0xea8, kMap16_GbaLedge = 0xeac, kMap16_FsWall = 0xead, kMap16_Count = 0xeae };
+enum { kMap16_GbaBridge = 0xea8, kMap16_GbaLedge = 0xeac, kMap16_FsWall = 0xead, kMap16_Count = kMap16_CaveEnd };
 static const uint16 kMap16_GbaExtra[6][4] = {
   // ponticello in rovina dell'area 0x5d (sopra a sinistra, sopra a destra,
   // sotto a sinistra, sotto a destra)
@@ -286,6 +287,7 @@ const uint16 *GetMap16toMap8Table() {
     ext = (uint16 *)malloc(kMap16_Count * 8);
     memcpy(ext, kMap16ToMap8, 0xea8 * 8);
     memcpy(ext + 0xea8 * 4, kMap16_GbaExtra, sizeof(kMap16_GbaExtra));
+    HdCave_MakeMap16(ext);
   }
   return ext;
 }
@@ -401,8 +403,14 @@ static const LakeTile kLakeClearing1b[] = {
 
 enum { kLakeDarkRock = 0x239 };  // small rock: a dark skull in the Dark World
 
+// The option as the game has it now: at the places it changes it stays as they
+// were loaded, whatever the menu or the launcher says (HdMenu_HoldLakeClearing)
+bool Overworld_LakeClearingOn(void) {
+  return g_lake_clearing ? g_lake_clearing == 2 : g_config.lake_clearing;
+}
+
 static void Overworld_LakeClearing(bool live) {
-  if (!g_config.lake_clearing)
+  if (!Overworld_LakeClearingOn())
     return;
   const LakeTile *p;
   int n;
@@ -509,7 +517,7 @@ const uint8 *GetOverworldSpritePtr(int area) {
   // Mappa come A Link Between Worlds: il passaggio nuovo in basso a sinistra
   // dell'area 0x1b lo chiude, finche' piove, un soldato del prologo (0x3f)
   // come quelli della stessa lista: sparisce con loro quando cambia la lista
-  if (g_config.lake_clearing && base == 0 && area == 0x1b) {
+  if (Overworld_LakeClearingOn() && base == 0 && area == 0x1b) {
     static uint8 buf[3 * 32 + 4];
     int n = 0;
     while (src[n] != 0xff && n < 3 * 31)
@@ -811,6 +819,8 @@ void RecoverPositionAfterDrowning() {  // 829583
 void Module0F_SpotlightClose() {  // 829982
   static const uint8 kTab[4] = { 8, 4, 2, 1 };
   Sprite_Main();
+  // (before the circle: at its last step the module is already the next one)
+  bool cave_down = HdCave_WalkDown();
   if (submodule_index == 0)
     Dungeon_PrepExitWithSpotlight();
   else
@@ -826,7 +836,7 @@ void Module0F_SpotlightClose() {  // 829982
 
   int i = link_direction_facing >> 1;
   if (!player_is_indoors)
-    i = (which_entrance == 0x43) ? 1 : 0;
+    i = (which_entrance == 0x43 || cave_down) ? 1 : 0;
 
   link_direction = link_direction_last = kTab[i];
   Link_HandleMovingAnimation_FullLongEntry();
@@ -876,7 +886,7 @@ void OpenSpotlight_Next2() {  // 829a37
     if (dungeon_room_index != 0x20)
       submodule_index = link_direction_facing ? 0xa : 0xb;
 
-    ow_countdown_transition = 16;
+    ow_countdown_transition = HdCave_StepsOut();
     if ((BYTE(ow_entrance_value) | BYTE(big_rock_starting_address)) && HIBYTE(big_rock_starting_address)) { // wtf
       BYTE(door_open_closed_counter) = (big_rock_starting_address & 0x8000) ? 0x18 : 0;
       big_rock_starting_address &= 0x7fff;
@@ -1062,10 +1072,77 @@ static bool MapUsesBridgeChars(void) {
   return s_uses;
 }
 
+// Indoors the GBA redrew the 8x8 char of the chest pedestal (a quarter of the
+// green octagon the trigger chests come out of, Eastern Palace 0xB8): a
+// cross with small squares instead of the octagon. Same palette, same char
+// number and flips in the room maps: only its drawing changes. Swapped
+// wherever the SNES drawing is among the BG chars, only while drawing
+static const uint16 kSnesPedestalChar[16] = {
+  0xff07, 0xff08, 0xff11, 0xff23, 0xff41, 0xff83, 0xff96, 0xffbc,
+  0x0007, 0x000f, 0x001f, 0x003f, 0x007f, 0x00ff, 0x00ff, 0x00ff,
+};
+static const uint16 kGbaPedestalChar[16] = {
+  0xff1f, 0xff1f, 0xff18, 0xfff8, 0xffff, 0xffcf, 0xffcc, 0xffcd,
+  0x001f, 0x001f, 0x001f, 0x00ff, 0x00ff, 0x00ff, 0x00ff, 0x00ff,
+};
+enum { kMaxGbaDungChars = 8 };
+static uint16 g_gba_dung_chr[kMaxGbaDungChars];
+static int g_gba_dung_num_chr;
+
+// Puts the GBA drawings in the BG chars of ppu; how many, their places in
+// out (if not NULL)
+static int GbaDungeonChars(Ppu *ppu, uint16 *out) {
+  int n = 0;
+  for (int chr = 0; chr < 0x200 && n < kMaxGbaDungChars; chr++) {
+    uint16 *t = BridgeChar(ppu, chr);
+    if (memcmp(t, kSnesPedestalChar, sizeof(kSnesPedestalChar)))
+      continue;
+    memcpy(t, kGbaPedestalChar, sizeof(kGbaPedestalChar));
+    if (out)
+      out[n] = (uint16)chr;
+    n++;
+  }
+  return n;
+}
+
+// The same for a room drawn apart (the room left in a scroll, the room below
+// the pits) on a VRAM that is not the game's
+void Overworld_GbaDungeonChars(Ppu *ppu) {
+  if ((enhanced_features0 & kFeatures0_GbaMinorFixes) && ppu->mode == 1)
+    GbaDungeonChars(ppu, NULL);
+}
+
+// The room Link is in shows one of those chars: its maps use a char with the
+// SNES drawing (the game's VRAM keeps it, the GBA one is only put in while
+// drawing)
+bool Overworld_GbaDungeonCharsInRoom(void) {
+  static uint8 used[0x400 / 8];
+  Ppu *ppu = g_zenv.ppu;
+  bool any = false;
+  memset(used, 0, sizeof(used));
+  for (int chr = 0; chr < 0x200; chr++)
+    if (!memcmp(BridgeChar(ppu, chr), kSnesPedestalChar, sizeof(kSnesPedestalChar)))
+      used[chr >> 3] |= 1 << (chr & 7), any = true;
+  if (!any)
+    return false;
+  for (int i = 0; i < 64 * 64; i++) {
+    int a = dung_bg2[i] & 0x3ff, b = dung_bg1[i] & 0x3ff;
+    if ((used[a >> 3] >> (a & 7) & 1) || (used[b >> 3] >> (b & 7) & 1))
+      return true;
+  }
+  return false;
+}
+
 void Overworld_GbaCharsBeforeRender(Ppu *ppu) {
+  HdCave_CharsBeforeRender(ppu);
   g_gba_bridge_chars = false;
-  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes) || player_is_indoors || ppu->mode != 1)
+  g_gba_dung_num_chr = 0;
+  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes) || ppu->mode != 1)
     return;
+  if (player_is_indoors) {
+    g_gba_dung_num_chr = GbaDungeonChars(ppu, g_gba_dung_chr);
+    return;
+  }
   if (main_module_index == 9 && submodule_index == 0)
     g_gba_rest_area = overworld_screen_index;
   bool left_bridge = main_module_index == 9 && submodule_index != 0 && g_gba_rest_area == 0x5d &&
@@ -1082,6 +1159,10 @@ void Overworld_GbaCharsBeforeRender(Ppu *ppu) {
 }
 
 void Overworld_GbaCharsAfterRender(Ppu *ppu) {
+  HdCave_CharsAfterRender(ppu);
+  for (int i = 0; i < g_gba_dung_num_chr; i++)
+    memcpy(BridgeChar(ppu, g_gba_dung_chr[i]), kSnesPedestalChar, sizeof(kSnesPedestalChar));
+  g_gba_dung_num_chr = 0;
   if (!g_gba_bridge_chars)
     return;
   g_gba_bridge_chars = false;
@@ -1094,7 +1175,7 @@ void Overworld_GbaCharsAfterRender(Ppu *ppu) {
 // la lista dell'area era gia' stata letta senza di lui
 static void Overworld_LakeGuard(void) {
   enum { kBlk = 12 << 8 | (57 & 15) << 4 | 1 };  // y 57, x 1 come nella lista
-  if (!g_config.lake_clearing || sram_progress_indicator >= 2 || player_is_indoors ||
+  if (!Overworld_LakeClearingOn() || sram_progress_indicator >= 2 || player_is_indoors ||
       overworld_area_index != 0x1b || BYTE(overworld_screen_index) >= 0x40 || sprite_where_in_overworld[kBlk])
     return;
   sprite_where_in_overworld[kBlk] = 0x3f + 1;
@@ -1103,7 +1184,7 @@ static void Overworld_LakeGuard(void) {
 
 void Module09_00_PlayerControl() {  // 82a53c
   if (!nmi_load_bg_from_vram)
-    Overworld_GbaAddTiles(true), Overworld_LakeClearing(true), Overworld_DarkWorldShopsGba(true), Overworld_FourSwordsPalace(true);
+    Overworld_GbaAddTiles(true), Overworld_LakeClearing(true), Overworld_DarkWorldShopsGba(true), Overworld_FourSwordsPalace(true), HdCave_PlayerControl();
   Overworld_LakeGuard();
   if (!(flag_custom_spell_anim_active | flag_is_link_immobilized | flag_block_link_menu | trigger_special_entrance)) {
     if (filtered_joypad_H & 0x10) {
@@ -2506,8 +2587,9 @@ void LoadOverworldFromDungeon() {  // 82e4a3
   num_memorized_tiles = 0;
 
   // the Palace of the Four Swords has no exit data: back where Link went in
-  if ((dungeon_room_index != 0x104 && dungeon_room_index < 0x180 && dungeon_room_index >= 0x100) || FsPalace_ExitLikeHouse()) {
+  if ((dungeon_room_index != 0x104 && dungeon_room_index < 0x180 && dungeon_room_index >= 0x100) || HdCave_PrepareExit() || FsPalace_ExitLikeHouse()) {
     LoadCachedEntranceProperties();
+    HdCave_AfterExit();
   } else if (FsEnding_LoadExit()) {
     // the places of the palace scenes of the ending (hd_fsending.c)
   } else {
@@ -2721,7 +2803,10 @@ void FluteMenu_LoadTransport() {  // 82ec39
   int k = birdtravel_var1[0];
   WORD(birdtravel_var1[0]) <<= 1;
   // 8 e' anche la Piramide del finale (che non passa dal menu del flauto)
-  if (k == 8 && main_module_index == 14 && (enhanced_features0 & kFeatures0_BirdTravel9))
+  // From the flute map 8 can only be the 9, chosen with the option on: the
+  // trip goes there even if the option is turned off after the choice (the
+  // map no longer checks the number then), so the option can always change
+  if (k == 8 && main_module_index == 14)
     Overworld_LoadBirdTravel9();
   else
     Overworld_LoadBirdTravelPos(k);
@@ -2747,9 +2832,13 @@ void Overworld_LoadBirdTravelPos(int k) {  // 82ec47
 // piattaforma dei pioli, sopra la scala. Valori ricavati come quelli delle
 // tabelle originali: scroll = Link - (0x78, 0x5e), telecamera = Link + (7, 0xf),
 // unk = -(scroll & 0xf), map16 dalla posizione dello scroll nell'area.
+// Link lands where the GBA puts him (its table at 0x81522e4, point 9 = entry 8):
+// centred above the ladder; scroll and camera stay (the camera is scroll +
+// (0x7f, 0x6d) in all the original entries). Link faces where he faced when
+// the bird took him, as at every point on the SNES and the GBA
 static void Overworld_LoadBirdTravel9() {
   static const BirdTravelPos kPos = {
-    0x07, 0x590, 0xe88, 0xb2, 0xf00, 0x110, 0xf07, 0x11f, -2, -8,
+    0x07, 0x590, 0xe88, 0xb2, 0xf07, 0x115, 0xf07, 0x11f, -2, -8,
   };
   LoadBirdTravelPosFrom(&kPos);
 }
@@ -3224,6 +3313,7 @@ void Overworld_DecompressAndDrawAllQuadrants() {  // 82f54a
   Overworld_LakeClearing(false);
   Overworld_DarkWorldShopsGba(false);
   Overworld_FourSwordsPalace(false);
+  HdCave_OverworldTiles(false);
 }
 
 static const uint8 *GetOverworldHibytes(int i) {
@@ -3460,6 +3550,7 @@ uint8 Overworld_ReadTileAttribute(uint16 x, uint16 y) {  // 85faa2
   t |= ((y - overworld_offset_base_y) & overworld_offset_mask_y) << 3;
   int w = HdWorld_WorldTile(x << 3, y);  // mondo unico: fuori dall'area corrente
   int m16 = w >= 0 ? w : dung_bg2[t >> 1];
+  m16 = HdCave_Map16Attr(m16);
   // GbaMinorFixes ledge of the graveyard: attribute of its bottom half
   uint8 rv = m16 == kMap16_GbaLedge ? 0x29 : kSomeTileAttr[m16 == kMap16_FsWall ? 0xa14 : m16];
   // acqua congelata (hd_burn.c): ghiaccio, come in Overworld_GetTileAttributeAtLocation
@@ -4068,12 +4159,17 @@ void Ancilla_TerminateWaterfallSplashes() {  // 8ffd3c
 // and is back on the last ground he walked on with half a heart less, as in
 // the pits of area 0x05 (Overworld_FallsIntoSky).
 // The point (px, py) of the world is on Death Mountain (areas 0x03, 0x05 and
-// 0x07 of both worlds), with this fix on
-static bool Overworld_SkyFallArea(uint16 px, uint16 py) {
-  if (player_is_indoors || !(enhanced_features0 & kFeatures0_GameChangingBugFixes) || overworld_screen_index >= 0x80)
+// 0x07 of both worlds)
+static bool Overworld_IsSkyArea(uint16 px, uint16 py) {
+  if (player_is_indoors || overworld_screen_index >= 0x80)
     return false;
   int sq = (py >> 9 & 7) * 8 + (px >> 9 & 7);
   return (sq >= 3 && sq <= 7) || (sq >= 11 && sq <= 14);
+}
+
+// The same with this fix on
+static bool Overworld_SkyFallArea(uint16 px, uint16 py) {
+  return (enhanced_features0 & kFeatures0_GameChangingBugFixes) && Overworld_IsSkyArea(px, py);
 }
 
 // The Dark World has its own tiles, told apart by the palette: the dark sky
@@ -4082,9 +4178,7 @@ static bool Overworld_SkyFallArea(uint16 px, uint16 py) {
 // and their shadow (0x1c6-0x1cd palette 7), the pink clouds (0x165, 0x175
 // palette 7) and their rim (0x1c6-0x1cd palette 3). There 0x16f and 0x17f
 // with palette 3 are the cracked floor below the mountain, not sky
-bool Overworld_IsSkyPit(uint16 px, uint16 py, uint16 map8) {
-  if (!Overworld_SkyFallArea(px, py))
-    return false;
+static bool Overworld_IsSkyTile(uint16 map8) {
   int pal = map8 >> 10 & 7;
   map8 &= 0x1ff;
   if (overworld_screen_index & 0x40) {
@@ -4096,6 +4190,33 @@ bool Overworld_IsSkyPit(uint16 px, uint16 py, uint16 map8) {
     return pal == 3 && map8 >= 0x1c6 && map8 <= 0x1cd;
   }
   return map8 == 0x16f || map8 == 0x17f || map8 == 0x1e3 || (map8 >= 0x1d6 && map8 <= 0x1dd);
+}
+
+bool Overworld_IsSkyPit(uint16 px, uint16 py, uint16 map8) {
+  return Overworld_SkyFallArea(px, py) && Overworld_IsSkyTile(map8);
+}
+
+// Sky under the body of Link standing at x, y
+static bool Overworld_SkyUnder(uint16 x, uint16 y) {
+  if (!Overworld_IsSkyArea(x, y))
+    return false;
+  for (int dy = 8; dy <= 24; dy += 8)
+    for (int dx = 0; dx <= 16; dx += 8)
+      if (Overworld_IsSkyTile(Overworld_GetMap8AtLocation((uint16)(x + dx) >> 3, y + dy)))
+        return true;
+  return false;
+}
+
+// Link on the sky of Death Mountain, with the fix on or off, or falling into
+// it, until he is back on the ground (submodule 42). Also when the place a
+// fall would bring him back to is on the sky
+bool Overworld_LinkOnSky(void) {
+  if (!Overworld_IsSkyArea(link_x_coord, link_y_coord))
+    return false;
+  return submodule_index == 42 || (main_module_index == 9 && submodule_index == 7) ||
+         link_player_handler_state == kPlayerState_FallingIntoHole ||
+         Overworld_SkyUnder(link_x_coord, link_y_coord) ||
+         Overworld_SkyUnder(link_x_coord_cached, link_y_coord_cached);
 }
 
 // Link falling into a pit with no hole below (no entry in kFallHole_Pos, where
@@ -4146,6 +4267,8 @@ void Overworld_UseEntrance() {  // 9bbbf4
   // in as soon as he lands
   if (enhanced_features0 & kFeatures0_MiscBugFixes &&
       link_player_handler_state >= 11 && link_player_handler_state <= 14)
+    return;
+  if (HdCave_TryEnter())
     return;
   uint16 xc = link_x_coord >> 3, yc = link_y_coord + 7;
   uint16 pos = ((yc - overworld_offset_base_y) & overworld_offset_mask_y) * 8 +
@@ -4644,6 +4767,9 @@ void Overworld_BombTile(int x, int y) {  // 9bc155
 
   int pos = ((y - overworld_offset_base_y & overworld_offset_mask_y) << 3) +
     ((x >> 3) - overworld_offset_base_x & overworld_offset_mask_x);
+
+  if (HdCave_Bomb(x, y))
+    return;
 
   if (follower_indicator == 13)
     goto label_a;

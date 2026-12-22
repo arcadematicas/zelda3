@@ -15,6 +15,8 @@
 #include "hd_water.h"
 #include "ancilla.h"
 #include "sprite.h"
+#include "hd_fspalace.h"
+#include "hd_par.h"
 
 enum { kMaxLights = 480, kMaxDecor = 24 };
 
@@ -636,10 +638,7 @@ static bool SpriteLight(const HdShownSprite *s, float *radius, int *kind) {
   case 0x80: *radius = 30; return true;  // serpente di fuoco
   case 0x87: *radius = 30; return true;  // fiamma dei Kodongo
   case 0xcc: *radius = 48; return true;  // testa di fuoco di Trinexx
-  case 0xcd:  // Trinexx's ice head; its breath (sprite_E set) gives no light, as ice
-    if (s->k >= 0 && sprite_E[s->k])
-      return false;
-    *radius = 48; *kind = kLitCold; return true;
+  case 0xcd: return false;  // Trinexx's ice head and its breath: ice gives no light
   case 0x7b: *radius = 36; *kind = kLitCold; return true;  // sfere di energia di Agahnim
   }
   // the rest depends on the state of the sprite: only the game's own sprites
@@ -696,6 +695,12 @@ static bool SpriteLight(const HdShownSprite *s, float *radius, int *kind) {
     // Bari: only while electrified (state 1 with the timer running)
     *kind = kLitElectric;
     if (sprite_ai_state[k] == 1 && sprite_delay_main[k])
+      return *radius = 36, true;
+    return false;
+  case 0x8d:
+    // the puffs of Arrghus in the Palace of the Four Swords: Bari, flashing
+    *kind = kLitElectric;
+    if (FsPalace_ArrghiElectric(k))
       return *radius = 36, true;
     return false;
   case 0x0d:
@@ -1257,6 +1262,64 @@ static float FairyLightOnSprite(int x, int y) {
   return best;
 }
 
+// Rows y0 to y1 of the frame under the light factors (HdLight_Apply), in
+// parallel: every pixel only depends on itself
+typedef struct LightJob {
+  uint8 *pixels;
+  int pitch, width, sub;
+  float extra;
+  bool dark;
+} LightJob;
+
+static void LightRows(void *ctx, int part, int y0, int y1) {
+  const LightJob *j = (const LightJob *)ctx;
+  int width = j->width, sub = j->sub;
+  float extra = j->extra;
+  bool dark = j->dark;
+  // Applicazione: l'HUD e i testi (layer 2 nel byte alto) restano intatti.
+  // Sprites (layers 4 and 6): the dark hides them as in the game (in a dark
+  // room they are seen only where there is light), but a light never makes
+  // them brighter than their own colour nor tints them; outside dark rooms
+  // they keep their colours. As on the SNES the dark (colour math) only
+  // touches sprites with palettes 4-7 (layer 4): those with palettes 0-3
+  // (layer 6, for example the anti-fairies) are always seen in full
+  for (int y = y0; y < y1; y++) {
+    uint32 *row = (uint32 *)(j->pixels + y * j->pitch);
+    const float *f = g_factor + y * width * 3;
+    for (int x = 0; x < width; x++, f += 3) {
+      uint32 c = row[x], layer = c >> 24;
+      if (layer == 2)
+        continue;
+      if (layer == 4 || layer == 6) {
+        if (!dark || layer == 6)
+          continue;
+        float m = (f[0] + f[1] + f[2]) * (1.0f / 3) - extra;
+        if (m >= 1.0f)
+          continue;
+        m = m > 0 ? m : 0;
+        if (g_lamp_lerp > 0.0f)  // GBA minor fixes: the Lantern towards full light
+          m += g_lamp[y * width + x] * g_lamp_lerp * (1.0f - m);
+        int r = (int)((c >> 16 & 0xff) * m), g = (int)((c >> 8 & 0xff) * m), b = (int)((c & 0xff) * m);
+        // in the Lantern light the game's kind of darkness (a colour
+        // subtracted, hard edges): Link keeps his colours as in the game
+        if (g_lamp_valid) {
+          int sub = (int)g_lamp_sub[y * width + x];
+          r = IntMax(r, (int)(c >> 16 & 0xff) - sub), g = IntMax(g, (int)(c >> 8 & 0xff) - sub);
+          b = IntMax(b, (int)(c & 0xff) - sub);
+        }
+        float own = FairyLightOnSprite(x, y);
+        if (own > 0.0f) {
+          r = IntMax(r, (int)((c >> 16 & 0xff) * own)), g = IntMax(g, (int)((c >> 8 & 0xff) * own));
+          b = IntMax(b, (int)((c & 0xff) * own));
+        }
+        row[x] = (c & 0xff000000) | r << 16 | g << 8 | b;
+        continue;
+      }
+      row[x] = LitPixel(f, extra, sub, c, y * width + x);
+    }
+  }
+}
+
 void HdLight_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, int bias_y) {
   int mod;
   // game frames since the last draw (HdFx_GameSteps: turbo)
@@ -1476,48 +1539,8 @@ void HdLight_Apply(uint8 *pixels, int pitch, int width, int height, int bias_x, 
   }
   g_factor_valid = true;
   g_factor_w = width, g_factor_sub = sub, g_factor_extra = extra;
-  // Applicazione: l'HUD e i testi (layer 2 nel byte alto) restano intatti.
-  // Sprites (layers 4 and 6): the dark hides them as in the game (in a dark
-  // room they are seen only where there is light), but a light never makes
-  // them brighter than their own colour nor tints them; outside dark rooms
-  // they keep their colours. As on the SNES the dark (colour math) only
-  // touches sprites with palettes 4-7 (layer 4): those with palettes 0-3
-  // (layer 6, for example the anti-fairies) are always seen in full
-  for (int y = 0; y < height; y++) {
-    uint32 *row = (uint32 *)(pixels + y * pitch);
-    const float *f = g_factor + y * width * 3;
-    for (int x = 0; x < width; x++, f += 3) {
-      uint32 c = row[x], layer = c >> 24;
-      if (layer == 2)
-        continue;
-      if (layer == 4 || layer == 6) {
-        if (!dark || layer == 6)
-          continue;
-        float m = (f[0] + f[1] + f[2]) * (1.0f / 3) - extra;
-        if (m >= 1.0f)
-          continue;
-        m = m > 0 ? m : 0;
-        if (g_lamp_lerp > 0.0f)  // GBA minor fixes: the Lantern towards full light
-          m += g_lamp[y * width + x] * g_lamp_lerp * (1.0f - m);
-        int r = (int)((c >> 16 & 0xff) * m), g = (int)((c >> 8 & 0xff) * m), b = (int)((c & 0xff) * m);
-        // in the Lantern light the game's kind of darkness (a colour
-        // subtracted, hard edges): Link keeps his colours as in the game
-        if (g_lamp_valid) {
-          int sub = (int)g_lamp_sub[y * width + x];
-          r = IntMax(r, (int)(c >> 16 & 0xff) - sub), g = IntMax(g, (int)(c >> 8 & 0xff) - sub);
-          b = IntMax(b, (int)(c & 0xff) - sub);
-        }
-        float own = FairyLightOnSprite(x, y);
-        if (own > 0.0f) {
-          r = IntMax(r, (int)((c >> 16 & 0xff) * own)), g = IntMax(g, (int)((c >> 8 & 0xff) * own));
-          b = IntMax(b, (int)((c & 0xff) * own));
-        }
-        row[x] = (c & 0xff000000) | r << 16 | g << 8 | b;
-        continue;
-      }
-      row[x] = LitPixel(f, extra, sub, c, y * width + x);
-    }
-  }
+  LightJob job = { pixels, pitch, width, sub, extra, dark };
+  HdPar_For(LightRows, &job, height);
 }
 
 uint32 HdLight_Relight(int x, int y, uint32 c) {

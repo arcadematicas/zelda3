@@ -136,6 +136,10 @@ void HdFx_AfterLight(uint8 *pixels, int pitch, int width, int height, int bias_x
 // Unica regola per shader, effetti HD, schermo largo, HUD moderno e mondo
 // continuo: un modulo in cui il gioco resta in vista va aggiunto solo qui
 int HdFx_SceneModule(void);
+// Module of the game itself: dungeon, overworld or special overworld area
+static inline bool HdFx_IsPlayModule(int mod) {
+  return mod == 7 || mod == 9 || mod == 11;
+}
 // Morte di Link con il mondo ancora (o di nuovo) sullo schermo
 bool HdFx_DeathShowsWorld(void);
 bool HdFx_DungeonRoomRuns(void);
@@ -205,7 +209,6 @@ float HdFx_CampfirePulse(int k);
 // per-sprite animation clock: runs only while the game moves sprite k
 void HdFx_TickSpriteClocks(void);
 uint32 HdFx_SpriteClock(int k);
-bool HdFx_SpriteMoving(int k);
 // Under the options menu: the whole frame blurred, the interface (HUD, item
 // menu) too; amount 0-1. The game already blurred by HdFx_MenuBlur in this
 // draw gets only what is missing
@@ -214,8 +217,6 @@ void HdFx_BlurAll(uint8 *pixels, int pitch, int width, int height, float amount)
 float HdFx_GameDark(void);
 // How much HdFx_MenuBlur blurred the game in this draw (0-1)
 float HdFx_GameBlur(void);
-// Sfocatura in corso: lo shader non si applica finche' c'e'
-bool HdFx_MenuBlurActive(void);
 // How much of the menu blur is on screen (0 = none, 1 = full)
 float HdFx_MenuBlurAmount(void);
 // Cerchio di transizione (entrate e uscite) morbido e su tutta la larghezza
@@ -241,6 +242,7 @@ void HdFx_FadeBeforeRender(Ppu *ppu);
 void HdFx_FadeAfterRender(Ppu *ppu);
 bool HdFx_FadeActive(void);
 // colore della palette per gli effetti: durante la dissolvenza quello vero
+// (single rule: also during the mirror warp, the colour drawn)
 uint16 HdFx_RealBg(const uint16 *pal, int i);
 // all'aperto senza mondo continuo: casella map8 che la PPU mostra nel punto del
 // mondo fuori dall'area corrente (nel cambio d'area e' la parte vecchia, che

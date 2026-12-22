@@ -174,6 +174,7 @@ float g_interp_alpha = 1.0f;
 extern int g_lamp_cone_idx;
 
 #include "hd_world.h"
+#include "hd_cave.h"
 #include "hd_burn.h"
 #include "hd_trans.h"
 #include "hd_triforce.h"
@@ -1284,6 +1285,10 @@ static void ResolveSpritePositions(Ppu *ppu) {
       int z = sprite_z[k] >= 0xf0 ? (int8)sprite_z[k] : sprite_z[k];
       oy[n] = (int16)((sprite_y_hi[k] << 8 | sprite_y_lo[k]) - z - cy);
       ox[n++] = (int16)((sprite_x_hi[k] << 8 | sprite_x_lo[k]) - cx);
+      // parked by the game off the world (the Swamola under water): its
+      // pieces still shown are where it drew them, not by its far place
+      if (HdWorld_SpriteParked(k) && g_sprite_drawn_frame[k] == (frame_counter | 0x100))
+        oy[n - 1] = (int16)(g_sprite_drawn_y[k] - cy), ox[n - 1] = (int16)(g_sprite_drawn_x[k] - cx);
     }
   // place of each ancilla in oy/ox, -1 = not active or far from the view.
   // The medallion spells (Ether 0x18, Bombos 0x19, Quake 0x1c) have no place
@@ -1382,6 +1387,9 @@ static uint32 WantedFeatures(void) {
   // pad is connected or the keyboard has keys for them
   if (Hud_ItemOnLR() && !Host_TriggersAvailable())
     wanted &= ~(kFeatures0_SwitchLR | kFeatures0_SwitchLRLimit);
+  // those the place of Link was loaded with stay as they are until he is out
+  uint32 held = HdMenu_HeldFeatures();
+  wanted = (wanted & ~held) | (enhanced_features0 & held);
   // inside the Palace of the Four Swords the game changing bug fixes (Mothula
   // is hurt by the sword, as on GBA) and "Sword and items as on GBA" (needed
   // to complete it) are always on; they go back to the options chosen as
@@ -1545,6 +1553,7 @@ static void ZeldaDrawPpuFrameWith(uint8 *pixel_buffer, size_t pitch, uint32 rend
   // GBA night: over the finished picture (the old renderer mixes it itself)
   HdFx_VeilBeforeRender(g_zenv.ppu, frame_w, height, (render_flags & kPpuRenderFlags_NewRenderer) &&
                         PpuGetCurrentRenderScale(g_zenv.ppu, render_flags) == 1);
+  HdCave_ColorBeforeLines(g_zenv.ppu);
   HdTrans_OldAreaRender(frame_w, height);
   HdWorld_WarpLine(0);
   for (int i = 0; i <= height; i++) {
@@ -1568,6 +1577,7 @@ static void ZeldaDrawPpuFrameWith(uint8 *pixel_buffer, size_t pitch, uint32 rend
     HdWorld_WarpLine(i + 1);
   }
   HdTrans_OldAreaComposite(pixel_buffer, (int)pitch, frame_w, height);
+  HdCave_ColorAfterLines(g_zenv.ppu);
   HdFx_GreyAfterRender(g_zenv.ppu);
   HdFx_VeilAfterRender(g_zenv.ppu);
   HdTri_AfterRender(g_zenv.ppu);
@@ -1615,6 +1625,7 @@ static void ZeldaDrawPpuFrameWith(uint8 *pixel_buffer, size_t pitch, uint32 rend
       HdFx_AfterLight(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
       HdFx_MarkWater(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
       HdFx_MarkBackdrop(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
+      HdPit_MarkPlain(pixel_buffer, (int)pitch, frame_w, height);
       HdWater_Apply(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
       HdFx_FrozenWater(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
       HdFx_AfterIce(pixel_buffer, (int)pitch, frame_w, height, g_render_bias_x, g_render_bias_y);
@@ -2394,6 +2405,18 @@ static void Rewind_MakePatch(ByteArray *out, const uint8 *old, const uint8 *now,
   size_t words = size / 4, i = 0, last = 0;
   const uint32 *o = (const uint32 *)old, *n = (const uint32 *)now;
   while (i < words) {
+    // most of the state stays the same from one frame to the next: 16 words at
+    // a time while they are all equal
+    while (i + 16 <= words) {
+      uint32 diff = 0;
+      for (int k = 0; k < 16; k++)
+        diff |= o[i + k] ^ n[i + k];
+      if (diff)
+        break;
+      i += 16;
+    }
+    if (i >= words)
+      break;
     if (o[i] == n[i]) {
       i++;
       continue;
@@ -2694,6 +2717,11 @@ bool ZeldaRunFrame(int inputs) {
         StateRecorder_RecordPatchByte(&state_recorder, kRam_BugsFixed, &g_ram[kRam_BugsFixed], 1);
       }
 
+      uint8 lake = g_lake_clearing;
+      HdMenu_HoldLakeClearing();
+      if (g_lake_clearing != lake)
+        StateRecorder_RecordPatchByte(&state_recorder, 0x1F5BD, &g_lake_clearing, 1);
+
       uint32 wanted = WantedFeatures();
       if (enhanced_features0 != wanted) {
         uint32 changed = enhanced_features0 ^ wanted;
@@ -2702,6 +2730,9 @@ bool ZeldaRunFrame(int inputs) {
           Hud_ChangeInventoryStyle((enhanced_features0 & kFeatures0_ExtendedInventory) != 0);
         if (changed & kFeatures0_IcePalaceGba)
           HdIce_ApplyMovableBlocks();
+        // the hands of Link with the gloves change color with the GBA fixes
+        if ((changed & kFeatures0_GbaMinorFixes) && HdFx_GameLoaded() && link_item_gloves && !link_is_bunny)
+          Palette_UpdateGlovesColor();
         EmuSyncMemoryRegion(&enhanced_features0, sizeof(enhanced_features0));
         StateRecorder_RecordPatchByte(&state_recorder, kRam_Features0, (uint8 *)&enhanced_features0, 4);
       }

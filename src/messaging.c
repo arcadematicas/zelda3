@@ -1136,8 +1136,12 @@ void FluteMenu_HandleSelection() {  // 8ab78b
 
       // come su GBA annulla il tasto della spada (B): 0x40 = volo annullato
       // (FluteMenu_LoadSelectedScreen); A, Y e X confermano
-      if (enhanced_features0 & kFeatures0_CancelBirdTravel)
+      if (enhanced_features0 & kFeatures0_CancelBirdTravel) {
         some_menu_ctr = (joypad1H_last & 0x80) ? 0x40 : 0;
+        // the GBA's own sound of the trip called off, at once (HdChime_BirdCancel)
+        if (some_menu_ctr & 0x40)
+          HdChime_BirdCancel();
+      }
 
       overworld_map_state++;
       return;
@@ -1193,8 +1197,10 @@ void FluteMenu_LoadSelectedScreen() {  // 8ab8c5
   save_dung_info[267] &= ~0x80;
   save_dung_info[40] &= ~0x100;
 
-  // This is kFeatures0_CancelBirdTravel
-  if (!(some_menu_ctr & 0x40))
+  // This is kFeatures0_CancelBirdTravel (some_menu_ctr is used again below,
+  // by the loading of the tiles)
+  bool called_off = (some_menu_ctr & 0x40) != 0;
+  if (!called_off)
     FluteMenu_LoadTransport();
 
   FluteMenu_LoadSelectedScreenPalettes();
@@ -1208,7 +1214,9 @@ void FluteMenu_LoadSelectedScreen() {  // 8ab8c5
   BYTE(dung_draw_width_indicator) = 0;
   Overworld_LoadOverlays2();
   submodule_index--;
-  sound_effect_2 = 16;
+  // (a trip called off has its own sound instead, as on GBA)
+  if (!called_off)
+    sound_effect_2 = 16;
   uint8 m = Overworld_AreaMusic(BYTE(overworld_screen_index));
   sound_effect_ambient = m >> 4;
   music_control = ZeldaIsPlayingMusicTrack(m & 0xf) ? 0xf3 : m & 0xf;
@@ -3221,6 +3229,13 @@ static bool Text_PagedMessage(void) {
   return (enhanced_features0 & kFeatures0_GbaMinorFixes) && ((m >= 306 && m <= 312) || m == 316);
 }
 
+// A message that GbaMinorFixes shows by pages is on the screen: changing the
+// option halfway would mix the two ways
+bool Text_PagedMessageOpen(void) {
+  int m = dialogue_message_index;
+  return main_module_index == 14 && submodule_index == 2 && ((m >= 306 && m <= 312) || m == 316);
+}
+
 // prev = comando prima dello [Scroll], line = riga in cui si sta scrivendo
 static int Text_ParagraphKind(int prev, int line) {
   return prev == kTextCmd_Waitkey ? kTextPara_Clear : line < 2 ? kTextPara_Next : kTextPara_Up;
@@ -3588,9 +3603,9 @@ RESTART:;
 
   switch (TEXTCMD_CMD(cmd)) {
   case kTextCmd_IsLetter:
-    // Correzioni minori GBA (0x8128d7c): un tasto premuto mentre il testo lento
-    // scorre lo porta a una lettera per fotogramma fino al prossimo [Speed]
-    if ((enhanced_features0 & kFeatures0_GbaMinorFixes) && vwf_line_speed >= 2 &&
+    // MiscBugFixes, as in the GBA version: a button pressed during slow text
+    // takes it to one letter per frame until the next [Speed]
+    if ((enhanced_features0 & kFeatures0_MiscBugFixes) && vwf_line_speed >= 2 &&
         ((filtered_joypad_H | filtered_joypad_L) & 0xc0))
       vwf_line_speed = vwf_line_speed_cur = 1;
     if (vwf_line_speed_cur >= 2 && !Text_LetterFast(fast, cmd)) {

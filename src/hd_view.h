@@ -46,8 +46,6 @@ void HdView_Cover(int x, int y, int n);
 // opacity (0-1): the game goes on showing through it, with the shader
 void HdView_UiFade(float opacity);
 
-// Point of the window's picture -> point of the game's frame under it
-void HdView_ToScene(int *x, int *y);
 // Shown part of the frame
 void HdView_Rect(int *x, int *y, int *w, int *h);
 // Its pixels, packed (OpenGL); NULL when the whole frame is shown

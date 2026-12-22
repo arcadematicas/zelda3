@@ -153,6 +153,8 @@ void Ancilla_TerminateWaterfallSplashes();
 void Overworld_GetPitDestination();
 bool Overworld_IsSkyPit(uint16 px, uint16 py, uint16 map8);
 bool Overworld_FallsIntoSky(void);
+bool Overworld_LinkOnSky(void);
+bool Overworld_LakeClearingOn(void);
 void Overworld_UseEntrance();
 uint16 Overworld_ToolAndTileInteraction(uint16 x, uint16 y);
 // Secret dig spot found by the last shovel dig: 0 none, else the rupee type
@@ -177,6 +179,8 @@ struct Ppu;
 void Overworld_GbaCharsBeforeRender(struct Ppu *ppu);
 void Overworld_GbaBridgeChars(struct Ppu *ppu, int head);
 void Overworld_GbaCharsAfterRender(struct Ppu *ppu);
+void Overworld_GbaDungeonChars(struct Ppu *ppu);
+bool Overworld_GbaDungeonCharsInRoom(void);
 void Overworld_DrawMap16(uint16 pos, uint16 value);
 void Overworld_AlterTileHardcore(uint16 pos, uint16 value);
 uint16 Overworld_FindMap16VRAMAddress(uint16 addr);

@@ -115,6 +115,7 @@ void HdWorld_BeforeNewSprites(void);
 // disegnarsi invece di sparire (chi sparisce e seguiva Link torna a casa con
 // HdWorld_CarriedLost)
 bool HdWorld_KeepOffscreen(int k);
+bool HdWorld_SpriteParked(int k);
 void HdWorld_SpriteBegin(int k);
 void HdWorld_SpriteEnd(int k, bool offscreen);
 bool HdWorld_LeashWall(int k, uint16 x, uint16 y);
@@ -175,6 +176,9 @@ bool HdWorld_SetWorldTile(int px, int py, uint16 value);
 // nelle aree in cui cadono: vero se il sasso k e' entrato in un'altra area
 // (nel gioco usciva dallo schermo proprio al bordo dell'area)
 bool HdWorld_BoulderGone(int k);
+// Continuous world: the chimney's puff k, moved from (ox, oy), has passed into
+// another area (it vanishes at that edge)
+bool HdWorld_SmokeGone(int k, int ox, int oy);
 // Vero se il nemico k sta seguendo Link fuori dalla sua area: il suo posto
 // non va dato a un nemico nuovo
 bool HdWorld_Carried(int k);
@@ -194,6 +198,11 @@ void HdWorld_WarpLine(int line);
 void HdWorld_WarpAfterRender(void);
 void HdWorld_WarpMask(uint8 *pixels, int pitch, int width, int height);
 void HdWorld_WarpPost(uint8 *pixels, int pitch, int width, int height);
+// During the mirror warp: the colours the PPU drew the frame with (the game's
+// palette and the CGRAM are whitened by the warp filter), otherwise NULL
+const uint16 *HdWorld_WarpDrawnColors(void);
+// Between HdWorld_SaveRamVram and HdWorld_RestoreRamVram
+bool HdWorld_RamLent(void);
 // Per lo shader: quanto e' bianco lo schermo (0-1) e l'onda di ogni riga (240)
 float HdWorld_WarpWhite(void);
 const float *HdWorld_WarpRowDx(void);

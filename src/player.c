@@ -2148,13 +2148,13 @@ void Link_HandleSwordCooldown() {  // 879ac2
 
 }
 
-// As on GBA (0x80a24c0 called with 1 from the item button): a new press of
-// the item button in front of a sign or a chest reads it or opens it instead
-// of using the item. The GBA bunny gets through here too, so it can open
-// chests and read signs, which the SNES bunny cannot do (it has no A action)
+// GameChangingBugFixes, as in the GBA version: a new press of the item button
+// in front of a sign or a chest reads it or opens it instead of using the
+// item. The GBA bunny gets through here too, so it can open chests and read
+// signs, which the SNES bunny cannot do (it has no A action)
 static bool Link_ItemButtonReadsOrOpens() {
   static const uint8 kAbilityBitmasks[] = { 0xE0, 0x40, 4, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0 };
-  if (!(enhanced_features0 & kFeatures0_GbaMinorFixes))
+  if (!(enhanced_features0 & kFeatures0_GameChangingBugFixes))
     return false;
   if (link_item_in_hand || (link_position_mode & 0x1f) || byte_7E0379)
     return false;
@@ -2178,6 +2178,12 @@ static bool Link_ItemButtonReadsOrOpens() {
 // opened. With the Lanmolas it happens at the death of each one
 static bool Link_ItemsBlockedByBossDeath(void) {
   return (enhanced_features0 & kFeatures0_GbaMinorFixes) && flag_block_link_menu;
+}
+
+// Link's steps in the water of the swamp (area 0x70) have their own sound;
+// with GbaMinorFixes they sound as in any shallow water, as on the GBA
+static bool Link_SwampSteps(void) {
+  return (uint8)overworld_screen_index == 0x70 && !(enhanced_features0 & kFeatures0_GbaMinorFixes);
 }
 
 void Link_HandleYItem() {  // 879b0e
@@ -3812,9 +3818,9 @@ void LinkState_SpinAttack() {  // 87a804
     state_for_spin_attack = kLinkSpinGraphicsByDir[step_counter_for_spin_attack + link_spin_offsets];
     link_delay_timer_spin_attack = kLinkSpinDelays[step_counter_for_spin_attack];
     TileDetect_MainHandler(8);
-    // Correzioni minori GBA (0x809d9b2): al passo 5 l'attacco rotante taglia
-    // anche l'erba sotto Link (al centro di un quadrato 3x3 restava)
-    if ((enhanced_features0 & kFeatures0_GbaMinorFixes) && step_counter_for_spin_attack == 5)
+    // MiscBugFixes, as in the GBA version: at step 5 the spin attack also cuts
+    // the grass under Link (it stayed in the middle of a 3x3 square)
+    if ((enhanced_features0 & kFeatures0_MiscBugFixes) && step_counter_for_spin_attack == 5)
       TileDetect_MainHandler(9);
   }
 }
@@ -4141,7 +4147,7 @@ loc_87AD49:
         Ancilla_Sfx2_Near(26);
     } else if ((tiledetect_shallow_water | tiledetect_deepwater) & 1) {
       draw_water_ripples_or_grass++;
-      Ancilla_Sfx2_Near((uint8)overworld_screen_index == 0x70 ? 27 : 28);
+      Ancilla_Sfx2_Near(Link_SwampSteps() ? 27 : 28);
     }
   }
 
@@ -4231,9 +4237,9 @@ void Player_CheckHandleCapeStuff() {  // 87ae8f
       if (--cape_decrement_counter)
         return;
       cape_decrement_counter = kCapeDepletionTimers[link_magic_consumption];
-      // GBA minor fixes: with no magic left the cape comes off, as on GBA
-      // (0x80a4542); the game kept it on while Link lifts or carries something
-      if (!link_magic_power && (enhanced_features0 & kFeatures0_GbaMinorFixes)) {
+      // MiscBugFixes, as in the GBA version: with no magic left the cape comes
+      // off; the game kept it on while Link lifts or carries something
+      if (!link_magic_power && (enhanced_features0 & kFeatures0_MiscBugFixes)) {
         Link_ForceUnequipCape();
         return;
       }
@@ -4244,43 +4250,15 @@ void Player_CheckHandleCapeStuff() {  // 87ae8f
   }
 }
 
-// Il blocco di Somaria si sta spaccando (0x2e) o le sue schegge volano (0x01)
-static bool SomariaBlock_IsBursting(void) {
-  for (int i = kAncilla_LinkSlots - 1; i >= 0; i--) {
-    if (ancilla_type[i] == 0x2e || ancilla_type[i] == 0x01)
-      return true;
-  }
-  return false;
-}
-
 void LinkItem_CaneOfSomaria() {  // 87aec0
   static const uint8 kRodAnimDelays[] = { 3, 3, 5 };
-  // Y premuto mentre il blocco esplodeva, ancora tenuto
-  static bool pending_press;
   if (!(button_mask_b_y & 0x40)) {
     if (player_on_somaria_platform || is_standing_in_doorway)
       return;
-    // Bastone usato troppo in fretta (patch "cane_somaria_fix" di Conn): finche'
-    // il blocco si spacca o le schegge volano non si crea un altro blocco.
-    // Rispetto alla patch la pressione non va persa: se Y resta tenuto, il
-    // blocco nuovo esce appena le schegge spariscono
-    if (enhanced_features0 & kFeatures0_GameChangingBugFixes) {
-      bool held = joypad1H_last & kJoypadH_Y;
-      if (SomariaBlock_IsBursting()) {
-        pending_press = (pending_press || (filtered_joypad_H & kJoypadH_Y)) && held;
-        return;
-      }
-      if (pending_press) {
-        pending_press = false;
-        if (held && !link_incapacitated_timer && !Link_ItemsBlockedByBossDeath()) {
-          button_mask_b_y |= 0x40;
-          goto pressed;
-        }
-      }
-    }
+    // (the cane can be used again while the old block is breaking and its
+    // shards fly, as in the original game: no wait for the shards)
     if (!CheckYButtonPress())
       return;
-pressed:
     SomariaBlock_RemoveOffscreen();
     int i = kAncilla_LinkSlots - 1;
     bool did_charge_magic = false;
@@ -6380,7 +6358,7 @@ void TileDetect_MainHandler(uint8 item) {  // 87d077
           link_player_handler_state = 0;
         }
       } else if (!Link_PermissionForSloshSounds()) {
-        if ((uint8)overworld_screen_index == 0x70) {
+        if (Link_SwampSteps()) {
           Ancilla_Sfx2_Near(27);
         } else if (link_auxiliary_state == 0) {
           Ancilla_Sfx2_Near(28);
@@ -6392,7 +6370,7 @@ void TileDetect_MainHandler(uint8 item) {  // 87d077
     if (!player_is_indoors && !link_is_in_deep_water && (tiledetect_deepwater & 1)) {
       draw_water_ripples_or_grass = 1;
       if (!Link_PermissionForSloshSounds()) {
-        if ((uint8)overworld_screen_index == 0x70) {
+        if (Link_SwampSteps()) {
           Ancilla_Sfx2_Near(27);
         } else if (link_auxiliary_state == 0) {
           Ancilla_Sfx2_Near(28);

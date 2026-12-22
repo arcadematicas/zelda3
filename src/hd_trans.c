@@ -29,6 +29,7 @@
 #include "hd_light.h"
 #include "assets.h"
 #include "snes/ppu.h"
+#include "overworld.h"
 
 int g_trans_link_dx, g_trans_link_dy;
 
@@ -335,6 +336,8 @@ void HdTrans_OldAreaRender(int width, int height) {
   memcpy(p, mp, sizeof(Ppu));
   for (int i = 0; i < s_old_n; i++)
     p->vram[s_old_words[i]] = s_old.vram[s_old_words[i]];
+  if (s_old.room >= 0)  // its GBA chars too, as the room shown
+    Overworld_GbaDungeonChars(p);
   for (int i = 0; i < 0x100; i++)
     if (s_old_colour[i])
       p->cgram[i] = s_old.cgram[i];

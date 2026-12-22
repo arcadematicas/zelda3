@@ -1146,10 +1146,10 @@ void Garnish_SetY(int k, uint16 y) {
   garnish_y_hi[k] = y >> 8;
 }
 
-// The fairy's harp music (0x1b) starts again: with the GBA minor fixes only
-// if it is not already playing
+// The fairy's harp music (0x1b) starts again: with MiscBugFixes only if it is
+// not already playing
 static bool FairyMusic_ShouldStart(void) {
-  return !(enhanced_features0 & kFeatures0_GbaMinorFixes) || music_unk1 != 0x1b;
+  return !(enhanced_features0 & kFeatures0_MiscBugFixes) || music_unk1 != 0x1b;
 }
 
 void Sprite_WishPond3(int k) {
@@ -2910,21 +2910,19 @@ void Sprite_Zora_Main(int k) {  // 859725
       Sprite_SetY(k, org_y + kSprite_Zora_Surface_XY[GetRandomNumber() & 7]);
       Sprite_Get16BitCoords(k);
       Sprite_CheckTileCollision(k);
-      if (sprite_tiletype == 8) spawn_anyway: {
+      if (sprite_tiletype == 8) {
         sprite_delay_main[k] = 127;
         sprite_ai_state[k]++;
         sprite_flags3[k] |= 0x40;
       } else {
         // In Misery Mire some Zoras are placed in shallow water so they can't spawn
-        // This fixes so they will be able to spawn in shallow water after a delay.
+        // The hidden Zora goes back to its place, out of reach of the arrows.
+        // It comes up only in deep water, as on the SNES and the GBA: coming
+        // up in shallow water after a delay, it surfaced all over the swamp
         if (enhanced_features0 & kFeatures0_GameChangingBugFixes) {
-          if (sprite_tiletype == 9 && sprite_delay_aux2[k] == 1)
-            goto spawn_anyway;
           Sprite_SetX(k, org_x);
           Sprite_SetY(k, org_y);
           sprite_ignore_projectile[k] = 1;
-          if (sprite_delay_aux2[k] == 0)
-            sprite_delay_aux2[k] = 32;
         }
       }
     }
@@ -4536,6 +4534,15 @@ static bool SpriteBomb_Frozen(int k) {
   return false;
 }
 
+// GBA fixes: the lit bomb with frame 1 (the one hidden in a tree after a
+// medallion, see SpriteDraw_AbsorbableTransient) looks like the head of the
+// maiden, with no fuse and no smoke: the one rule for its picture and for
+// the HD fuse (SpawnFuseSmoke) that it must not have
+bool SpriteBomb_GbaMaidenHead(int k) {
+  return (enhanced_features0 & kFeatures0_GbaMinorFixes) && sprite_type[k] == 0x4a &&
+         sprite_C[k] == 1 && sprite_graphics[k] == 1 && main_module_index != 0x1a;
+}
+
 void SpriteBomb_ExplosionIncoming(int k) {  // 85bed3
   if (sprite_E[k])
     sprite_obj_prio[k] |= 48;
@@ -4546,6 +4553,16 @@ void SpriteBomb_ExplosionIncoming(int k) {  // 85bed3
     PrepOamCoordsRet info;
     HdFx_MarkBigBomb((int)(GetOamCurPtr() - oam_buf), k);
     Sprite_DrawMultiple(k, &kBigBombDmd, 1, &info);
+    if (sprite_flags3[k] & 0x10)
+      SpriteDraw_Shadow(k, &info);
+  } else if (SpriteBomb_GbaMaidenHead(k)) {
+    // GBA fixes: frame 1 of the bomb (the one hidden in a tree after a
+    // medallion, see SpriteDraw_AbsorbableTransient) is drawn with char 0x22,
+    // the follower's tile, in the bomb's own colours: there the GBA shows
+    // the head of the maiden instead of the wrong tiles of the SNES
+    static const DrawMultipleData kBombFrame1Dmd = {0, 0, 0x0022, 2};
+    PrepOamCoordsRet info;
+    Sprite_DrawMultiple(k, &kBombFrame1Dmd, 1, &info);
     if (sprite_flags3[k] & 0x10)
       SpriteDraw_Shadow(k, &info);
   } else {
@@ -11385,7 +11402,7 @@ void Sprite_TutorialGuardOrBarrier(int k) {  // 86bffe
   // il soldato aggiunto da LakeClearing (x 0x610, lista in GetOverworldSpritePtr)
   // parla dei tasti come quelli vicino a casa di Link, non come quelli del cancello
   if (BYTE(overworld_area_index) == 0x1b && (sprite_y_lo[k] == 0x50 || sprite_y_lo[k] == 0x90) &&
-      !(g_config.lake_clearing && Sprite_GetX(k) == 0x610)) {
+      !(Overworld_LakeClearingOn() && Sprite_GetX(k) == 0x610)) {
     Sprite_TutorialGuard_ShowMessageOnContact(k, sprite_y_lo[k] == 0x50 ? 0xB2 : 0xB3);
   } else {
     if (Sprite_TutorialGuard_ShowMessageOnContact(k, byte_7E0B69 + 0xf)) {
@@ -11827,6 +11844,14 @@ void Sprite_WishPond2(int k) {  // 86c41d
     Sprite_HappinessPond(k);
 }
 
+// GbaMinorFixes: after a capacity upgrade the GBA gives Link one bomb (0x27)
+// or one arrow (0x43) that rises over him (item receipt method 2: no pose, no
+// message; with method 2 the bomb adds nothing). The item waits in the
+// sprite's subtype2, as on the GBA; 0xff = nothing (refund at the last level).
+static bool HappinessPond_GbaItem(uint8 item) {
+  return (enhanced_features0 & kFeatures0_GbaMinorFixes) && (item == 0x27 || item == 0x43);
+}
+
 void Sprite_HappinessPond(int k) {  // 86c44c
   static const uint8 kHappinessPondCost[4] = {5, 20, 25, 50};
   static const uint8 kHappinessPondCostHex[4] = {5, 0x20, 0x25, 0x50};
@@ -11837,6 +11862,8 @@ void Sprite_HappinessPond(int k) {  // 86c44c
       return;
     if (Sprite_ShowMessageOnContact(k, 0x89) & 0x100) {
       sprite_ai_state[k] = 1;
+      if (enhanced_features0 & kFeatures0_GbaMinorFixes)
+        sprite_subtype2[k] = 0xff;
       Link_ResetProperties_A();
       Ancilla_TerminateSparkleObjects();
       link_direction_facing = 0;
@@ -11936,6 +11963,8 @@ show_later_msg:
     if (i != 8) {
       link_bomb_upgrades = i;
       dialogue_number[0] = link_bomb_filler = kMaxBombsForLevelHex[i];
+      if (enhanced_features0 & kFeatures0_GbaMinorFixes)
+        sprite_subtype2[k] = 0x27;
       Sprite_ShowMessageUnconditional(0x96);
     } else {
       link_rupees_goal += 100;
@@ -11964,6 +11993,11 @@ show_later_msg:
   case 11:
     PaletteFilter_RestoreSP5F();
     Palette_RevertTranslucencySwap();
+    if (HappinessPond_GbaItem(sprite_subtype2[k])) {
+      item_receipt_method = 2;
+      Link_ReceiveItem(sprite_subtype2[k], 0);
+      sprite_subtype2[k] = 0xff;
+    }
     sprite_ai_state[k] = 0;
     sprite_delay_main[k] = 255;
     break;
@@ -11973,6 +12007,8 @@ show_later_msg:
     if (i != 8) {
       link_arrow_upgrades = i;
       dialogue_number[0] = link_arrow_filler = kMaxArrowsForLevelHex[i];
+      if (enhanced_features0 & kFeatures0_GbaMinorFixes)
+        sprite_subtype2[k] = 0x43;
       Sprite_ShowMessageUnconditional(0x97);
     } else {
       link_rupees_goal += 100;
@@ -14657,7 +14693,12 @@ void Sprite_Chimney(int k) {  // 9d858f
     ChimneySmoke_Draw(k);
     if (Sprite_ReturnIfInactive(k))
       return;
+    int ox = Sprite_GetX(k), oy = Sprite_GetY(k);
     Sprite_MoveXY(k);
+    if (HdWorld_SmokeGone(k, ox, oy)) {
+      sprite_state[k] = 0;
+      return;
+    }
     if (!(++sprite_subtype2[k] & 7)) {
       int j = sprite_D[k] & 1;
       sprite_x_vel[k] += j ? -1 : 1;
@@ -15143,6 +15184,17 @@ void Sprite_D6_Ganon(int k) {  // 9d8eb4
 
   Ganon_Draw(k);
   if (sprite_delay_aux1[k]) {
+    // MiscBugFixes: relighting the left torch right after Ganon put it out
+    // starts this flash, and the frame he puts out the right one went by
+    // here: that torch, which has no timer, burned forever. Only a lit torch
+    // is put out (the timers stand still while the game is paused)
+    if (enhanced_features0 & kFeatures0_MiscBugFixes) {
+      const uint16 *torch = &dung_object_tilemap_pos[dung_index_of_torches_start >> 1];
+      if (sprite_delay_aux2[k] == 1 && (torch[1] & 0x8000))
+        Ganon_ExtinguishTorch();
+      else if (sprite_delay_aux2[k] == 16 && (torch[0] & 0x8000))
+        Ganon_ExtinguishTorch_adjust_translucency();
+    }
     sprite_graphics[k] = 15;
     Ganon_EnableInvincibility(k);
     Sprite_CheckDamageToAndFromLink(k);
@@ -19379,10 +19431,10 @@ void Sprite_EvilBarrier(int k) {  // 9df06b
   if (Sprite_ReturnIfInactive(k))
     return;
   // GBA: in the Palace of the Four Swords the sword level does not count
-  // GBA minor fixes: with the cape on or the Cane of Byrna's sparks out the
-  // sword hits it with no shock, as on GBA (0x80f920c)
+  // MiscBugFixes, as in the GBA version: with the cape on or the Cane of
+  // Byrna's sparks out the sword hits it with no shock
   bool shielded = false;
-  if (enhanced_features0 & kFeatures0_GbaMinorFixes) {
+  if (enhanced_features0 & kFeatures0_MiscBugFixes) {
     shielded = link_cape_mode != 0;
     for (int i = 4; i >= 0 && !shielded; i--)
       shielded = ancilla_type[i] == 0x31;
@@ -20826,8 +20878,9 @@ void Sprite_A7_Stalfos(int k) {  // 9e906c
   {
     sprite_x_vel[k] = 1;
     sprite_y_vel[k] = 1;
-    if ((enhanced_features0 & kFeatures0_GbaMinorFixes))
-      sprite_ignore_projectile[k] = 0;
+    // appeared: the weapons hit it again, also when the option was turned off
+    // meanwhile (it is already 0 without the fix above)
+    sprite_ignore_projectile[k] = 0;
     if (Sprite_CheckTileCollision(k)) {
       sprite_state[k] = 0;
       return;
@@ -23766,11 +23819,11 @@ void YellowStalfos_DrawHead(int k, PrepOamCoordsRet *info) {  // 9ec69a
 }
 
 void SpritePrep_Eyegore(int k) {  // 9ec700
-  // Correzioni minori GBA (0x80ef010): la stanza si confronta a 16 bit, cosi'
-  // nella grotta 0x10C (sporgenza della Rocca della Tartaruga, byte basso 12)
-  // restano Eyegore veri invece dei Goriya
-  uint16 t = (enhanced_features0 & kFeatures0_GbaMinorFixes) ? dungeon_room_index2 :
-                                                               BYTE(dungeon_room_index2);
+  // GameChangingBugFixes, as in the GBA version: the room is compared with all
+  // its 16 bits, so the cave 0x10C (the ledge of Turtle Rock, low byte 12) has
+  // real Eyegores instead of Goriyas
+  uint16 t = (enhanced_features0 & kFeatures0_GameChangingBugFixes) ? dungeon_room_index2 :
+                                                                     BYTE(dungeon_room_index2);
   if (t == 12 || t == 27 || t == 75 || t == 107) {
     sprite_B[k]++;
     if (sprite_type[k] == 0x83)
