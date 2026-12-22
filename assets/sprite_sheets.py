@@ -252,7 +252,7 @@ def decode_lang_hud_gfx():
       a = ptr(s)
       sheet = bytearray(get_byte(a + i) for i in range(0x600))
       if lang == 'fr' and s == 8:
-        # the acute accent of "présente" (the SNES font had none): one row
+        # the acute accent of "presente" (the SNES font had none): one row
         # over the first e, apart from "Nintendo" right above, in colour 1
         t = 59 * 24
         sheet[t + 2] |= 0x06
