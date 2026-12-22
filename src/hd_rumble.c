@@ -77,7 +77,9 @@ void HdRumble(int kind) {
     Play(kRumble[kind].strength, kRumble[kind].ms);
 }
 
-void HdRumble_At(int kind, int x, int y) {
+// A rumble from a place: full on Link, weaker and shorter with the distance,
+// nothing far away (bombs, falling rocks and ice, Lanmolas, red Armos Knight, Arrghus)
+static void RumbleAt(int kind, int x, int y) {
   if (!CanRumble(kind))
     return;
   // from Link's middle (his sprite is 16x24 from link_x/y_coord)
@@ -95,11 +97,11 @@ void HdRumble_At(int kind, int x, int y) {
 }
 
 void HdRumble_Sprite(int kind, int k) {
-  HdRumble_At(kind, Sprite_GetX(k) + 8, Sprite_GetY(k) + 8);
+  RumbleAt(kind, Sprite_GetX(k) + 8, Sprite_GetY(k) + 8);
 }
 
 void HdRumble_Ancilla(int kind, int k) {
-  HdRumble_At(kind, Ancilla_GetX(k) + 8, Ancilla_GetY(k) + 8);
+  RumbleAt(kind, Ancilla_GetX(k) + 8, Ancilla_GetY(k) + 8);
 }
 
 // Boss defeat: most bosses explode in sprite state 4; the Armos Knights and

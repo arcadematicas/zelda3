@@ -22,6 +22,7 @@
 #include "hd_icegba.h"
 #include "hd_gbashop.h"
 #include "hd_fspalace.h"
+#include "hd_cave.h"
 #include "hd_fsending.h"
 #include "hd_fx.h"
 #include "hd_pit.h"
@@ -2286,7 +2287,7 @@ void Door_Draw_Helper4(uint8 door_type, uint16 dsto) {
 }
 
 const uint16 *GetRoomDoorInfo(int room) {
-  return FsPalace_DoorInfo(room, HdIce_DoorInfo(room, (uint16 *)(kDungeonRoom + kDungeonRoomDoorOffs[room])));
+  return FsPalace_DoorInfo(room, HdIce_DoorInfo(room, HdCave_DoorInfo(room, (uint16 *)(kDungeonRoom + kDungeonRoomDoorOffs[room]))));
 }
 
 const uint8 *GetRoomHeaderPtr(int room) {
@@ -2298,7 +2299,7 @@ const uint8 *GetDefaultRoomLayout(int i) {
 }
 
 const uint8 *GetDungeonRoomLayout(int i) {
-  return FsPalace_RoomLayout(i, HdIce_RoomLayout(i, kDungeonRoom + kDungeonRoomOffs[i]));
+  return FsPalace_RoomLayout(i, HdIce_RoomLayout(i, HdCave_RoomLayout(i, kDungeonRoom + kDungeonRoomOffs[i])));
 }
 
 static inline void WriteAttr1(int j, uint16 attr) {
@@ -2719,6 +2720,7 @@ void Dungeon_LoadRoom() {  // 81873a
   FsPalace_AddTorches();  // torches of the Palace of the Four Swords
   dung_load_ptr_offs = 0x120;
   GbaShop_AfterRoomDraw();  // tiles of the GBA shop over room 0x10F
+  HdCave_AfterRoomDraw();  // top exit of the cave of hd_cave.c
   FsPalace_AfterRoomDraw();  // tile maps of the Palace of the Four Swords
   g_hd_loaded_room = dungeon_room_index;  // le caselle in dung_bg2 sono ora di questa stanza (HdFx_LoadedRoom)
 }
@@ -4182,6 +4184,7 @@ void Dungeon_LoadDoorAttribute() {  // 81be17
   }
   Dungeon_LoadSingleDoorTileAttribute();
   ChangeDoorToSwitch();
+  HdCave_DoorAttributes();
   FsPalace_AfterDoorAttributes();  // warp doors on the layer Link walks on
   overworld_map_state += 1;
 }
@@ -4387,6 +4390,7 @@ void Dungeon_HandleRoomTags() {  // 81c2fd
       kDungTagroutines[dung_hdr_tag[1]](1);
     else
       FsPalace_RoomTag(1);
+    HdCave_DungeonFrame();
   }
   flag_skip_call_tag_routines = 0;
 }
@@ -8837,6 +8841,8 @@ void Dungeon_LoadEntrance() {  // 82d8b3
     if (dungeon_room_index >= 0x100)
       dung_cur_floor = 0;
   }
+  if (!start)
+    HdCave_OverrideEntrance();
   HdView_RoomEntrance(start ? which_starting_point : which_entrance, start);
   player_oam_x_offset = player_oam_y_offset = 0x80;
   link_direction_mask_a = link_direction_mask_b = 0xf;

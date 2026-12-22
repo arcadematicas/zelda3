@@ -18,8 +18,7 @@ void HdHud_CanTalk(void);
 // buttons in the modern text, the item menu badges): those of the Super
 // Famicom / European controller (Y green, X blue, A red, B yellow), or of the
 // North American one with English (US), French (CA) and Redux (Y and X light
-// lavender, A and B purple), see HdHud_UsController. ch: 'A', 'B', 'X' or 'Y'
-bool HdHud_UsController(void);
+// lavender, A and B purple), see UsController (hd_hud.c). ch: 'A', 'B', 'X' or 'Y'
 uint32 HdHud_ButtonColor(char ch);
 // Counts (arrows, bombs, heart pieces "n/4") with the game's small refill
 // digits: a lone digit large, the digits of longer numbers small. Fills mask

@@ -331,7 +331,8 @@ void HdView_AfterRender(Ppu *ppu, int bri) {
   g_v.bri = bri;
 }
 
-void HdView_ToScene(int *x, int *y) {
+// Point of the window's picture -> point of the game's frame under it
+static void ToScene(int *x, int *y) {
   if (!g_v.on)
     return;
   *x = g_v.x + (*x * 2 + 1) * g_v.w / (2 * g_v.fw);
@@ -403,7 +404,7 @@ void HdView_BeginUi(uint8 *pixels, int pitch) {
     bool hud = g_zenv.ppu->bg3OutHudTop[y] != kNoHud;
     for (int x = 0; x < fw; x++) {
       int sx = x, sy = y;
-      HdView_ToScene(&sx, &sy);
+      ToScene(&sx, &sy);
       // (the interface mixes with the scene as it will be shown)
       uint32 c = HdFx_VeilPixel(g_v.scene[sy * fw + sx], sx, sy);
       row[x] = base[x] = c;

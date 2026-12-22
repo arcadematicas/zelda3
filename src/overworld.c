@@ -25,6 +25,7 @@
 #include "hd_lumber.h"
 #include "hd_gbashop.h"
 #include "hd_fspalace.h"
+#include "hd_cave.h"
 #include "hd_fsending.h"
 
 const uint16 kOverworld_OffsetBaseX[64] = {
@@ -264,7 +265,7 @@ const uint8 *GetMap8toTileAttr() {
 
 // Correzioni minori GBA: blocchi (map16) che la GBA aggiunge allo SNES.
 // Le caselle 8x8 sono quelle della VRAM GBA, nel formato dello SNES
-enum { kMap16_GbaBridge = 0xea8, kMap16_GbaLedge = 0xeac, kMap16_FsWall = 0xead, kMap16_Count = 0xeae };
+enum { kMap16_GbaBridge = 0xea8, kMap16_GbaLedge = 0xeac, kMap16_FsWall = 0xead, kMap16_Count = kMap16_CaveEnd };
 static const uint16 kMap16_GbaExtra[6][4] = {
   // ponticello in rovina dell'area 0x5d (sopra a sinistra, sopra a destra,
   // sotto a sinistra, sotto a destra)
@@ -286,6 +287,7 @@ const uint16 *GetMap16toMap8Table() {
     ext = (uint16 *)malloc(kMap16_Count * 8);
     memcpy(ext, kMap16ToMap8, 0xea8 * 8);
     memcpy(ext + 0xea8 * 4, kMap16_GbaExtra, sizeof(kMap16_GbaExtra));
+    HdCave_MakeMap16(ext);
   }
   return ext;
 }
@@ -401,8 +403,14 @@ static const LakeTile kLakeClearing1b[] = {
 
 enum { kLakeDarkRock = 0x239 };  // small rock: a dark skull in the Dark World
 
+// The option as the game has it now: at the places it changes it stays as they
+// were loaded, whatever the menu or the launcher says (HdMenu_HoldLakeClearing)
+bool Overworld_LakeClearingOn(void) {
+  return g_lake_clearing ? g_lake_clearing == 2 : g_config.lake_clearing;
+}
+
 static void Overworld_LakeClearing(bool live) {
-  if (!g_config.lake_clearing)
+  if (!Overworld_LakeClearingOn())
     return;
   const LakeTile *p;
   int n;
@@ -509,7 +517,7 @@ const uint8 *GetOverworldSpritePtr(int area) {
   // Mappa come A Link Between Worlds: il passaggio nuovo in basso a sinistra
   // dell'area 0x1b lo chiude, finche' piove, un soldato del prologo (0x3f)
   // come quelli della stessa lista: sparisce con loro quando cambia la lista
-  if (g_config.lake_clearing && base == 0 && area == 0x1b) {
+  if (Overworld_LakeClearingOn() && base == 0 && area == 0x1b) {
     static uint8 buf[3 * 32 + 4];
     int n = 0;
     while (src[n] != 0xff && n < 3 * 31)
@@ -811,6 +819,8 @@ void RecoverPositionAfterDrowning() {  // 829583
 void Module0F_SpotlightClose() {  // 829982
   static const uint8 kTab[4] = { 8, 4, 2, 1 };
   Sprite_Main();
+  // (before the circle: at its last step the module is already the next one)
+  bool cave_down = HdCave_WalkDown();
   if (submodule_index == 0)
     Dungeon_PrepExitWithSpotlight();
   else
@@ -826,7 +836,7 @@ void Module0F_SpotlightClose() {  // 829982
 
   int i = link_direction_facing >> 1;
   if (!player_is_indoors)
-    i = (which_entrance == 0x43) ? 1 : 0;
+    i = (which_entrance == 0x43 || cave_down) ? 1 : 0;
 
   link_direction = link_direction_last = kTab[i];
   Link_HandleMovingAnimation_FullLongEntry();
@@ -876,7 +886,7 @@ void OpenSpotlight_Next2() {  // 829a37
     if (dungeon_room_index != 0x20)
       submodule_index = link_direction_facing ? 0xa : 0xb;
 
-    ow_countdown_transition = 16;
+    ow_countdown_transition = HdCave_StepsOut();
     if ((BYTE(ow_entrance_value) | BYTE(big_rock_starting_address)) && HIBYTE(big_rock_starting_address)) { // wtf
       BYTE(door_open_closed_counter) = (big_rock_starting_address & 0x8000) ? 0x18 : 0;
       big_rock_starting_address &= 0x7fff;
@@ -1124,6 +1134,7 @@ bool Overworld_GbaDungeonCharsInRoom(void) {
 }
 
 void Overworld_GbaCharsBeforeRender(Ppu *ppu) {
+  HdCave_CharsBeforeRender(ppu);
   g_gba_bridge_chars = false;
   g_gba_dung_num_chr = 0;
   if (!(enhanced_features0 & kFeatures0_GbaMinorFixes) || ppu->mode != 1)
@@ -1148,6 +1159,7 @@ void Overworld_GbaCharsBeforeRender(Ppu *ppu) {
 }
 
 void Overworld_GbaCharsAfterRender(Ppu *ppu) {
+  HdCave_CharsAfterRender(ppu);
   for (int i = 0; i < g_gba_dung_num_chr; i++)
     memcpy(BridgeChar(ppu, g_gba_dung_chr[i]), kSnesPedestalChar, sizeof(kSnesPedestalChar));
   g_gba_dung_num_chr = 0;
@@ -1163,7 +1175,7 @@ void Overworld_GbaCharsAfterRender(Ppu *ppu) {
 // la lista dell'area era gia' stata letta senza di lui
 static void Overworld_LakeGuard(void) {
   enum { kBlk = 12 << 8 | (57 & 15) << 4 | 1 };  // y 57, x 1 come nella lista
-  if (!g_config.lake_clearing || sram_progress_indicator >= 2 || player_is_indoors ||
+  if (!Overworld_LakeClearingOn() || sram_progress_indicator >= 2 || player_is_indoors ||
       overworld_area_index != 0x1b || BYTE(overworld_screen_index) >= 0x40 || sprite_where_in_overworld[kBlk])
     return;
   sprite_where_in_overworld[kBlk] = 0x3f + 1;
@@ -1172,7 +1184,7 @@ static void Overworld_LakeGuard(void) {
 
 void Module09_00_PlayerControl() {  // 82a53c
   if (!nmi_load_bg_from_vram)
-    Overworld_GbaAddTiles(true), Overworld_LakeClearing(true), Overworld_DarkWorldShopsGba(true), Overworld_FourSwordsPalace(true);
+    Overworld_GbaAddTiles(true), Overworld_LakeClearing(true), Overworld_DarkWorldShopsGba(true), Overworld_FourSwordsPalace(true), HdCave_PlayerControl();
   Overworld_LakeGuard();
   if (!(flag_custom_spell_anim_active | flag_is_link_immobilized | flag_block_link_menu | trigger_special_entrance)) {
     if (filtered_joypad_H & 0x10) {
@@ -2575,8 +2587,9 @@ void LoadOverworldFromDungeon() {  // 82e4a3
   num_memorized_tiles = 0;
 
   // the Palace of the Four Swords has no exit data: back where Link went in
-  if ((dungeon_room_index != 0x104 && dungeon_room_index < 0x180 && dungeon_room_index >= 0x100) || FsPalace_ExitLikeHouse()) {
+  if ((dungeon_room_index != 0x104 && dungeon_room_index < 0x180 && dungeon_room_index >= 0x100) || HdCave_PrepareExit() || FsPalace_ExitLikeHouse()) {
     LoadCachedEntranceProperties();
+    HdCave_AfterExit();
   } else if (FsEnding_LoadExit()) {
     // the places of the palace scenes of the ending (hd_fsending.c)
   } else {
@@ -2790,7 +2803,10 @@ void FluteMenu_LoadTransport() {  // 82ec39
   int k = birdtravel_var1[0];
   WORD(birdtravel_var1[0]) <<= 1;
   // 8 e' anche la Piramide del finale (che non passa dal menu del flauto)
-  if (k == 8 && main_module_index == 14 && (enhanced_features0 & kFeatures0_BirdTravel9))
+  // From the flute map 8 can only be the 9, chosen with the option on: the
+  // trip goes there even if the option is turned off after the choice (the
+  // map no longer checks the number then), so the option can always change
+  if (k == 8 && main_module_index == 14)
     Overworld_LoadBirdTravel9();
   else
     Overworld_LoadBirdTravelPos(k);
@@ -3297,6 +3313,7 @@ void Overworld_DecompressAndDrawAllQuadrants() {  // 82f54a
   Overworld_LakeClearing(false);
   Overworld_DarkWorldShopsGba(false);
   Overworld_FourSwordsPalace(false);
+  HdCave_OverworldTiles(false);
 }
 
 static const uint8 *GetOverworldHibytes(int i) {
@@ -3533,6 +3550,7 @@ uint8 Overworld_ReadTileAttribute(uint16 x, uint16 y) {  // 85faa2
   t |= ((y - overworld_offset_base_y) & overworld_offset_mask_y) << 3;
   int w = HdWorld_WorldTile(x << 3, y);  // mondo unico: fuori dall'area corrente
   int m16 = w >= 0 ? w : dung_bg2[t >> 1];
+  m16 = HdCave_Map16Attr(m16);
   // GbaMinorFixes ledge of the graveyard: attribute of its bottom half
   uint8 rv = m16 == kMap16_GbaLedge ? 0x29 : kSomeTileAttr[m16 == kMap16_FsWall ? 0xa14 : m16];
   // acqua congelata (hd_burn.c): ghiaccio, come in Overworld_GetTileAttributeAtLocation
@@ -4250,6 +4268,8 @@ void Overworld_UseEntrance() {  // 9bbbf4
   if (enhanced_features0 & kFeatures0_MiscBugFixes &&
       link_player_handler_state >= 11 && link_player_handler_state <= 14)
     return;
+  if (HdCave_TryEnter())
+    return;
   uint16 xc = link_x_coord >> 3, yc = link_y_coord + 7;
   uint16 pos = ((yc - overworld_offset_base_y) & overworld_offset_mask_y) * 8 +
     ((xc - overworld_offset_base_x) & overworld_offset_mask_x);
@@ -4747,6 +4767,9 @@ void Overworld_BombTile(int x, int y) {  // 9bc155
 
   int pos = ((y - overworld_offset_base_y & overworld_offset_mask_y) << 3) +
     ((x >> 3) - overworld_offset_base_x & overworld_offset_mask_x);
+
+  if (HdCave_Bomb(x, y))
+    return;
 
   if (follower_indicator == 13)
     goto label_a;

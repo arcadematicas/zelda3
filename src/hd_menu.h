@@ -54,6 +54,7 @@ bool HdMenu_IsOpen();
 uint32 HdMenu_Features0();
 // The options of features0 that keep their state until Link leaves the place
 uint32 HdMenu_HeldFeatures(void);
+void HdMenu_HoldLakeClearing(void);
 void HdMenu_Open();
 void HdMenu_Close();
 // After loading a quick save: the continuous world option as in the save
@@ -74,15 +75,11 @@ void HdMenu_ShowAchievement(const char *name);
 void HdMenu_ShowRAAchievement(const char *title, uint32_t id);
 // Rewind key held (main.c): a card says so while the game goes back
 void HdMenu_SetRewinding(bool on);
-// Suggerimenti dei tasti accesi e disegnabili (solo con le fasce del 16:9 o 16:10)
-bool HdMenu_ButtonHintsOn(void);
 // Link entra da una porta del mondo esterno: se e' la porta principale di un
 // dungeon ne mostra il nome al centro
 void HdMenu_ShowDungeonName(void);
 // Name of dungeon d (cur_palace_index_x2 / 2), NULL out of range
 const char *HdMenu_DungeonName(int d);
-// Scritta del dungeon visibile
-bool HdMenu_FreezeEnemies(void);
 // Dungeon name on the screen (or just removed): the game is paused as for a
 // text message, as on GBA (Module07_Dungeon)
 bool HdMenu_DungeonNamePause(void);

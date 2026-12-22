@@ -22,6 +22,7 @@
 #include "hd_world.h"
 #include "zelda_rtl.h"
 #include "config.h"
+#include "hd_cave.h"
 #include "variables.h"
 #include "features.h"
 #include "assets.h"
@@ -149,11 +150,13 @@ static void FrameCam(int width, int *cam_x, int *cam_y) {
 // luminosita' (INIDISP) restano a g_bright, la pioggia e i lampi del prologo
 // (somma di colori) a OverlayBegin/OverlayBlend
 static bool g_pal_map_on;
+static bool g_pal_map_obj;  // the game changed the sprite palettes too (the whirlpool)
 static int16 g_pal_add[3][32];  // per canale e valore a 5 bit: da aggiungere (0-255)
 static bool g_warp_on;          // specchio in corso in questo frame (HdWorld_WarpBeforeRender)
 
 static void PreparePaletteMap(void) {
   g_pal_map_on = false;
+  g_pal_map_obj = false;
   // Specchio: main_palette_buffer ha ancora i colori del mondo di prima e
   // aux_palette_buffer gia' quelli del mondo nuovo, la differenza non e' un
   // effetto e tingeva le aree vicine (rosso a destra in 18:9). Lo specchio
@@ -214,6 +217,7 @@ static void PreparePaletteMap(void) {
       g_pal_add[k][j] = prev < 0 ? 0 : g_pal_add[k][prev];
   }
   g_pal_map_on = any;
+  g_pal_map_obj = any && end == 0x100;
 }
 
 static inline uint32 Dim(uint32 c) {
@@ -230,6 +234,22 @@ static inline uint32 Dim(uint32 c) {
   if (g_bright >= 15)
     return c;
   return HdFx_DimRgb(c, g_bright);
+}
+
+// The one rule for the sprites the continuous world puts on the screen (the
+// ones drawn by a copy of the PPU past the edge of the area, the remembered
+// enemies, the arrows): the brightness of the screen as the PPU gives it to
+// the real sprites, but the colours changed by the game only when it changes
+// the sprite palettes too (the whirlpool). The flashes and the darkening of
+// the medallions, the bombs and Agahnim change only the background: the
+// Ether balls past the edge of the area came out lighter or darker
+static inline uint32 DimSprite(uint32 c) {
+  if (g_pal_map_on && !g_pal_map_obj) {
+    if (g_bright >= 15)
+      return c;
+    return HdFx_DimRgb(c, g_bright);
+  }
+  return Dim(c);
 }
 
 // Passaggio con mosaico e dissolvenza (aree con la nebbia, come il Bosco
@@ -292,7 +312,6 @@ static int16 g_warp_line_hofs[241];
 static float g_warp_dxf[240]; // shift of each screen row (-127..127, whole pixels), also for the shader
 static int g_warp_white;      // 0-31: quanto il gioco ha aggiunto ai colori
 static int g_warp_floor;      // 0-31: livello sotto cui nessun colore scende
-static bool g_warp_old_world; // prima del cambio: lo schermo mostra il mondo di prima
 static uint16 g_warp_real_pal[256];  // colori di prima dell'animazione
 static uint16 g_warp_cgram[256];     // colori della PPU durante il disegno
 // the colours the PPU drew the frame with (the true ones): the weather layer
@@ -317,6 +336,19 @@ bool HdWorld_WarpShowsOldWorld(void) {
          subsubmodule_index >= 1 && !player_is_indoors && overworld_map_state < 7;
 }
 
+// Single rule for what the continuous world draws: the world on the screen
+// (0 or 0x40) and the area of Link in it. At the start of the mirror warp the
+// game already names the area of the other world while the screen still shows
+// the old one: the animated shore cells of the Dark World neighbours were left
+// out (holes of backdrop colour along the rivers) as of another world
+static int ShownWorld(void) {
+  return (BYTE(overworld_screen_index) & 0x40) ^ (HdWorld_WarpShowsOldWorld() ? 0x40 : 0);
+}
+
+static int ShownArea(void) {
+  return (BYTE(overworld_screen_index) & 0x3f) | ShownWorld();
+}
+
 static bool WarpFiltered(int i) {
   return (i >= 0x20 && i < 0xd8) || (i >= 0xe0 && i < 0xf0);
 }
@@ -327,7 +359,7 @@ void HdWorld_RewindWarpIO(SaveLoadFunc *func, void *ctx) {
 
 void HdWorld_WarpBeforeRender(void) {
   Ppu *ppu = g_zenv.ppu;
-  g_warp_white = g_warp_floor = 0, g_warp_old_world = false;
+  g_warp_white = g_warp_floor = 0;
   g_warp_on = InMirrorWarp();
   memset(g_warp_dxf, 0, sizeof(g_warp_dxf));
   if (!g_warp_on) {
@@ -353,7 +385,6 @@ void HdWorld_WarpBeforeRender(void) {
       }
     }
   }
-  g_warp_old_world = HdWorld_WarpShowsOldWorld();
   // la PPU disegna con i colori veri: quelli di prima, poi quelli nuovi
   const uint16 *real = loaded ? aux_palette_buffer : g_warp_real_pal;
   memcpy(g_warp_cgram, ppu->cgram, sizeof(g_warp_cgram));
@@ -1788,7 +1819,7 @@ static bool LiveShown(int a);
 static bool BgHighAt(int sx, int sy);
 
 static void DrawFrozenEnemies(uint8 *pixels, int pitch, int width, int height, int cam_x, int cam_y) {
-  int cur = BYTE(overworld_screen_index) & 0x7f;
+  int cur = ShownArea();
   for (int a = 0; a < 128; a++) {
     AreaState *st = &g_states[a];
     // l'area di Link si salta: i suoi nemici li disegna il gioco
@@ -1818,7 +1849,7 @@ static void DrawFrozenEnemies(uint8 *pixels, int pitch, int width, int height, i
             continue;  // HUD e sprite veri restano davanti
           if (HdWorld_InsideCurrentArea(cam_x + sx, cam_y + sy) || BgHighAt(sx, sy))
             continue;
-          row[sx] = Dim(c);
+          row[sx] = DimSprite(c);
         }
       }
     }
@@ -2297,7 +2328,8 @@ static bool g_render_all_next, g_render_all;
 static uint32 AreaKey(int head) {
   int a = head & 0x7f;
   bool fixed = ((a == 0x5d || a == 0x14) && (enhanced_features0 & kFeatures0_GbaMinorFixes)) ||
-               (a == 0x18 && (enhanced_features0 & kFeatures0_MiscBugFixes));
+               (a == 0x18 && (enhanced_features0 & kFeatures0_MiscBugFixes)) ||
+               ((a == 0x16 || a == 0x1e) && Overworld_LakeClearingOn());  // doors of hd_cave.c
   return 1u << 31 | (uint32)fixed << 24 | (uint32)sram_progress_indicator << 16 |
          (uint32)save_ow_event_info[head & 0x7f] << 8 | (head & 0x7f);
 }
@@ -2604,8 +2636,11 @@ void HdWorld_LeaveArea(void) {
 // Una volta per frame di gioco: l'area corrente (con le ultime modifiche) e
 // una delle aree del mondo non ancora lette, finche' ci sono tutte
 static void UpdateWorldMap(void) {
-  StoreMap(overworld_screen_index);
-  int world = overworld_screen_index & 0x40;
+  // mirror warp, before the change: the loaded tiles are still the old world's,
+  // not those of the area the game already names
+  if (!HdWorld_WarpShowsOldWorld())
+    StoreMap(overworld_screen_index);
+  int world = ShownWorld();
   for (int sq = 0; sq < 64; sq++) {
     int head = Overworld_AreaHead(sq) | world;
     if (!MapReady(head)) {
@@ -2621,12 +2656,20 @@ static uint16 g_saved_vram[0x8000];
 // Shared by RenderArea and hd_pit.c BuildImage, never nested: both run
 // before the PPU draws, outside SaveMain (which reuses g_saved_ram during
 // HdWorld_TickNeighbors); GetMap, which can run inside them, has its own copy
+static bool g_ram_lent;  // the RAM holds an area or room loaded only for its image
+
+bool HdWorld_RamLent(void) {
+  return g_ram_lent;
+}
+
 void HdWorld_SaveRamVram(void) {
+  g_ram_lent = true;
   memcpy(g_saved_ram, g_ram, sizeof(g_saved_ram));
   memcpy(g_saved_vram, g_zenv.ppu->vram, sizeof(g_saved_vram));
 }
 
 void HdWorld_RestoreRamVram(void) {
+  g_ram_lent = false;
   memcpy(g_ram, g_saved_ram, sizeof(g_saved_ram));
   memcpy(g_zenv.ppu->vram, g_saved_vram, sizeof(g_saved_vram));
 }
@@ -2697,6 +2740,7 @@ static void BuildCanopy(void) {
 static void RenderArea(AreaImage *img, int head) {
   HdWorld_SaveRamVram();
   LoadAreaLikeExit(head);
+  HdCave_Chars(g_zenv.ppu);  // doors of the cave of hd_cave.c
   Overworld_GbaBridgeChars(g_zenv.ppu, head);  // la VRAM si ripristina qui sotto
   DrawLoadedArea(img);
   if (CanopyArea(head))
@@ -2782,8 +2826,7 @@ static int HeadAt(int wx, int wy) {
   if (wx < 0 || wy < 0 || wx >= 4096 || wy >= kWorldBottom)
     return -1;
   // durante lo specchio, prima del cambio, lo schermo mostra il mondo di prima
-  int world = (overworld_screen_index & 0x40) ^ (g_warp_old_world ? 0x40 : 0);
-  return Overworld_AreaHead((wy >> 9) * 8 + (wx >> 9)) | world;
+  return Overworld_AreaHead((wy >> 9) * 8 + (wx >> 9)) | ShownWorld();
 }
 
 int HdWorld_AreaHeadAt(int wx, int wy) {
@@ -2912,6 +2955,10 @@ static void OverlayBegin(OverlayCtx *o, int ext) {
 // Colours the PPU drew the frame with (the mirror swaps them while drawing)
 static const uint16 *DrawnCgram(void) {
   return g_warp_on ? g_warp_drawn_cgram : g_zenv.ppu->cgram;
+}
+
+const uint16 *HdWorld_WarpDrawnColors(void) {
+  return g_warp_on ? g_warp_drawn_cgram : NULL;
 }
 
 static int OverlayColor(const OverlayCtx *o, int sx, int sy) {
@@ -3047,7 +3094,7 @@ static void DrawAnimatedCells(uint8 *pixels, int pitch, int width, int height, i
   LoadedColumns((width - 256) / 2, &in_x0, &in_x1);
   for (int i = 0; i < kMaxImages; i++) {
     AreaImage *img = &g_images[i];
-    if (!img->key || !img->n_anim || ((img->key ^ BYTE(overworld_screen_index)) & 0x40) ||
+    if (!img->key || !img->n_anim || ((img->key ^ ShownWorld()) & 0x40) ||
         img->version != StateVersion(img->key & 0x7f) || img->key != AreaKey(img->key & 0x7f))
       continue;  // vuota, dell'altro mondo, o una versione vecchia dell'area (o di prima di un evento)
     if (img->x + img->size <= cam_x || img->x >= cam_x + width ||
@@ -3970,7 +4017,7 @@ static void PasteSprites(uint8 *pixels, int pitch, int width, const uint32 *pix,
       if (shadow_out && !shadow_out[y * width + x])
         shadow_out[y * width + x] = shadow[y * width + x];  // who casts (HdFx_ShadowMarks)
       if (!covered)
-        row[x] = OverlayBlend(ov, Dim(c & 0x0fffffff), x, y);
+        row[x] = OverlayBlend(ov, DimSprite(c & 0x0fffffff), x, y);
     }
   }
 }
@@ -4734,7 +4781,7 @@ static void LiveRender(LiveArea *la, int width, int height) {
 static void DrawLive(uint8 *pixels, int pitch, int width, int height, const OverlayCtx *ov) {
   if (!LiveVisibleNow())
     return;
-  int cur = BYTE(overworld_screen_index);
+  int cur = ShownArea();
   for (int i = 0; i < kMaxLive; i++) {
     LiveArea *la = &g_live[i];
     if (!la->used || !la->near || la->head == cur || ((la->head ^ cur) & 0x40) || (!la->fresh && !la->drawn))
@@ -4781,7 +4828,7 @@ static void DrawArrowList(uint8 *pixels, int pitch, int width, int height, int c
             uint32 l = dst[sx] >> 24;
             if (!v || l == 2 || l == 4 || l == 6)
               continue;
-            dst[sx] = Dim(Bgr15ToPixel(ppu->cgram[pal + v], 4));
+            dst[sx] = DimSprite(Bgr15ToPixel(ppu->cgram[pal + v], 4));
           }
         }
       }
@@ -4790,7 +4837,7 @@ static void DrawArrowList(uint8 *pixels, int pitch, int width, int height, int c
 }
 
 static void DrawArrows(uint8 *pixels, int pitch, int width, int height, int cam_x, int cam_y) {
-  int cur = BYTE(overworld_screen_index);
+  int cur = ShownArea();
   for (int a = 0; a < 128; a++) {
     AreaState *st = &g_states[a];
     if (st->n_arrows && !((a ^ cur) & 0x40))
@@ -4856,7 +4903,7 @@ static void DrawNeighborCanopy(uint8 *pixels, int pitch, int width, int height, 
                                const OverlayCtx *ov) {
   if (!g_canopy_ready || (ov->on && BYTE(overlay_index) == kCanopyOverlay))
     return;
-  int world = overworld_screen_index & 0x40;
+  int world = ShownWorld();
   if (world || !CanopyArea(kCanopyHead))
     return;
   int ax, ay, as;

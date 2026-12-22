@@ -1348,6 +1348,14 @@ static uint16 *BgEntry(Ppu *ppu, int layer, int x, int y) {
   return &ppu->vram[adr & 0x7fff];
 }
 
+// Entry (x, y) from *row, the 32 entries of the map it is in: found again only
+// every 32 entries (the whole maps are searched every frame)
+static inline uint16 BgRowEntry(Ppu *ppu, int layer, int x, int y, const uint16 **row) {
+  if (!(x & 31))
+    *row = BgEntry(ppu, layer, x, y);
+  return (*row)[x & 31];
+}
+
 // While the bird is on the weathervane the N behind it is missing: the map
 // has one layer for both, and the bird took its place until it was freed. The
 // GBA version has the N on the layer below. As there (MiscBugFixes), the
@@ -1367,10 +1375,13 @@ static void CompassNBehindBird(Ppu *ppu) {
   if (!(enhanced_features0 & kFeatures0_MiscBugFixes) || ppu->mode != 1 || player_is_indoors)
     return;
   const CompassLetter *cl = &kCompassLetter[kCompassW];  // the N is the W turned
+  const uint16 *row = NULL;
   for (int layer = 0; layer < 2; layer++)
     for (int y = 0; y < 64; y++)
       for (int x = 0; x < 64; x++) {
-        int q = 0;
+        if (BgRowEntry(ppu, layer, x, y, &row) != kBirdEntry[0])
+          continue;
+        int q = 1;
         while (q < 4 && *BgEntry(ppu, layer, x + (q & 1), y + (q >> 1)) == kBirdEntry[q])
           q++;
         if (q < 4)
@@ -1397,15 +1408,18 @@ static void CompassToLanguage(Ppu *ppu) {
   int chr = ppu->bgLayer[1].tileAdr;
   struct { uint8 layer, x, y, letter; } found[4];
   int n = 0;
+  const uint16 *row = NULL;
   for (int layer = 0; layer < 2; layer++)
     for (int y = 0; y < 64; y++)
-      for (int x = 0; x < 64; x++)
+      for (int x = 0; x < 64; x++) {
+        uint16 e = BgRowEntry(ppu, layer, x, y, &row);
         for (int letter = 0; letter < kCompassLetters && n < 4; letter++)
-          if (cl->glyph[letter] >= 0 && IsCompassEntry(*BgEntry(ppu, layer, x, y), letter, 0) &&
+          if (cl->glyph[letter] >= 0 && IsCompassEntry(e, letter, 0) &&
               IsCompassEntry(*BgEntry(ppu, layer, x + 1, y), letter, 1) &&
               IsCompassEntry(*BgEntry(ppu, layer, x, y + 1), letter, 2) &&
               IsCompassEntry(*BgEntry(ppu, layer, x + 1, y + 1), letter, 3))
             found[n].layer = layer, found[n].x = x, found[n].y = y, found[n++].letter = letter;
+      }
   if (!n)
     return;
   // four tiles for each letter, among those that no entry of BG1 and BG2

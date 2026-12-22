@@ -27,6 +27,7 @@
 #include "hd_fx.h"
 #include "hd_achieve.h"
 #include "hd_chime.h"
+#include "hd_cave.h"
 static const uint16 kOamGetBufferPos_Tab0[6] = {0x171, 0x201, 0x31, 0xc1, 0x141, 0x1d1};
 static const uint16 kOamGetBufferPos_Tab1[48] = {
    0x30,  0x50,  0x80,  0xb0,  0xe0, 0x110, 0x140, 0x170, 0x1d0, 0x1d4, 0x1dc, 0x1e0, 0x1e4, 0x1ec, 0x1f0, 0x1f8,
@@ -1585,6 +1586,7 @@ void Sprite_CheckAbsorptionByPlayer(int k) {  // 86d116
 void Sprite_HandleAbsorptionByPlayer(int k) {  // 86d13c
   sprite_state[k] = 0;
   int t = sprite_type[k] - 0xd8;
+  HdCave_RupeeTaken(k);
   SpriteSfx_QueueSfx3WithPan(k, kAbsorptionSfx[t]);
   switch(t) {
   case 0:
@@ -1637,6 +1639,15 @@ bool SpriteDraw_AbsorbableTransient(int k, bool transient) {  // 86d22f
     return false;
   if (sort_sprites_setting == 0 && player_is_indoors != 0)
     sprite_obj_prio[k] = 0x30;
+  // Misc bug fixes: with the graphics of a medallion loaded the original left
+  // before the check for a hidden absorbable, so on the first frame after the
+  // spell the one hidden in a tree took a step of its own (up, frame 1), and
+  // the bomb it becomes when Link dashes into the tree kept that frame: a
+  // wrong picture in place of the bomb. The GBA fixes win here: the GBA kept
+  // the step and drew that frame as something else (SpriteBomb_ExplosionIncoming)
+  if (sprite_E[k] != 0 && byte_7E0FC6 >= 3 &&
+      (enhanced_features0 & (kFeatures0_MiscBugFixes | kFeatures0_GbaMinorFixes)) == kFeatures0_MiscBugFixes)
+    return true;
   if (byte_7E0FC6 >= 3)
     return false;
   if (sprite_delay_aux2[k] != 0)
@@ -4324,6 +4335,7 @@ void Dungeon_LoadSprites() {  // 89c290
   sort_sprites_setting = *src++;
   for (int k = 0; *src != 0xff; src += 3)
     k = Dungeon_LoadSingleSprite(k, src) + 1;
+  HdCave_LoadRupees();  // rupees of the cave of hd_cave.c
 }
 
 void Sprite_ManuallySetDeathFlagUW(int k) {  // 89c2f5

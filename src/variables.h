@@ -409,6 +409,8 @@ typedef struct RoomView {
 #define g_world_music_wait (*(uint8*)(g_ram+0x1F5E6))    // continuous world: frames before the new area's music starts (WorldMusic_Step)
 #define g_fs_copy ((uint8*)(g_ram+0x1F5EA))              // 6 bytes, the Link copies of room 0x8A of the Palace of the Four Swords (hd_fspalace.c)
 #define g_fs_blind ((uint8*)(g_ram+0x1F5E7))             // 3 bytes, Blind in the Palace of the Four Swords: heads out, heads that hit him, heads left (hd_fspalace.c)
+#define g_lake_clearing (*(uint8*)(g_ram+0x1F5BD))       // "Map like A Link Between Worlds" as the game has it: 1 off, 2 on, 0 not known (HdMenu_HoldLakeClearing)
+#define g_cave_door (*(uint8*)(g_ram+0x1F5BC))           // door of the cave Link goes through: 1 north, 2 south (hd_cave.c)
 #define ancilla_arr26 ((uint8*)(g_ram+0x1F298))
 #define ancilla_arr25 ((uint8*)(g_ram+0x1F2AC))
 #define ancilla_arr22 ((uint8*)(g_ram+0x1F2C0))

@@ -38,6 +38,7 @@
 #include "hd_chime.h"
 #include "nmi.h"
 #include "hd_fspalace.h"
+#include "hd_cave.h"
 #include "messaging.h"
 
 void ZeldaApuLock();
@@ -82,6 +83,7 @@ typedef struct MenuItem {
 
 // Testi del menu: scritti in italiano, in inglese con le altre lingue
 static const char *Tr(const char *it);
+static bool ButtonHintsOn(void);
 static void UpdateDungeonName(void);
 
 static bool g_menu_open;
@@ -1783,7 +1785,11 @@ static bool LinkInIcePalace(void) {
   return HdFx_GameLoaded() && player_is_indoors && BYTE(cur_palace_index_x2) == 0x12;
 }
 static bool LinkInLakeArea(void) {
-  if (!HdFx_GameLoaded() || player_is_indoors || overworld_screen_index >= 0x80)
+  if (!HdFx_GameLoaded())
+    return false;
+  if (HdCave_LinkAt())  // the cave and its two doors
+    return true;
+  if (player_is_indoors || overworld_screen_index >= 0x80)
     return false;
   uint8 area = overworld_screen_index & ~0x40;
   return area == 0x1b || area == 0x22;
@@ -1792,33 +1798,16 @@ static bool LinkInLakeArea(void) {
 static bool LinkOutdoorsIn(int area) {
   return HdFx_GameLoaded() && !player_is_indoors && overworld_screen_index == area;
 }
-// Bird travel point 9: not while the 9 is the chosen number on the flute map
-// (birdtravel_var1 8; 16 once its place is loaded, FluteMenu_LoadTransport),
-// nor during the trip there, until the bird puts Link down (Ancilla27_Duck)
-static bool LinkFlyingToPoint9(void) {
-  if (main_module_index == 14 && submodule_index == 10)  // (the number is reset in state 1)
-    return overworld_map_state >= 2 && (birdtravel_var1[0] == 8 || birdtravel_var1[0] == 16);
-  if (!HdFx_GameLoaded() || player_is_indoors || overworld_screen_index != 7 || birdtravel_var1[0] != 16)
-    return false;
-  for (int k = 0; k < kAncilla_Slots; k++)
-    if (ancilla_type[k] == 0x27 && ancilla_L[k] && ancilla_step[k])
-      return true;
-  return false;
-}
 // The two Dark World shops as on GBA: the new one of the Village of Outcasts
-// (area 0x58, inside room 0x10F by its door) and the shield shop of room
-// 0x110, outdoors in the areas with a door to it
+// (area 0x58, whose building is drawn with the area, and inside room 0x10F by
+// its door) and the shield shop of room 0x110, only inside: outdoors its door
+// does not change, the room is built when Link goes in
 static bool LinkAtGbaShops(void) {
   if (!HdFx_GameLoaded())
     return false;
   if (player_is_indoors)
     return dungeon_room_index == 0x110 || (dungeon_room_index == 0x10f && g_gba_shop);
-  if (overworld_screen_index == 0x58)
-    return true;
-  for (int i = 0; i < (int)(kOverworld_Entrance_Area_SIZE / 2); i++)
-    if (kOverworld_Entrance_Area[i] == overworld_area_index && kEntranceData_rooms[kOverworld_Entrance_Id[i]] == 0x110)
-      return true;
-  return false;
+  return overworld_screen_index == 0x58;
 }
 // What the scenes of the ending show (captions, credits) is built with each one
 static bool InEnding(void) {
@@ -1873,8 +1862,6 @@ uint32 HdMenu_HeldFeatures(void) {
     held = 0;
   if (LinkInIcePalace())
     held |= kFeatures0_IcePalaceGba;
-  if (LinkFlyingToPoint9())
-    held |= kFeatures0_BirdTravel9;
   if (LinkAtGbaFixes())
     held |= kFeatures0_GbaMinorFixes;
   if (LinkAtGameFixes())
@@ -1882,6 +1869,16 @@ uint32 HdMenu_HeldFeatures(void) {
   if (InEnding())
     held |= kFeatures0_MiscBugFixes;
   return held;
+}
+
+// The same for "Map like A Link Between Worlds", which is not in features0: the
+// game takes the choice only in play and with Link away from the lake and from
+// the cave and its two doors. The state is in its memory, so a quick save made
+// there keeps the one it was made with. From ZeldaRunFrame
+void HdMenu_HoldLakeClearing(void) {
+  bool play = (main_module_index == 7 || main_module_index == 9) && submodule_index == 0;
+  if (!g_lake_clearing || !HdFx_GameLoaded() || (play && !LinkInLakeArea()))
+    g_lake_clearing = g_config.lake_clearing ? 2 : 1;
 }
 
 static void SaveSettings() {
@@ -2246,7 +2243,7 @@ static void AddGfx(int id, int off) {
   case 12: label = "Sfocatura dietro menu e dialoghi", value = YesNo(g_config.fx_menu_blur); break;
   case 13: label = "Ombre di personaggi e nemici", value = YesNo(g_config.fx_sprite_shadows); break;
   case 14: label = "Cerchio di transizione morbido", value = YesNo(g_config.fx_soft_iris); break;
-  case 15: label = "Suggerimenti dei tasti", value = YesNo(HdMenu_ButtonHintsOn()); break;
+  case 15: label = "Suggerimenti dei tasti", value = YesNo(ButtonHintsOn()); break;
   case 16: label = "Acqua e cascate realistiche", value = YesNo(g_config.fx_water); break;
   case 17: label = "Vortici distinti dagli Zora", value = YesNo(g_config.fx_whirlpool); break;
   case 23: label = "Stanza sotto le buche", value = YesNo(g_config.fx_pit); break;
@@ -2385,7 +2382,7 @@ static void BuildItemsRaw(void) {
     AddFeature(kFeatures0_ImprovedDungeonMap);
     AddItem(112, "Mappa dei labirinti moderna", YesNo(g_config.modern_map));
     AddFeature(kFeatures0_ProgressiveMap);
-    AddItem(113, "Mappa come A Link Between Worlds", YesNo(g_config.lake_clearing))->disabled = LinkInLakeArea();
+    AddItem(113, "Mappa come A Link Between Worlds", YesNo(LinkInLakeArea() ? Overworld_LakeClearingOn() : g_config.lake_clearing))->disabled = LinkInLakeArea();
     AddItem(115, "Negozi del Mondo delle Tenebre come su GBA", YesNo(g_config.dark_world_shops_gba))->disabled = LinkAtGbaShops();
     AddItem(117, "Palazzo Quadrispada", YesNo(FsPalace_On()))->disabled = LinkAtFsPalace();
     AddHeader("Dialoghi");
@@ -2707,7 +2704,7 @@ static void Activate(int id, int dir) {
       Font_Load();
       HdWorld_RedrawImages();  // the letters of the weathervane (hud_it.c)
     } else if (id == 113) {
-      // turned off, the lake clearing goes when its area is loaded again
+      // (HdMenu_HoldLakeClearing)
       g_config.lake_clearing = !g_config.lake_clearing;
     } else if (id == 115) {
       // turned off, the shop goes when its area is loaded again
@@ -3452,12 +3449,12 @@ static void DrawInventoryLetterOutlines(Canvas *cv) {
 
 // I suggerimenti stanno nelle fasce del widescreen (16:9, 16:10, 3:2, 18:9): in 4:3 non
 // c'e' posto e coprirebbero il menu o uscirebbero dallo schermo
-bool HdMenu_ButtonHintsOn(void) {
+static bool ButtonHintsOn(void) {
   return g_config.fx_button_hints && g_zenv.ppu->extraLeftRight > 0;
 }
 
 static void DrawButtonHints(Canvas *cv) {
-  if (!HdMenu_ButtonHintsOn() || main_module_index != 14)
+  if (!ButtonHintsOn() || main_module_index != 14)
     return;
   // il tasto della mappa e' X, oppure Select se a X e' assegnato un oggetto
   int map_btn = hud_cur_item_x != 0 ? kBtn_Select : kBtn_X;
@@ -3816,12 +3813,12 @@ static void UpdateDungeonName(void) {
   }
 }
 
-bool HdMenu_FreezeEnemies(void) {
+static bool DungeonNameArmed(void) {
   return g_dungeon_name && g_dungeon_name_armed && main_module_index == 7;
 }
 
 static bool DungeonNameVisible(void) {
-  return HdMenu_FreezeEnemies() && submodule_index == 0 && (INIDISP_copy & 0x8f) == 0x0f;
+  return DungeonNameArmed() && submodule_index == 0 && (INIDISP_copy & 0x8f) == 0x0f;
 }
 
 // As on GBA the name is a message (module 0x0E, submodule 2): while it shows,

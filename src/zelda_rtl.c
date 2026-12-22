@@ -174,6 +174,7 @@ float g_interp_alpha = 1.0f;
 extern int g_lamp_cone_idx;
 
 #include "hd_world.h"
+#include "hd_cave.h"
 #include "hd_burn.h"
 #include "hd_trans.h"
 #include "hd_triforce.h"
@@ -1552,6 +1553,7 @@ static void ZeldaDrawPpuFrameWith(uint8 *pixel_buffer, size_t pitch, uint32 rend
   // GBA night: over the finished picture (the old renderer mixes it itself)
   HdFx_VeilBeforeRender(g_zenv.ppu, frame_w, height, (render_flags & kPpuRenderFlags_NewRenderer) &&
                         PpuGetCurrentRenderScale(g_zenv.ppu, render_flags) == 1);
+  HdCave_ColorBeforeLines(g_zenv.ppu);
   HdTrans_OldAreaRender(frame_w, height);
   HdWorld_WarpLine(0);
   for (int i = 0; i <= height; i++) {
@@ -1575,6 +1577,7 @@ static void ZeldaDrawPpuFrameWith(uint8 *pixel_buffer, size_t pitch, uint32 rend
     HdWorld_WarpLine(i + 1);
   }
   HdTrans_OldAreaComposite(pixel_buffer, (int)pitch, frame_w, height);
+  HdCave_ColorAfterLines(g_zenv.ppu);
   HdFx_GreyAfterRender(g_zenv.ppu);
   HdFx_VeilAfterRender(g_zenv.ppu);
   HdTri_AfterRender(g_zenv.ppu);
@@ -2402,6 +2405,18 @@ static void Rewind_MakePatch(ByteArray *out, const uint8 *old, const uint8 *now,
   size_t words = size / 4, i = 0, last = 0;
   const uint32 *o = (const uint32 *)old, *n = (const uint32 *)now;
   while (i < words) {
+    // most of the state stays the same from one frame to the next: 16 words at
+    // a time while they are all equal
+    while (i + 16 <= words) {
+      uint32 diff = 0;
+      for (int k = 0; k < 16; k++)
+        diff |= o[i + k] ^ n[i + k];
+      if (diff)
+        break;
+      i += 16;
+    }
+    if (i >= words)
+      break;
     if (o[i] == n[i]) {
       i++;
       continue;
@@ -2701,6 +2716,11 @@ bool ZeldaRunFrame(int inputs) {
         EmuSyncMemoryRegion(&g_ram[kRam_BugsFixed], 1);
         StateRecorder_RecordPatchByte(&state_recorder, kRam_BugsFixed, &g_ram[kRam_BugsFixed], 1);
       }
+
+      uint8 lake = g_lake_clearing;
+      HdMenu_HoldLakeClearing();
+      if (g_lake_clearing != lake)
+        StateRecorder_RecordPatchByte(&state_recorder, 0x1F5BD, &g_lake_clearing, 1);
 
       uint32 wanted = WantedFeatures();
       if (enhanced_features0 != wanted) {
