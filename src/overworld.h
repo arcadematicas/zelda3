@@ -154,6 +154,7 @@ void Overworld_GetPitDestination();
 bool Overworld_IsSkyPit(uint16 px, uint16 py, uint16 map8);
 bool Overworld_FallsIntoSky(void);
 bool Overworld_LinkOnSky(void);
+bool Overworld_LakeClearingOn(void);
 void Overworld_UseEntrance();
 uint16 Overworld_ToolAndTileInteraction(uint16 x, uint16 y);
 // Secret dig spot found by the last shovel dig: 0 none, else the rupee type

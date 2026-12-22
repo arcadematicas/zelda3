@@ -1708,6 +1708,17 @@ bool HdInv_MiniMapOn(void) {
   return g_config.modern_map && MapAvailable() && !DungeonMap_InBossRoom();
 }
 
+// A coordinate of Link inside the room that starts at org, in pixels of the
+// map. In a doorway the middle of his body is already past the edge of the
+// room, or not yet in the new one: it stays at that edge (wrapped with & 0x1ff
+// his spot jumped to the opposite side of the room)
+static float MiniMapSpot(uint16 pos, int org) {
+  int d = (int16)(pos - org);
+  if (d < -128 || d >= 512 + 128)  // coordinates of another place
+    d &= 0x1ff;
+  return IntMin(IntMax(d, 0), 511) / 32.0f;
+}
+
 void HdInv_DrawMiniMap(uint8 *pixels, int pitch, int width, int height, int scale, int bri,
                        int edge_r, int edge_b, int drop) {
   // Falling through a pit the game takes Link to the room below as he
@@ -1717,6 +1728,7 @@ void HdInv_DrawMiniMap(uint8 *pixels, int pitch, int width, int height, int scal
   static int s_floor, s_col, s_row;
   static float s_lx, s_ly;
   static uint16 s_room;
+  static uint8 s_quads;
   static bool s_valid, s_saw_black;
   if (!HdInv_MiniMapOn() || bri <= 0)
     return;
@@ -1726,15 +1738,20 @@ void HdInv_DrawMiniMap(uint8 *pixels, int pitch, int width, int height, int scal
     s_saw_black = false;
   else if (light < 0.03f)
     s_saw_black = true;
-  if (!(falling && !s_saw_black && s_valid)) {
+  // Going out of the dungeon (module 15, the circle closes) the game has
+  // already flipped Link's quadrant to the far half of the room: the mini map
+  // stays as it was
+  bool leaving = main_module_index == 15 && s_room == dungeon_room_index;
+  if (!(s_valid && (leaving || (falling && !s_saw_black)))) {
     int c, r, f;
     if (!DungeonMap_LinkRoomAnyFloor(&f, &c, &r))
       return;
     s_floor = f, s_col = c, s_row = r, s_room = dungeon_room_index, s_valid = true;
+    s_quads = Dungeon_LinkQuadrantFlags();
     // Link's spot on the 80x80 floor: a pixel of the map is 32 of the room
     // (512 pixels), taken at the middle of his body
-    s_lx = c * 16 + ((link_x_coord + 8) & 0x1ff) / 32.0f;
-    s_ly = r * 16 + ((link_y_coord + 12) & 0x1ff) / 32.0f;
+    s_lx = c * 16 + MiniMapSpot(link_x_coord + 8, (s_room & 15) * 512);
+    s_ly = r * 16 + MiniMapSpot(link_y_coord + 12, (s_room >> 4 & 31) * 512);
   }
   int floor = s_floor;
   float lx = s_lx, ly = s_ly;
@@ -1790,7 +1807,7 @@ void HdInv_DrawMiniMap(uint8 *pixels, int pitch, int width, int height, int scal
   // (Module07_07_0F_FallingFadeIn), here it is only drawn as visited
   uint16 *info = &save_dung_info[s_room];
   uint16 info_org = *info;
-  *info |= Dungeon_LinkQuadrantFlags();
+  *info |= s_quads;
   DrawFloorMapZ(floor, ox, oy, kMiniZoom, false);
   *info = info_org;
   // Link: a dot of 2x2 with a dark edge, white and yellow in turn

@@ -34,6 +34,7 @@
 #include "hd_chime.h"
 #include "nmi.h"
 #include "hd_fspalace.h"
+#include "hd_cave.h"
 #include "messaging.h"
 
 void ZeldaApuLock();
@@ -1733,7 +1734,11 @@ static bool LinkInIcePalace(void) {
   return HdFx_GameLoaded() && player_is_indoors && BYTE(cur_palace_index_x2) == 0x12;
 }
 static bool LinkInLakeArea(void) {
-  if (!HdFx_GameLoaded() || player_is_indoors || overworld_screen_index >= 0x80)
+  if (!HdFx_GameLoaded())
+    return false;
+  if (HdCave_LinkAt())  // the cave and its two doors
+    return true;
+  if (player_is_indoors || overworld_screen_index >= 0x80)
     return false;
   uint8 area = overworld_screen_index & ~0x40;
   return area == 0x1b || area == 0x22;
@@ -1813,6 +1818,16 @@ uint32 HdMenu_HeldFeatures(void) {
   if (InEnding())
     held |= kFeatures0_MiscBugFixes;
   return held;
+}
+
+// The same for "Map like A Link Between Worlds", which is not in features0: the
+// game takes the choice only in play and with Link away from the lake and from
+// the cave and its two doors. The state is in its memory, so a quick save made
+// there keeps the one it was made with. From ZeldaRunFrame
+void HdMenu_HoldLakeClearing(void) {
+  bool play = (main_module_index == 7 || main_module_index == 9) && submodule_index == 0;
+  if (!g_lake_clearing || !HdFx_GameLoaded() || (play && !LinkInLakeArea()))
+    g_lake_clearing = g_config.lake_clearing ? 2 : 1;
 }
 
 static void SaveSettings() {
@@ -2224,7 +2239,7 @@ static void BuildItemsRaw(void) {
     AddFeature(kFeatures0_ImprovedDungeonMap);
     AddItem(112, "Mappa dei labirinti moderna", YesNo(g_config.modern_map));
     AddFeature(kFeatures0_ProgressiveMap);
-    AddItem(113, "Mappa come A Link Between Worlds", YesNo(g_config.lake_clearing))->disabled = LinkInLakeArea();
+    AddItem(113, "Mappa come A Link Between Worlds", YesNo(LinkInLakeArea() ? Overworld_LakeClearingOn() : g_config.lake_clearing))->disabled = LinkInLakeArea();
     AddItem(115, "Negozi del Mondo delle Tenebre come su GBA", YesNo(g_config.dark_world_shops_gba))->disabled = LinkAtGbaShops();
     AddItem(117, "Palazzo Quadrispada", YesNo(FsPalace_On()))->disabled = LinkAtFsPalace();
     AddHeader("Dialoghi");
@@ -2485,7 +2500,7 @@ static void Activate(int id, int dir) {
       Font_Load();
       HdWorld_RedrawImages();  // the letters of the weathervane (hud_it.c)
     } else if (id == 113) {
-      // turned off, the lake clearing goes when its area is loaded again
+      // (HdMenu_HoldLakeClearing)
       g_config.lake_clearing = !g_config.lake_clearing;
     } else if (id == 115) {
       // turned off, the shop goes when its area is loaded again

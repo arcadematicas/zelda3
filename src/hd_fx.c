@@ -13,6 +13,7 @@
 #include "variables.h"
 #include "snes/ppu.h"
 #include "hd_world.h"
+#include "hd_cave.h"
 #include "overworld.h"
 #include "hd_burn.h"
 #include "hd_water.h"
@@ -3740,6 +3741,13 @@ bool HdFx_FadeActive(void) {
 // Colore i della palette pal (main_palette_buffer o la CGRAM) come lo vede
 // la PPU nel disegno: durante la dissolvenza quello vero per il fondale
 uint16 HdFx_RealBg(const uint16 *pal, int i) {
+  if (i == kHdCave_DarkColor)  // unused by the game: the hole of hd_cave.c
+    return HdCave_DarkColor(HdFx_RealBg(pal, kHdCave_RockColor));
+  // An area loaded only to make its image (continuous world) has its own true
+  // colours: made during the mirror warp, or a fade, it got those of the area
+  // of Link and kept them (white hedges at the Palace of Darkness)
+  if (pal == main_palette_buffer && HdWorld_RamLent())
+    return pal[i];
   // Single rule for the mirror warp too: the effects (HD water, lights, pits)
   // read the colours drawn, not the whitened palette (the Dark World shore
   // lost its HD look as soon as the warp began to fade to white)

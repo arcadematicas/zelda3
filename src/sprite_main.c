@@ -11402,7 +11402,7 @@ void Sprite_TutorialGuardOrBarrier(int k) {  // 86bffe
   // il soldato aggiunto da LakeClearing (x 0x610, lista in GetOverworldSpritePtr)
   // parla dei tasti come quelli vicino a casa di Link, non come quelli del cancello
   if (BYTE(overworld_area_index) == 0x1b && (sprite_y_lo[k] == 0x50 || sprite_y_lo[k] == 0x90) &&
-      !(g_config.lake_clearing && Sprite_GetX(k) == 0x610)) {
+      !(Overworld_LakeClearingOn() && Sprite_GetX(k) == 0x610)) {
     Sprite_TutorialGuard_ShowMessageOnContact(k, sprite_y_lo[k] == 0x50 ? 0xB2 : 0xB3);
   } else {
     if (Sprite_TutorialGuard_ShowMessageOnContact(k, byte_7E0B69 + 0xf)) {

@@ -50,6 +50,7 @@ bool HdMenu_IsOpen();
 uint32 HdMenu_Features0();
 // The options of features0 that keep their state until Link leaves the place
 uint32 HdMenu_HeldFeatures(void);
+void HdMenu_HoldLakeClearing(void);
 void HdMenu_Open();
 void HdMenu_Close();
 // After loading a quick save: the continuous world option as in the save

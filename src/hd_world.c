@@ -22,6 +22,7 @@
 #include "hd_world.h"
 #include "zelda_rtl.h"
 #include "config.h"
+#include "hd_cave.h"
 #include "variables.h"
 #include "features.h"
 #include "assets.h"
@@ -2327,7 +2328,8 @@ static bool g_render_all_next, g_render_all;
 static uint32 AreaKey(int head) {
   int a = head & 0x7f;
   bool fixed = ((a == 0x5d || a == 0x14) && (enhanced_features0 & kFeatures0_GbaMinorFixes)) ||
-               (a == 0x18 && (enhanced_features0 & kFeatures0_MiscBugFixes));
+               (a == 0x18 && (enhanced_features0 & kFeatures0_MiscBugFixes)) ||
+               ((a == 0x16 || a == 0x1e) && Overworld_LakeClearingOn());  // doors of hd_cave.c
   return 1u << 31 | (uint32)fixed << 24 | (uint32)sram_progress_indicator << 16 |
          (uint32)save_ow_event_info[head & 0x7f] << 8 | (head & 0x7f);
 }
@@ -2654,12 +2656,20 @@ static uint16 g_saved_vram[0x8000];
 // Shared by RenderArea and hd_pit.c BuildImage, never nested: both run
 // before the PPU draws, outside SaveMain (which reuses g_saved_ram during
 // HdWorld_TickNeighbors); GetMap, which can run inside them, has its own copy
+static bool g_ram_lent;  // the RAM holds an area or room loaded only for its image
+
+bool HdWorld_RamLent(void) {
+  return g_ram_lent;
+}
+
 void HdWorld_SaveRamVram(void) {
+  g_ram_lent = true;
   memcpy(g_saved_ram, g_ram, sizeof(g_saved_ram));
   memcpy(g_saved_vram, g_zenv.ppu->vram, sizeof(g_saved_vram));
 }
 
 void HdWorld_RestoreRamVram(void) {
+  g_ram_lent = false;
   memcpy(g_ram, g_saved_ram, sizeof(g_saved_ram));
   memcpy(g_zenv.ppu->vram, g_saved_vram, sizeof(g_saved_vram));
 }
@@ -2730,6 +2740,7 @@ static void BuildCanopy(void) {
 static void RenderArea(AreaImage *img, int head) {
   HdWorld_SaveRamVram();
   LoadAreaLikeExit(head);
+  HdCave_Chars(g_zenv.ppu);  // doors of the cave of hd_cave.c
   Overworld_GbaBridgeChars(g_zenv.ppu, head);  // la VRAM si ripristina qui sotto
   DrawLoadedArea(img);
   if (CanopyArea(head))
