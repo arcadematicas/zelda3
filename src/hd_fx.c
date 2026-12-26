@@ -1370,7 +1370,7 @@ static void SpawnWhirlpoolSparkles() {
 // blue) the glow is blue with blue-white sparks, in the dungeons (yellow
 // tiles) golden. Drawn on the frame (no sprites), only behind the sprites
 
-enum { kMaxPortals = 8 };
+enum { kMaxPortals = 32 };
 static int g_portal_x[kMaxPortals], g_portal_y[kMaxPortals];  // world center
 static int g_num_portals;
 static bool g_portals_gold;  // dungeon warp tiles
@@ -1395,6 +1395,17 @@ static bool DungWarpCell(int ox, int oy, int col, int row) {
          attributes_for_tile[dung_bg2[i] & 0x3ff] == 0x4b || attributes_for_tile[dung_bg1[i] & 0x3ff] == 0x4b;
 }
 
+// Top-left cell of a 16x16 warp tile: an even number of warp cells before it on
+// its row and on its column (two warp tiles can touch each other)
+static bool DungWarpCorner(int ox, int oy, int col, int row) {
+  int left = 0, up = 0;
+  while (left < col && DungWarpCell(ox, oy, col - left - 1, row))
+    left++;
+  while (up < row && DungWarpCell(ox, oy, col, row - up - 1))
+    up++;
+  return !((left | up) & 1);
+}
+
 // Dungeon warp tiles near the screen: top-left cell of each block
 static void FindDungeonPortals(int cam_x, int cam_y, int ext, int width, int height) {
   int ox, oy;
@@ -1407,7 +1418,7 @@ static void FindDungeonPortals(int cam_x, int cam_y, int ext, int width, int hei
       int wx = ox + col * 8;
       if (wx < cam_x - ext - 16 || wx > cam_x - ext + width + 16 || !DungWarpCell(ox, oy, col, row))
         continue;
-      if ((col > 0 && DungWarpCell(ox, oy, col - 1, row)) || (row > 0 && DungWarpCell(ox, oy, col, row - 1)))
+      if (!DungWarpCorner(ox, oy, col, row))
         continue;
       g_portal_x[g_num_portals] = wx + 8, g_portal_y[g_num_portals] = wy + 8;
       g_num_portals++;
