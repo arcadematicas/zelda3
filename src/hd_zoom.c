@@ -31,9 +31,10 @@ static struct {
   int x, y;             // frame inside the picture
   bool placed;
   int nx, ny;           // the frame in the world
-  int cx, cy;           // point of the frame in the middle of the picture
+  int cx, cy;           // Link in the frame, the picture is around him
   int pw, ph;           // size of the picture placed last
   int bias_x, bias_y;
+  int area;             // of the draw before
 } g_z;
 
 bool g_zoom_rec;
@@ -43,24 +44,23 @@ void HdZoom_Key(int dir) {
   g_z.dir = dir;
 }
 
-// Mirror and warp tiles: the picture stays as large as it was, with the waves
-// and the white over all of it (HdWorld_WarpPost)
+// Mirror, warp tiles and whirlpools: the picture stays as large as it was, with
+// the waves and the white (HdWorld_WarpPost) or the squares and the blue
+// (HdFx_Mosaic, PreparePaletteMap in hd_world.c) over all of it
 static bool InWarp(void) {
-  return main_module_index == 9 && (submodule_index == 0x23 || submodule_index == 0x2c);
+  return main_module_index == 9 && (submodule_index == 0x23 || submodule_index == 0x2c || HdWorld_InWhirlpool());
 }
 
 static bool WorldShown(void) {
   return HdWorld_Active() && g_view_valid && !HdFx_EndingScene() && !player_is_indoors &&
-         (g_zenv.ppu->renderFlags & kPpuRenderFlags_NewRenderer) &&
-         // whirlpool: its squares are made for the game's screen
-         !(main_module_index == 9 && submodule_index == 0x2e);
+         (g_zenv.ppu->renderFlags & kPpuRenderFlags_NewRenderer);
 }
 
-// Scenes the zoom stays in; in the others (death, arrival with the Ocarina)
-// the view goes back to Link
+// Scenes the zoom stays in (menus and the trip with the Ocarina too); in the
+// others (death) the view goes back to Link
 static bool Stays(void) {
   int m = main_module_index;
-  return m == 9 || m == 15 || m == 16 || (m == 14 && submodule_index != 10);
+  return m == 9 || m == 14 || m == 15 || m == 16;
 }
 
 void HdZoom_BeforeDraw(double seconds, int fw, int fh, int *w, int *h) {
@@ -81,6 +81,13 @@ void HdZoom_BeforeDraw(double seconds, int fw, int fh, int *w, int *h) {
   if (limit < base)
     limit = base;
   bool locked = InWarp() && g_z.was && g_z.shown >= base;
+  // the whirlpool or the bird has just carried Link away (the screen is all
+  // blue or black): the limits and the place there count at once, without
+  // sliding
+  int area = BYTE(overworld_screen_index);
+  if ((HdWorld_InWhirlpool() || HdWorld_InFluteArrival()) && area != g_z.area)
+    locked = g_z.was = g_z.placed = false;
+  g_z.area = area;
   if (g_z.dir && main_module_index == 9 && !locked) {
     // from the limit of the area the other key answers at once
     float t = g_z.target > limit ? limit : g_z.target;
@@ -146,6 +153,15 @@ static int Slide(int at, int to, int grown) {
   return abs(d) <= m ? to : at + (d > 0 ? m : -m);
 }
 
+// The point of the frame in the middle of the picture: from the middle of the
+// frame, where it is without zoom, to Link (at), little by little up to twice
+// the size. On Link from the start, the view ran to him in five frames and
+// stopped dead
+static int Middle(int at, int n) {
+  float t = HdFx_Clamp01(log2f((float)g_z.h / g_z.fh));
+  return n / 2 + (int)floorf((at - n / 2) * t * t * (3 - 2 * t) + 0.5f);
+}
+
 void HdZoom_Place(int nx, int ny, int cx, int cy) {
   if (!g_z.big)
     return;
@@ -156,6 +172,7 @@ void HdZoom_Place(int nx, int ny, int cx, int cy) {
     cy = g_z.placed ? g_z.cy : g_z.fh / 2;
   }
   g_z.cx = cx, g_z.cy = cy;
+  cx = Middle(cx, g_z.fw), cy = Middle(cy, g_z.fh);
   HdWorld_ZoomBorders(ny + cy, w, h, &x0, &y0, &x1, &y1);
   // the frame of the game is always whole inside the picture
   int x = Clamp(nx - Fit(nx + cx, w, x0, x1), 0, w - g_z.fw);

@@ -4133,6 +4133,70 @@ static inline bool MosaicKeeps(uint32 c, int x, int y, int width) {
   return HdFx_IsHudOrSprite(c);
 }
 
+static bool MosaicZoomed(void) {
+  return HdZoom_Big() && HdWorld_InWhirlpool() && MosaicActive();
+}
+
+static int g_mosaic_ppu = -1;  // mosaicEnabled put aside
+
+void HdFx_MosaicBeforeRender(Ppu *ppu) {
+  g_mosaic_ppu = -1;
+  if (MosaicZoomed())
+    g_mosaic_ppu = ppu->mosaicEnabled, ppu->mosaicEnabled = 0;
+}
+
+void HdFx_MosaicAfterRender(Ppu *ppu) {
+  if (g_mosaic_ppu >= 0)
+    ppu->mosaicEnabled = g_mosaic_ppu;
+  g_mosaic_ppu = -1;
+}
+
+typedef struct MosaicJob {
+  uint8 *pixels;
+  int pitch, width, height;
+  float size, x0, y0;  // side of the squares, corner of the first one
+} MosaicJob;
+
+static int MosaicEdge(float at, int i, float size, int end) {
+  return IntMin(IntMax((int)ceilf(at + i * size - 0.5f), 0), end);
+}
+
+// One row of squares each: the first pixel of the scenery gives the colour
+static void MosaicSquares(void *ctx, int part, int begin, int end) {
+  const MosaicJob *j = (const MosaicJob *)ctx;
+  for (int r = begin; r < end; r++) {
+    int y0 = MosaicEdge(j->y0, r, j->size, j->height), y1 = MosaicEdge(j->y0, r + 1, j->size, j->height);
+    for (int i = 0, x0 = 0; x0 < j->width; i++) {
+      int x1 = MosaicEdge(j->x0, i + 1, j->size, j->width);
+      bool found = false;
+      uint32 c = 0;
+      for (int y = y0; y < y1 && !found; y++) {
+        const uint32 *row = (const uint32 *)(j->pixels + y * j->pitch);
+        for (int x = x0; x < x1 && !found; x++)
+          if (!MosaicKeeps(row[x], x, y, j->width))
+            c = row[x], found = true;
+      }
+      for (int y = y0; y < y1 && found; y++) {
+        uint32 *row = (uint32 *)(j->pixels + y * j->pitch);
+        for (int x = x0; x < x1; x++)
+          if (!MosaicKeeps(row[x], x, y, j->width))
+            row[x] = c;
+      }
+      x0 = x1;
+    }
+  }
+}
+
+static void MosaicZoom(uint8 *pixels, int pitch, int width, int height) {
+  int fx, fy, fw, fh, m = g_zenv.ppu->mosaicSize;
+  HdZoom_Frame(&fx, &fy, &fw, &fh);
+  float k = (float)height / fh;
+  // the grid of the PPU: from the left of its 256 columns, one line up
+  int left = ((fw - 256) / 2) % m;
+  MosaicJob j = { pixels, pitch, width, height, m * k, (left ? left - m : 0) * k, -k };
+  HdPar_For(MosaicSquares, &j, (int)ceilf((height + k) / j.size));
+}
+
 void HdFx_Mosaic(uint8 *pixels, int pitch, int width, int height) {
   // mosaico del gioco (mulinello, specchio nei labirinti): la PPU sgrana gli
   // sfondi, ma acqua e luci HD sono disegnate dopo, pixel per pixel. Si
@@ -4142,6 +4206,10 @@ void HdFx_Mosaic(uint8 *pixels, int pitch, int width, int height) {
   int m = ppu->mosaicSize;
   if (!MosaicActive()) {
     g_mosaic_keep_valid = false;
+    return;
+  }
+  if (MosaicZoomed()) {
+    MosaicZoom(pixels, pitch, width, height);
     return;
   }
   int ext = (width - 256) / 2;

@@ -7,6 +7,10 @@
 
 // Attivo in questo frame (all'esterno, nel Mondo della Luce o delle Tenebre)
 bool HdWorld_Active(void);
+// Whirlpool trip (Module09_2E_Whirlpool), from the first blue to the last
+bool HdWorld_InWhirlpool(void);
+// Arrival with the Ocarina, from when the new area is loaded
+bool HdWorld_InFluteArrival(void);
 // Mirror and warp tiles: the area number changes as soon as they start, but
 // the screen shows the world left behind until the new one is drawn
 bool HdWorld_WarpShowsOldWorld(void);

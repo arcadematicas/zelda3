@@ -269,6 +269,11 @@ float HdFx_WhiteFloor(void);
 // Mosaico del gioco anche sulle aggiunte HD (stessi quadrati della PPU);
 // HdFx_MosaicBeforeEffects notes the game's sprites and HUD before the HD
 // effects, so the sharp HD drops and sparks are broken up as well
+// Zoomed out in a whirlpool the squares are as many times larger as the picture
+// (on the screen the same): the PPU draws the frame whole (Before/AfterRender)
+// and HdFx_Mosaic makes them all
+void HdFx_MosaicBeforeRender(Ppu *ppu);
+void HdFx_MosaicAfterRender(Ppu *ppu);
 void HdFx_MosaicBeforeEffects(uint8 *pixels, int pitch, int width, int height);
 void HdFx_Mosaic(uint8 *pixels, int pitch, int width, int height);
 // Cielo e nuvole dietro la Piramide e sul Monte della Morte: lo shader non li dipinge

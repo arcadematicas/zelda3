@@ -1573,6 +1573,7 @@ static void ZeldaDrawPpuFrameWith(uint8 *pixel_buffer, size_t pitch, uint32 rend
   HdWorld_BeforeRender(frame_w, height);
   // specchio: la PPU disegna senza onda e con i colori veri (vedi hd_world.c)
   HdWorld_WarpBeforeRender();
+  HdFx_MosaicBeforeRender(g_zenv.ppu);
   // dissolvenze delle palette: lo stesso per il fondale (vedi hd_fx.c)
   HdFx_FadeBeforeRender(g_zenv.ppu);
   // sharp Triforce: its sprites left out of the frame and measured
@@ -1621,6 +1622,7 @@ static void ZeldaDrawPpuFrameWith(uint8 *pixel_buffer, size_t pitch, uint32 rend
   HdTri_AfterRender(g_zenv.ppu);
   HdView_AfterRender(g_zenv.ppu, bri_post ? screen_bri : 15);
   HdWorld_WarpAfterRender();
+  HdFx_MosaicAfterRender(g_zenv.ppu);
   HdFx_FadeAfterRender(g_zenv.ppu);
   if (g_zenv.ppu->bg3MaxDigits)
     g_zenv.ppu->cgram[0x10] = cg10;

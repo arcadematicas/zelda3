@@ -56,20 +56,18 @@ static bool FeatureOn(void) {
 
 // Dialoghi, inventario, pozioni e menu di salvataggio aperti all'aperto: il
 // mondo resta visibile dietro e la vista libera resta ferma dov'era
-static bool InFluteArrival(void);
-
 static bool InMenuOverWorld(void) {
   // il mondo fermo in vista (HdFx_SceneModule) sotto menu, dialoghi, pozioni,
   // preghiera, mappa e Ocarina che si scuriscono (fase 0), Salva ed esci e
-  // caduta in una buca. L'arrivo con l'Ocarina e' InFluteArrival
+  // caduta in una buca. L'arrivo con l'Ocarina e' HdWorld_InFluteArrival
   int m = main_module_index;
-  return (m == 14 || m == 17 || m == 23) && HdFx_SceneModule() == 9 && !InFluteArrival();
+  return (m == 14 || m == 17 || m == 23) && HdFx_SceneModule() == 9 && !HdWorld_InFluteArrival();
 }
 
 // Arrivo con l'Ocarina: dalla fase 7 l'area di arrivo e' caricata e compare
 // schiarendosi, poi l'uccello posa Link. La vista libera deve essere gia' al
 // suo posto, non spostarsi dopo
-static bool InFluteArrival(void) {
+bool HdWorld_InFluteArrival(void) {
   return main_module_index == 14 && submodule_index == 10 && overworld_map_state >= 7;
 }
 
@@ -93,9 +91,13 @@ static bool InDeathOverWorld(void) {
 // opening a big one (submodules 9-12), Save and quit. Those of the areas
 // around stay too, still (HdWorld_TickNeighbors). Not while Link dies or
 // falls into a hole: the game hides its own enemies at once
+// Whirlpool: not while the area changes (3-9, all blue). Ocarina: from when
+// the area Link lands in is all there and brightens (9)
 static bool InStillWorld(void) {
   int m = main_module_index;
   return InSoftIris() || (m == 23 && InMenuOverWorld()) ||
+         (HdWorld_InWhirlpool() && (subsubmodule_index < 3 || subsubmodule_index > 9)) ||
+         (HdWorld_InFluteArrival() && overworld_map_state == 9) ||
          (m == 9 && submodule_index >= 9 && submodule_index <= 12);
 }
 
@@ -121,8 +123,12 @@ static bool InEndingOverWorld(void) {
 // Every scene with the world outdoors on the screen: play, menus over it, the
 // Ocarina arrival, the circle at the doors, Link's death and the endings
 static bool WorldSceneOn(void) {
-  return main_module_index == 9 || InMenuOverWorld() || InFluteArrival() || InSoftIris() ||
+  return main_module_index == 9 || InMenuOverWorld() || HdWorld_InFluteArrival() || InSoftIris() ||
          InDeathOverWorld() || InEndingOverWorld();
+}
+
+bool HdWorld_InWhirlpool(void) {
+  return main_module_index == 9 && submodule_index == 0x2e;
 }
 
 bool HdWorld_Active(void) {
@@ -183,7 +189,7 @@ static void PreparePaletteMap(void) {
   // il mulinello cambia anche le palette degli sprite: si contano tutte come
   // prima; negli altri casi solo quelle del fondale (le immagini delle aree
   // sono solo fondale; gli sprite delle copie hanno la loro palette)
-  int end = main_module_index == 9 && submodule_index == 0x2e ? 0x100 : 0x80;
+  int end = HdWorld_InWhirlpool() ? 0x100 : 0x80;
   // alla morte di Link il gioco azzera aux_palette_buffer (il cerchio scurisce
   // verso il nero) e tiene i colori veri in mapbak_palette (Death_Func1): col
   // confronto con zero le aree vicine si schiarivano
@@ -290,8 +296,11 @@ static bool InSpecialExitWalk(void) {
 // Mirror and warp tiles (0x23, 0x2c, see InMirrorWarp): Link keeps his place
 // in the other world, so the view stays where it is (UpdateCamera mode 3).
 // With the game's view it jumped onto him near an area edge, and back after
+// Whirlpool: the same until it carries Link away (the area changes at the end
+// of step 3), then the game's view of the place he comes out at
 static bool InWarpView(void) {
-  return main_module_index == 9 && (submodule_index == 0x23 || submodule_index == 0x2c) && !player_is_indoors;
+  return main_module_index == 9 && !player_is_indoors &&
+         (submodule_index == 0x23 || submodule_index == 0x2c || (submodule_index == 0x2e && subsubmodule_index <= 3));
 }
 
 // Uscita da un'area speciale (Dominio di Zora...), modulo 11: l'area nuova
@@ -1959,7 +1968,7 @@ void HdWorld_UpdateCamera(int *cam_x, int *cam_y) {
   // change) before play: the view stays still there too, otherwise for that
   // frame it showed the game's camera (136 px away) and then snapped on Link
   bool mosaic = InMosaicTransition() || (g_prev_mosaic && main_module_index == 9 && submodule_index == 8);
-  int mode = !HdWorld_Active() ? 0 : InFluteArrival() || InSoftIris() ? 1 : main_module_index != 9 ? 0 :
+  int mode = !HdWorld_Active() ? 0 : HdWorld_InFluteArrival() || InSoftIris() ? 1 : main_module_index != 9 ? 0 :
              submodule_index == 0 || submodule_index == 9 || submodule_index == 10 || submodule_index == 11 ||
              submodule_index == 42 || InMapReturn() ||
              InSpecialExitWalk() ? 1 :
@@ -1981,7 +1990,7 @@ void HdWorld_UpdateCamera(int *cam_x, int *cam_y) {
   bool area_changed = area >= 0 && g_prev_area >= 0 && area != g_prev_area;
   g_prev_area = area;
   if (mode == 0) {
-    g_from_whirlpool = main_module_index == 9 && submodule_index == 0x2e;
+    g_from_whirlpool = HdWorld_InWhirlpool();
     g_vis_valid = false;
     g_free_valid = 0;
     g_world_dx = g_world_dy = 0;
@@ -2088,7 +2097,7 @@ void HdWorld_UpdateCamera(int *cam_x, int *cam_y) {
       // scivola dolcemente al suo posto invece di saltare
       g_vis_x = (float)gx, g_vis_y = (float)gy;
       g_vis_glide = true;
-    } else if (!g_vis_valid || InFluteArrival()) {
+    } else if (!g_vis_valid || HdWorld_InFluteArrival()) {
       // Arrivo con l'uccello: il punto di scorrimento si sistema durante la
       // discesa, la vista lo segue subito (prima lo recuperava a 1/4 di
       // pixel per frame e scivolava per secondi dopo l'atterraggio)
@@ -2970,7 +2979,7 @@ static void LoadedColumns(int ext, int *x0, int *x1) {
   *x0 = (int16)BG2HOFS_copy - ext, *x1 = (int16)BG2HOFS_copy + 256 + ext;
   // mulinello: all'arrivo il gioco carica solo le 256 colonne normali, le
   // altre ripetono un pezzo di mappa finche' il passaggio non e' finito
-  if (main_module_index == 9 && submodule_index == 0x2e)
+  if (HdWorld_InWhirlpool())
     *x0 += ext, *x1 -= ext;
   // the game loads the map in 16-pixel columns as the camera moves: the
   // outermost one of the wide screen can still hold the old tiles (a strip
@@ -5399,7 +5408,9 @@ static void DrawImages(uint8 *pixels, int pitch, int width, int height, int cam_
 
 void HdWorld_Composite(uint8 *pixels, int pitch, int width, int height) {
   g_renders_this_frame = 0;
-  g_render_all = g_render_all_next;
+  // (Ocarina, screen still black: with the zoom more than two areas can be in
+  // view, and they came out one after the other while it brightened)
+  g_render_all = g_render_all_next || (HdWorld_InFluteArrival() && g_zenv.ppu->forcedBlank);
   g_render_all_next = false;
   GuestRestoreOam();
   // frecce della stanza dimenticate cambiando stanza o uscendo
