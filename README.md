@@ -37,7 +37,7 @@ Download the [launcher](https://github.com/ghost19880/Zelda-3-Launcher-HD/releas
 
 To build by hand use `build_msvc.bat` (Visual Studio Build Tools) or the steps of [snesrev/zelda3](https://github.com/snesrev/zelda3#building). Every option is described in `zelda3.ini`.
 
-**Keys:** Esc options menu, M rewind (while held), Tab turbo, Shift+F1-F10 save and F1-F10 load a snapshot, Alt+Enter full screen. All of them can be changed in the launcher or in `zelda3.ini`.
+**Keys:** Esc options menu, M rewind (while held), + and - zoom of the map (while held, with the continuous world), Tab turbo, Shift+F1-F10 save and F1-F10 load a snapshot, Alt+Enter full screen. All of them can be changed in the launcher or in `zelda3.ini`.
 
 You need your own US ROM: this repository contains no game data. Licensed under the MIT license (see `LICENSE.txt`), like snesrev/zelda3.
 

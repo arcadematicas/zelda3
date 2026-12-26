@@ -785,10 +785,25 @@ const char *Config_GetFilename() {
 
 #define UNREMAP_SDL_KEYCODE(k) (((k) & (kKeyMod_ScanCode - 1)) | ((k) & kKeyMod_ScanCode ? SDLK_SCANCODE_MASK : 0))
 
+// Ids of a command: ZoomIn and ZoomOut have one for each key they can have at
+// once (+, = and the keypad's), the others only their own
+static int CmdIds(int cmd) {
+  return cmd == kKeys_ZoomIn ? kKeys_ZoomIn_Last - kKeys_ZoomIn + 1 :
+         cmd == kKeys_ZoomOut ? kKeys_ZoomOut_Last - kKeys_ZoomOut + 1 : 1;
+}
+
+static bool IsCmd(int id, int cmd) {
+  return id >= cmd && id < cmd + CmdIds(cmd);
+}
+
+static bool KeyMapHash_Active(const KeyMapHashEnt *ent) {
+  return KeyMapHash_Find(ent->key) == ent->cmd;
+}
+
 int Config_GetKeyForCmd(int cmd) {
   // La prima voce attiva per quel comando
   for (int i = 0; i < keymap_hash_size; i++)
-    if (keymap_hash[i].cmd == cmd && KeyMapHash_Find(keymap_hash[i].key) == cmd)
+    if (IsCmd(keymap_hash[i].cmd, cmd) && KeyMapHash_Active(&keymap_hash[i]))
       return keymap_hash[i].key;
   return 0;
 }
@@ -805,6 +820,18 @@ void Config_KeyName(int key, char *buf, size_t size) {
            SDL_GetKeyName(UNREMAP_SDL_KEYCODE(key)));
 }
 
+void Config_KeyNamesForCmd(int cmd, char *buf, size_t size) {
+  char name[48];
+  size_t n = 0;
+  buf[0] = 0;
+  for (int i = 0; i < keymap_hash_size && n < size; i++) {
+    if (!IsCmd(keymap_hash[i].cmd, cmd) || !KeyMapHash_Active(&keymap_hash[i]))
+      continue;
+    Config_KeyName(keymap_hash[i].key, name, sizeof(name));
+    n += snprintf(buf + n, size - n, "%s%s", n ? ", " : "", name);
+  }
+}
+
 // Ricostruisce la tabella dei tasti togliendo le voci del comando drop_cmd
 // e quelle che usano il tasto drop_key.
 static void KeyMapHash_Rebuild(int drop_cmd, int drop_key) {
@@ -814,7 +841,7 @@ static void KeyMapHash_Rebuild(int drop_cmd, int drop_key) {
   memset(keymap_hash_first, 0, sizeof(keymap_hash_first));
   keymap_hash_size = 0;
   for (int i = 0; i < n; i++) {
-    if (old[i].cmd == drop_cmd || old[i].key == drop_key)
+    if (IsCmd(old[i].cmd, drop_cmd) || old[i].key == drop_key)
       continue;
     KeyMapHash_Add(old[i].key, old[i].cmd);
   }
@@ -841,8 +868,10 @@ int Config_SetKeyForCmd(int cmd, SDL_Keycode code, SDL_Keymod mod, int *key_out)
   // A key already used by another command is refused (as in the launcher):
   // the caller tells who has it
   int owner = KeyMapHash_Find(key);
-  if (owner != 0 && owner != cmd)
+  if (owner != 0 && !IsCmd(owner, cmd))
     return owner;
+  if (key == Config_GetKeyForCmd(cmd))
+    return 0;  // the one it has (the zoom keeps its others)
   KeyMap_Assign(cmd, key);
   return 0;
 }
@@ -863,7 +892,7 @@ void Config_ClearKeyForCmd(int cmd) {
 int Config_GetPadButtonForCmd(int cmd) {
   for (int b = 0; b < kGamepadBtn_Count; b++) {
     for (int e = joymap_first[b]; e != 0; e = joymap_ents[e - 1].next) {
-      if (joymap_ents[e - 1].cmd == cmd && joymap_ents[e - 1].modifiers == 0)
+      if (IsCmd(joymap_ents[e - 1].cmd, cmd) && joymap_ents[e - 1].modifiers == 0)
         return b;
     }
   }
@@ -878,6 +907,31 @@ const char *Config_PadButtonName(int button) {
   return (button >= 0 && button < kGamepadBtn_Count) ? kNames[button] : "-";
 }
 
+// Also the buttons pressed together with others (Back+Rb), written by hand
+void Config_PadNamesForCmd(int cmd, char *buf, size_t size) {
+  size_t n = 0;
+  buf[0] = 0;
+  for (int b = 0; b < kGamepadBtn_Count; b++) {
+    for (int e = joymap_first[b]; e != 0 && n < size; e = joymap_ents[e - 1].next) {
+      if (!IsCmd(joymap_ents[e - 1].cmd, cmd))
+        continue;
+      n += snprintf(buf + n, size - n, "%s", n ? ", " : "");
+      for (int m = 0; m < kGamepadBtn_Count && n < size; m++)
+        if (joymap_ents[e - 1].modifiers & (1u << m))
+          n += snprintf(buf + n, size - n, "%s+", Config_PadButtonName(m));
+      if (n < size)
+        n += snprintf(buf + n, size - n, "%s", Config_PadButtonName(b));
+    }
+  }
+}
+
+static bool joymap_lost[kKeys_Total];
+
+// A button of cmd was taken away since the start
+bool Config_PadButtonLost(int cmd) {
+  return joymap_lost[cmd];
+}
+
 static void GamepadMap_Rebuild(int drop_cmd, int drop_button) {
   typedef struct { int button; uint32 modifiers; uint16 cmd; } Ent;
   Ent *list = malloc(sizeof(Ent) * (joymap_size + 1));
@@ -885,8 +939,10 @@ static void GamepadMap_Rebuild(int drop_cmd, int drop_button) {
   for (int b = 0; b < kGamepadBtn_Count; b++) {
     for (int e = joymap_first[b]; e != 0; e = joymap_ents[e - 1].next) {
       GamepadMapEnt *ent = &joymap_ents[e - 1];
-      if (ent->cmd == drop_cmd || (b == drop_button && ent->modifiers == 0))
+      if (IsCmd(ent->cmd, drop_cmd) || (b == drop_button && ent->modifiers == 0)) {
+        joymap_lost[ent->cmd] = true;
         continue;
+      }
       list[n].button = b, list[n].modifiers = ent->modifiers, list[n].cmd = ent->cmd, n++;
     }
   }
@@ -928,6 +984,13 @@ void Config_ResetControlsToDefault() {
       KeyMap_Assign(cmd, key);
     else
       KeyMapHash_Rebuild(cmd, -1);
+  }
+  // zoom: + and -, all their keys, each only if no other command has it
+  for (int cmd = kKeys_ZoomIn; cmd <= kKeys_ZoomOut; cmd += CmdIds(cmd)) {
+    KeyMapHash_Rebuild(cmd, -1);
+    for (int id = cmd; IsCmd(id, cmd); id++)
+      KeyMapHash_Add(kDefaultKbdControls[id], id);
+    GamepadMap_Rebuild(cmd, -1);
   }
 }
 

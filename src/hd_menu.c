@@ -690,6 +690,10 @@ static const char *ShortLabel(const char *s) {
     { "Schnell mit gehaltenem A oder B", "Schnell mit A oder B" },
     { "Optionsmen\xc3\xbc", "Men\xc3\xbc" },
     { "Zur\xc3\xbc" "ckspulen", "R\xc3\xbc" "cklauf" },
+    { "Zoom: ingrandisci", "Zoom +" }, { "Zoom: riduci", "Zoom -" },
+    { "Zoom: acercar", "Zoom +" }, { "Zoom: alejar", "Zoom -" },
+    { "Zoom avant", "Zoom +" }, { "Zoom arri\xc3\xa8re", "Zoom -" },
+    { "Zoom: vergr\xc3\xb6\xc3\x9f" "ern", "Zoom +" }, { "Zoom: verkleinern", "Zoom -" },
   };
   for (int i = 0; i < countof(kShort); i++)
     if (strcmp(s, kShort[i][0]) == 0)
@@ -1002,6 +1006,8 @@ static const char *Tr(const char *it) {
     { "Menu opzioni", "Options menu" },
     { "Ripristina tasti predefiniti", "Restore default keys" },
     { "Riavvolgi", "Rewind" },
+    { "Zoom: ingrandisci", "Zoom in" },
+    { "Zoom: riduci", "Zoom out" },
     { "Riavvolgimento", "Rewinding" },
     { "Vibrazione del controller", "Controller rumble" },
     { "Azione sugli slot", "Slot action" },
@@ -1194,6 +1200,8 @@ static const char *Tr(const char *it) {
     { "Menu opzioni", "Men\xc3\xba de opciones" },
     { "Ripristina tasti predefiniti", "Restaurar teclas predeterminadas" },
     { "Riavvolgi", "Rebobinar" },
+    { "Zoom: ingrandisci", "Zoom: acercar" },
+    { "Zoom: riduci", "Zoom: alejar" },
     { "Riavvolgimento", "Rebobinando" },
     { "Vibrazione del controller", "Vibraci\xc3\xb3n del mando" },
     { "Azione sugli slot", "Acci\xc3\xb3n en la ranura" },
@@ -1391,6 +1399,8 @@ static const char *Tr(const char *it) {
     { "Menu opzioni", "Menu des options" },
     { "Ripristina tasti predefiniti", "R\xc3\xa9tablir les touches par d\xc3\xa9" "faut" },
     { "Riavvolgi", "Rembobiner" },
+    { "Zoom: ingrandisci", "Zoom avant" },
+    { "Zoom: riduci", "Zoom arri\xc3\xa8re" },
     { "Riavvolgimento", "Rembobinage" },
     { "Vibrazione del controller", "Vibrations de la manette" },
     { "Azione sugli slot", "Action sur l'emplacement" },
@@ -1588,6 +1598,8 @@ static const char *Tr(const char *it) {
     { "Menu opzioni", "Optionsmen\xc3\xbc" },
     { "Ripristina tasti predefiniti", "Standardtasten wiederherstellen" },
     { "Riavvolgi", "Zur\xc3\xbc" "ckspulen" },
+    { "Zoom: ingrandisci", "Zoom: vergr\xc3\xb6\xc3\x9f" "ern" },
+    { "Zoom: riduci", "Zoom: verkleinern" },
     { "Riavvolgimento", "Spule zur\xc3\xbc" "ck" },
     { "Vibrazione del controller", "Controller-Vibration" },
     { "Azione sugli slot", "Aktion f\xc3\xbcr Speicherplatz" },
@@ -1709,6 +1721,15 @@ static void AddIniStr(IniValue *v, int *n, const char *section, const char *key,
   v[*n].key = key;
   snprintf(v[*n].value, sizeof(v[*n].value), "%s", value);
   (*n)++;
+}
+
+// A command with its keys and pad buttons
+static void AddIniCommand(IniValue *v, int *n, const char *key, int cmd) {
+  char names[160];
+  Config_KeyNamesForCmd(cmd, names, sizeof(names));
+  AddIniStr(v, n, "[KeyMap]", key, names);
+  Config_PadNamesForCmd(cmd, names, sizeof(names));
+  AddIniStr(v, n, "[GamepadMap]", key, names);
 }
 
 // Comma separated names of the 12 game controls (keys or pad buttons)
@@ -1949,11 +1970,18 @@ static void SaveSettings() {
     AddIniStr(v, &n, "[GamepadMap]", "Controls", buf);
     int b = Config_GetPadButtonForCmd(kKeys_HdMenu);
     AddIniStr(v, &n, "[GamepadMap]", "HdMenu", b >= 0 ? Config_PadButtonName(b) : "");
-    int rk = Config_GetKeyForCmd(kKeys_Rewind);
-    Config_KeyName(rk, name, sizeof(name));
-    AddIniStr(v, &n, "[KeyMap]", "Rewind", rk ? name : "");
-    b = Config_GetPadButtonForCmd(kKeys_Rewind);
-    AddIniStr(v, &n, "[GamepadMap]", "Rewind", b >= 0 ? Config_PadButtonName(b) : "");
+    AddIniCommand(v, &n, "Rewind", kKeys_Rewind);
+    AddIniCommand(v, &n, "ZoomIn", kKeys_ZoomIn);
+    AddIniCommand(v, &n, "ZoomOut", kKeys_ZoomOut);
+    // The commands only the launcher shows (Reset, Pause...) whose controller
+    // button went to another one here: their line of the ini changes too, or
+    // the button would be theirs again at the next start
+    for (int cmd = kKeys_CheatLife; cmd < kKeys_Rewind; cmd++) {
+      if (cmd == kKeys_HdMenu || !Config_PadButtonLost(cmd))
+        continue;
+      Config_PadNamesForCmd(cmd, buf, sizeof(buf));
+      AddIniStr(v, &n, "[GamepadMap]", Config_CmdName(cmd), buf);
+    }
     for (int t = 0; t < 2; t++) {
       int k = Config_GetKeyForCmd(kKeys_LT + t);
       Config_KeyName(k, name, sizeof(name));
@@ -2171,6 +2199,7 @@ static void AddGfx(int id, int off) {
 }
 
 static void BuildItemsRaw(void);
+static int CaptureCmd(int id);
 
 static void BuildItems() {
   BuildItemsRaw();
@@ -2387,11 +2416,20 @@ static void BuildItemsRaw(void) {
     if (snprintf(buf, sizeof(buf), "%s   -   %s", buf2, Host_PadButtonLabel(Config_GetPadButtonForCmd(kKeys_HdMenu))) < 0)
       buf[0] = 0;
     AddItem(12, "Menu opzioni", buf);
-    // rewind as in the emulators: held, the game goes back (up to a minute)
-    Config_KeyName(Config_GetKeyForCmd(kKeys_Rewind), buf2, sizeof(buf2));
-    if (snprintf(buf, sizeof(buf), "%s   -   %s", buf2, Host_PadButtonLabel(Config_GetPadButtonForCmd(kKeys_Rewind))) < 0)
-      buf[0] = 0;
-    AddItem(15, "Riavvolgi", buf);
+    // held: rewind as in the emulators (up to a minute), and the zoom of the
+    // continuous world. The key alone when there is no pad button: the zoom's
+    // is the same - that stands for none
+    for (int i = 0; i < 3; i++) {
+      static const uint8 kIds[3] = { 15, 18, 19 };
+      static const char *const kNames[3] = { "Riavvolgi", "Zoom: ingrandisci", "Zoom: riduci" };
+      int cmd = CaptureCmd(kIds[i]), b = Config_GetPadButtonForCmd(cmd);
+      Config_KeyName(Config_GetKeyForCmd(cmd), buf2, sizeof(buf2));
+      if (b < 0)
+        snprintf(buf, sizeof(buf), "%s", buf2);
+      else if (snprintf(buf, sizeof(buf), "%s   -   %s", buf2, Host_PadButtonLabel(b)) < 0)
+        buf[0] = 0;
+      AddItem(kIds[i], kNames[i], buf);
+    }
     AddItem(14, "Vibrazione del controller", kLevelNames[g_config.rumble & 3]);
     AddItem(13, "Ripristina tasti predefiniti", NULL);
     break;
@@ -2768,7 +2806,7 @@ void HdMenu_SetContinuousWorld(bool on) {
 // Command of the Controls row waiting for a key or button
 static int CaptureCmd(int id) {
   return id == 12 ? kKeys_HdMenu : id == 15 ? kKeys_Rewind : id == 16 ? kKeys_LT : id == 17 ? kKeys_RT :
-         kKeys_Controls + id;
+         id == 18 ? kKeys_ZoomIn : id == 19 ? kKeys_ZoomOut : kKeys_Controls + id;
 }
 
 // LT and RT rows: the keyboard key can be removed (Delete)
@@ -2784,6 +2822,8 @@ static const char *OwnerName(int cmd) {
     return Tr("Menu opzioni");
   if (cmd == kKeys_Rewind)
     return Tr("Riavvolgi");
+  if (cmd >= kKeys_ZoomIn && cmd <= kKeys_ZoomOut_Last)
+    return Tr(cmd < kKeys_ZoomOut ? "Zoom: ingrandisci" : "Zoom: riduci");
   if (cmd == kKeys_LT || cmd == kKeys_RT)
     return Host_PadButtonLabel(cmd == kKeys_LT ? kGamepadBtn_LT : kGamepadBtn_RT);
   return Config_CmdName(cmd);
