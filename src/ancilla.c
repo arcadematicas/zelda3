@@ -2825,6 +2825,13 @@ static void AncillaAdd_ChargedArrowSparkle(int kin) {
     Ancilla_GetY(kin) + kChargedSparkle_Y[j] + dy);
 }
 
+// The arrows are silver: link_item_bow 4, or 3 when none is left. The original
+// game only looks at 4, so the last silver arrow, already taken from the count
+// while it flies, looked and broke pots like a normal one (MiscBugFixes)
+static bool Arrow_IsSilver(void) {
+  return link_item_bow & 4 || link_item_bow == 3 && (enhanced_features0 & kFeatures0_MiscBugFixes);
+}
+
 void Ancilla09_Arrow(int k) {  // 88a131
   static const int8 kArrow_Y[4] = {-4, 2, 0, 0};
   static const int8 kArrow_X[4] = {0, 0, -4, 4};
@@ -2858,12 +2865,12 @@ next_step:
       Overworld_ArrowCut(Ancilla_GetX(k) + kTip_X[d], Ancilla_GetY(k) + kTip_Y[d]);
     }
   }
-  else if (link_item_bow & 4 && !(frame_counter & 1))
+  else if (Arrow_IsSilver() && !(frame_counter & 1))
     AncillaAdd_SilverArrowSparkle(k);
   ancilla_S[k] = 255;
   // come su GBA (0x811a7f8) il vaso si guarda prima dei nemici: la freccia
   // normale rompe il primo e sparisce, quella d'argento prosegue
-  if (Arrow_SmashPot(k) && !(link_item_bow & 4)) {
+  if (Arrow_SmashPot(k) && !Arrow_IsSilver()) {
     ancilla_type[k] = 0;
     return;
   }
@@ -2938,7 +2945,7 @@ static const int8 kArrow_Draw_X[48] = {
 // il numero (al massimo 2)
 int Arrow_StuckPieces(int k, uint8 *chr, uint8 *flags, int8 *dx, int8 *dy) {
   int j = ((ancilla_dir[k] & 3) * 4 + 8 + 1) * 2, n = 0;
-  uint8 pal = (link_item_bow & 4) ? 2 : 4;
+  uint8 pal = Arrow_IsSilver() ? 2 : 4;
   for (int i = 0; i != 2; i++, j++) {
     if (kArrow_Draw_Char[j] == 0xff)
       continue;
@@ -2971,7 +2978,7 @@ void Arrow_Draw(int k) {  // 88a36e
   j *= 2;
 
   OamEnt *oam = GetOamCurPtr(), *oam_org = oam;
-  uint8 flags = (link_item_bow & 4) ? 2 : 4;
+  uint8 flags = Arrow_IsSilver() ? 2 : 4;
   if (Ancilla_FliesOn(k)) {
     if (!HdWorld_ArrowCanFly(Ancilla_GetX(k) + 8, Ancilla_GetY(k) + 8)) {
       ancilla_type[k] = 0;

@@ -2239,7 +2239,9 @@ void HdFx_MarkWater(uint8 *pixels, int pitch, int width, int height, int bias_x,
         bool water = HdWater_IsWaterAttr(attr);
         // vasche blu nelle case: solo i pixel blu dell'interno
         bool tub = mod == 7 && layer && !water && HdWater_IsTubCell(HdWater_DungPos(wx, wy));
-        water |= tub;
+        // basins of the fairy fountains' statues: only the water inside
+        bool basin = mod == 7 && !water && HdWater_IsBasinCell(wx, wy, !layer);
+        water |= tub || basin;
         // acqua congelata (hd_burn.c): per il gioco e' ghiaccio (0x0f), ma sotto
         // le lastre (HdFx_FrozenWater) si disegna l'acqua
         if (attr == 0x0f && HdFx_OutdoorScene(mod) && HdBurn_IsFrozenAt((uint16)wx, (uint16)wy))
@@ -2262,6 +2264,8 @@ void HdFx_MarkWater(uint8 *pixels, int pitch, int width, int height, int bias_x,
             uint32 l = row[x] >> 24;
             // solo il fondale del layer giusto: HUD (2) e personaggi (4, 6) restano
             if (tub && (l != 1 || !HdWater_IsTubColor(row[x])))
+              continue;
+            if (basin && !HdWater_IsBasinPixel(x - ext + cam_x, y + cam_y, !layer))
               continue;
             if (l == (uint32)(layer ? 1 : 0) || (layer && l == 5 && !sky) || (!layer && bg1_sub && (l == 1 || l == 5)))
               row[x] = (row[x] & 0x00ffffff) | (uint32)kLayerWater << 24;

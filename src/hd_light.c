@@ -630,12 +630,13 @@ static void CollectLights(const uint8 *pixels, int pitch, int height, int mod, b
 // Light given by an enemy or a projectile: fire (warm, with embers), cold
 // (blue), laser (red, no embers) or electric (blue white, flickering)
 enum { kLitFire, kLitCold, kLitLaser, kLitElectric };
+enum { kSnakeRadius = 30 };  // light of each ball of the Fire Snake, head and tail
 static bool SpriteLight(const HdShownSprite *s, float *radius, int *kind) {
   *kind = kLitFire;
   switch (s->type) {
   case 0x70: *radius = 34; return true;  // palla di fuoco del Re Helmasaur
-  case 0x7e: case 0x7f: *radius = 64; return true;  // rotating fire bar (clockwise, counterclockwise)
-  case 0x80: *radius = 30; return true;  // serpente di fuoco
+  case 0x7e: case 0x7f: *radius = 40; return true;  // rotating fire bar (clockwise, counterclockwise), each ball
+  case 0x80: *radius = kSnakeRadius; return true;  // serpente di fuoco
   case 0x87: *radius = 30; return true;  // fiamma dei Kodongo
   case 0xcc: *radius = 48; return true;  // testa di fuoco di Trinexx
   case 0xcd: return false;  // Trinexx's ice head and its breath: ice gives no light
@@ -750,9 +751,29 @@ static void CollectGarnishLights(bool dark, int ext, int cam_x, int cam_y, float
     case 0x0e:
       AddLight(x, y, 20 * pulse * m, 0.55f * m, 0.32f * m, 0.10f * m);
       break;
-    case 0x01:
-      AddLight(x, y, 18 * pulse * m, 0.50f * m, 0.30f * m, 0.10f * m);
+    case 0x01: {
+      // the same light as the head (CollectSpriteLights), at full strength.
+      // The balls stand still, one more every 8 frames under the head and the
+      // last one gone (Firesnake_SpawnFireball): lit where they are, the light
+      // jumped back at the tail. So each light slides from its ball to the
+      // next one in those 8 frames, following the head at its speed, and gets
+      // there as the last ball goes. The newest ball has the head's own light
+      int c = garnish_countdown[k], j = garnish_sprite[k];
+      if (c > 24 && sprite_state[j] && sprite_type[j] == 0x80)
+        break;
+      for (int n = 0; n < 30; n++) {
+        if (garnish_type[n] != 0x01 || garnish_sprite[n] != j || garnish_countdown[n] != c + 8)
+          continue;
+        float to = ((32 - c) & 7) / 8.0f;
+        x += (Garnish_GetX(n) - Garnish_GetX(k)) * to;
+        y += (Garnish_GetY(n) - Garnish_GetY(k)) * to;
+        break;
+      }
+      // it pulses by its place in the tail, not by the ball it is passing on
+      pulse = 1.0f + 0.10f * sinf(t * 2.3f + j + ((c - 1) >> 3) * 1.7f);
+      AddLight(x, y, kSnakeRadius * pulse * m, 0.45f * m, 0.27f * m, 0.09f * m);
       break;
+    }
     case 0x02: {
       float a = garnish_countdown[k] / 16.0f;  // 16 -> 0 while the ring lasts
       AddLight(x, y, 30 * m, 0.45f * a * m, 0.12f * a * m, 0.15f * a * m);
@@ -801,6 +822,23 @@ static void CollectSpriteLights(bool dark, int ext, int cam_x, int cam_y, float 
         continue;
       }
       radius *= 1.0f + 0.08f * sinf(st * 2.1f + (s->k >= 0 ? s->k : i));
+      if (s->type == 0x80) {
+        // Fire Snake: equal along the whole snake, head and tail
+        // (CollectGarnishLights, garnish 0x01)
+        AddFireLight(x, y, radius * m, 0.45f * m, 0.27f * m, 0.09f * m, 0.6f);
+        continue;
+      }
+      if ((s->type == 0x7e || s->type == 0x7f) && s->k >= 0) {
+        // rotating fire bar: the sprite is the pivot, often a Medusa head
+        // that is not on fire. The light comes from the four fireballs, where
+        // Firebar_Main draws them (16 pixels apart); the lights add up, so
+        // each one is half of a fire's
+        float a = (sprite_A[s->k] | sprite_B[s->k] << 8) * (3.14159265f / 256);
+        float dx = 16 * sinf(a), dy = 16 * cosf(a);
+        for (int n = 1; n <= 4; n++)
+          AddFireLight(x + dx * n, y + dy * n, radius * m, 0.30f * m, 0.18f * m, 0.06f * m, 0.3f);
+        continue;
+      }
       if (s->type == 0x2b) {
         // the hobo's campfire: the light from the base of the flame, in the
         // middle of the logs (a 16x16 background block, as in hd_fx.c

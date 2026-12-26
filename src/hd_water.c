@@ -331,6 +331,44 @@ bool HdWater_IsTubColor(uint32 c) {
   return b >= r + 50 && b >= g + 50;
 }
 
+// Left half of the basin's water, a bit per pixel (0x8000 the left column);
+// the right half is the same mirrored
+static const uint16 kBasinWater[32] = {
+  0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0x0100, 0x0180, 0x0180,
+  0x0100, 0, 0x0020, 0x01e0, 0x01f0, 0x01f8, 0x01ff, 0x00ff,
+  0x007f, 0x003f, 0, 0, 0, 0, 0, 0,
+};
+
+// Tile of the basin at the point: bits 0-1 row, bit 2 column (left half), -1
+// if it is not one. The same tiles are other things in the dungeons, and in
+// room 0x120 the basin is ice: only the rooms of the fountains
+static int BasinTileAt(int wx, int wy, bool upper) {
+  int room = HdFx_LoadedRoom();
+  if (room != 0x08 && room != 0x2c && room != 0x115 && room != 0x126)
+    return -1;
+  uint16 e = (upper ? dung_bg1 : dung_bg2)[HdWater_DungPos(wx, wy)];
+  int t = (e & 0x3ff) - 0x14a;
+  if ((e >> 10 & 7) != 5 || t < 0 || t > 0x31 || (t & 15) > 1)
+    return -1;
+  return t >> 4 | (t & 1) << 2 | (e & 0x4000 ? 8 : 0);
+}
+
+bool HdWater_IsBasinPixel(int wx, int wy, bool upper) {
+  int t = BasinTileAt(wx, wy, upper);
+  if (t < 0)
+    return false;
+  int x = wx & 7;
+  if (t & 8)  // right half
+    x = 7 - x;
+  return kBasinWater[(t & 3) * 8 + (wy & 7)] >> (15 - x - (t & 4 ? 8 : 0)) & 1;
+}
+
+bool HdWater_IsBasinCell(int wx, int wy, bool upper) {
+  int t = BasinTileAt(wx, wy, upper);
+  return t >= 0 && (t & 3) != 0;
+}
+
 // Dallo stato del gioco (bit 0x800 della stanza: leva tirata), cosi' vale
 // anche caricando uno stato salvato: le caselle si ricalcolano se mancano
 bool HdWater_IsFlood(int pos) {
@@ -476,11 +514,49 @@ void HdWater_AfterRender(Ppu *ppu) {
   ppu->objMathOut = NULL;
 }
 
+// The pale reflections drawn in the fairy fountains' basins (kBasinWater) have
+// the colour of the stone: the HD water takes its tint from the mean of the
+// pixels and came out grey. They get the blue of the basin's water before
+// lights and shadows; the ratio of the two palette colours holds in the fades
+static void BasinReflectionsToWater(uint8 *pixels, int pitch, int width, int height) {
+  enum { kStone = 5 * 16 + 4, kWater = 5 * 16 + 5 };
+  extern int g_render_bias_x, g_render_bias_y;  // zelda_rtl.c
+  uint16 from = g_zenv.ppu->cgram[kStone], to = g_zenv.ppu->cgram[kWater];
+  int ext = (width - 256) / 2;
+  for (int upper = 0; upper < 2; upper++) {
+    int cam_x = (upper ? BG1HOFS_copy2 : BG2HOFS_copy2) + g_render_bias_x - ext;
+    int cam_y = (upper ? BG1VOFS_copy2 : BG2VOFS_copy2) + g_render_bias_y + 1;
+    for (int cy = cam_y & ~7; cy < cam_y + height; cy += 8) {
+      for (int cx = cam_x & ~7; cx < cam_x + width; cx += 8) {
+        if (!HdWater_IsBasinCell(cx, cy, upper))
+          continue;
+        for (int i = 0; i < 64; i++) {
+          int wx = cx + (i & 7), wy = cy + (i >> 3), x = wx - cam_x, y = wy - cam_y;
+          if (x < 0 || x >= width || y < 0 || y >= height || !HdWater_IsBasinPixel(wx, wy, upper))
+            continue;
+          uint32 *p = (uint32 *)(pixels + y * pitch) + x, c = *p;
+          uint32 l = c >> 24;  // (5: BG1 added to the floor, room 0x08)
+          if (l > 1 && l != 5 || (c >> 16 & 0xff) <= (c & 0xff))
+            continue;  // a sprite, or already the blue of the water
+          uint32 v = c & 0xff000000;
+          for (int ch = 0; ch < 3; ch++) {
+            int a = from >> ch * 5 & 31, b = to >> ch * 5 & 31, sh = 16 - ch * 8;
+            v |= (uint32)IntMin((int)(c >> sh & 0xff) * b / IntMax(a, 1), 255) << sh;
+          }
+          *p = v;
+        }
+      }
+    }
+  }
+}
+
 void HdWater_BeforeEffects(uint8 *pixels, int pitch, int width, int height) {
   int mod;
   g_pre_valid = false;
   if (!InScene(&mod) || !EnsureBuffers(width, height))
     return;
+  if (mod == 7)
+    BasinReflectionsToWater(pixels, pitch, width, height);
   for (int y = 0; y < height; y++)
     memcpy(g_pre + y * g_stride, pixels + y * pitch, width * sizeof(uint32));
   g_pre_valid = true;
@@ -1021,7 +1097,7 @@ static bool RoomHasSpouts(void) {
 // piano di sotto o da quello di sopra (come HdFx_MarkWater)
 static int DungeonDepthAt(int wx, int wy) {
   int i = HdWater_DungPos(wx, wy);
-  if (HdWater_IsTubCell(i))
+  if (HdWater_IsTubCell(i) || HdWater_IsBasinCell(wx, wy, false) || HdWater_IsBasinCell(wx, wy, true))
     return 1;  // vasca: acqua alta
   uint8 a = HdWater_DungAttr(i, wx, wy), b = HdWater_IsFlood(i) ? 0x08 : HdWater_DungAttr(i + 0x1000, wx, wy);
   return a == 0x09 || b == 0x09 ? 2 : a == 0x08 || b == 0x08 ? 1 : 0;
@@ -2364,6 +2440,8 @@ static bool DungeonWaterUnderSprite(int x, int y, int ext) {
   int n, wx, wy;
   if (BgUnderSprite(x, y, ext, &n, &wx, &wy) < 0)
     return false;
+  if (HdWater_IsBasinPixel(wx, wy, n == 0))
+    return true;
   int i = HdWater_DungPos(wx, wy);
   bool upper = HdWater_IsFlood(i) || HdWater_IsWaterAttr(HdWater_DungAttr(i + 0x1000, wx, wy));
   if (n == 0)

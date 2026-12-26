@@ -12532,7 +12532,9 @@ void Sprite_0C_OctorokStone(int k) {  // 86d5b9
       return;
     Sprite_CheckDamageToLink(k);
     Sprite_MoveXY(k);
-    if (!((k ^ frame_counter) & 3) && Sprite_CheckTileCollision(k))
+    // MiscBugFixes: looks at the ground every frame. Looking every 4 frames it
+    // moved 11 pixels at a time, and could step over the 8 of a cliff's edge
+    if ((!((k ^ frame_counter) & 3) || enhanced_features0 & kFeatures0_MiscBugFixes) && Sprite_CheckTileCollision(k))
       Sprite_Func3(k);
   }
 }
@@ -13938,7 +13940,7 @@ void Kholdstare_Draw(int k) {  // 8dd98f
 
 int Sprite_SpawnFireball(int k) {  // 8dda06
   SpriteSpawnInfo info;
-  SpriteSfx_QueueSfx3WithPan(k, 0x19);
+  SpriteSfx_QueueSfx3ByPlace(k, 0x19);
   int j = Sprite_SpawnDynamicallyEx(k, 0x55, &info, 13);
   if (j < 0)
     return j;
@@ -17823,7 +17825,7 @@ void Sprite_C5_Medusa(int k) {  // 9dc7eb
     SpriteSfx_QueueSfx3WithPan(k, 0x19);
     sprite_defl_bits[k] = 0x80;
   } else {
-    if (Sprite_ReturnIfInactive(k))
+    if (Sprite_ShooterInactive(k))
       return;
     sprite_subtype2[k]++;
     if (!(sprite_subtype2[k] & 0x7f) && sprite_floor[k] == link_is_on_lower_level) {
@@ -17842,7 +17844,7 @@ void Sprite_C6_4WayShooter(int k) {  // 9dc869
   static const int8 kFireballJunction_XYvel[6] = {0, 0, 40, -40, 0, 0};
   PrepOamCoordsRet info;
   Sprite_PrepOamCoord(k, &info);
-  if (Sprite_ReturnIfInactive(k))
+  if (Sprite_ShooterInactive(k))
     return;
   if (sprite_delay_main[k] == 24) {
     int j = Sprite_SpawnFireball(k);
@@ -22006,7 +22008,7 @@ void Sprite_LaserBeam(int k) {  // 9ea462
   Sprite_CheckDamageToLink_same_layer(k);
   if (!sprite_delay_main[k] && Sprite_CheckTileCollision(k)) {
     sprite_state[k] = 0;
-    SpriteSfx_QueueSfx3WithPan(k, 0x26);
+    SpriteSfx_QueueSfx3ByPlace(k, 0x26);
   }
 }
 
@@ -22029,7 +22031,7 @@ void Sprite_95_LaserEyeLeft(int k) {  // 9ea541
     return;
   }
   LaserEye_Draw(k);
-  if (Sprite_ReturnIfInactive(k))
+  if (Sprite_ShooterInactive(k))
     return;
   switch(sprite_ai_state[k]) {
   case 0:  // monitor firing zone
@@ -22076,7 +22078,7 @@ void LaserEye_FireBeam(int k) {  // 9ea5d8
     sprite_delay_main[j] = 5;
     if (link_shield_type == 3)
       sprite_flags5[j] = 32;
-    SpriteSfx_QueueSfx3WithPan(k, 0x19);
+    SpriteSfx_QueueSfx3ByPlace(k, 0x19);
   }
 }
 
