@@ -4220,7 +4220,7 @@ void LinkItem_Cape() {  // 87adc1
     if (!--cape_decrement_counter) {
       cape_decrement_counter = kCapeDepletionTimers[link_magic_consumption];
       // Avoid magic underflow if an anti-fairy consumes magic.
-      if ((enhanced_features0 & (kFeatures0_MiscBugFixes | kFeatures0_SwordAndItems)) ?
+      if ((enhanced_features0 & kFeatures0_MiscBugFixes) ?
           Cape_DrainMagic() : !--link_magic_power) {
         Link_ForceUnequipCape();
         return;
