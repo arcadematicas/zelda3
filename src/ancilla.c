@@ -1915,7 +1915,7 @@ void Ancilla05_Boomerang(int k) {  // 8890fc
 
   if (!ancilla_aux_timer[k]) {
     if (button_b_frames < 9 && player_handler_timer == 0) {
-      if (link_is_bunny_mirror || link_auxiliary_state || link_item_in_hand == 0 && (enhanced_features0 & kFeatures0_MiscBugFixes)) {
+      if (link_is_bunny_mirror || link_auxiliary_state || !(link_item_in_hand & 0x80) && (enhanced_features0 & kFeatures0_MiscBugFixes)) {
         Boomerang_Terminate(k);
         return;
       }
@@ -5918,13 +5918,24 @@ void Ancilla27_Duck(int k) {  // 88dde8
         if (!((follower_indicator == 12 || follower_indicator == 13) && follower_dropped)) {
           Follower_Initialize();
         }
-        // SwordAndItems: put down over deep water Link swims, as on GBA
-        // (0x8123ca8, seen in mGBA cancelling the flight over a lake). After
-        // Follower_Initialize, which puts Link back on the ground
-        // (TurnWhileDashing)
-        if ((enhanced_features0 & kFeatures0_SwordAndItems) && !player_is_indoors && !link_is_in_deep_water &&
-            Overworld_GetTileAttributeAtLocation((link_x_coord + 8) >> 3, link_y_coord + 12) == 0x08)
-          Link_DropIntoDeepWater();
+        // Swim on water (MiscBugFixes): put down over deep water Link swims at
+        // once, with no splash, as in the GBA version (same point looked at).
+        // There the deep water flag waits for his first move, and near the
+        // shore he went on swimming on land: here it is set at once. There he
+        // is also stuck forever with no flippers: here, or as a bunny, he falls
+        // in and is taken back to land. After Follower_Initialize, which puts
+        // Link back on the ground (TurnWhileDashing)
+        if ((enhanced_features0 & kFeatures0_MiscBugFixes) &&
+            !player_is_indoors && !link_is_in_deep_water &&
+            Overworld_GetTileAttributeAtLocation(link_x_coord >> 3, link_y_coord + 16) == 0x08) {
+          if (link_item_flippers && !link_is_bunny_mirror) {
+            link_is_in_deep_water = 1;
+            link_some_direction_bits = link_direction_last;
+            link_player_handler_state = kPlayerState_Swimming;
+          } else {
+            Link_DropIntoDeepWater();
+          }
+        }
       }
     } else if ((uint16)(link_x_coord - x) < 48) {
       j = 3;

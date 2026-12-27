@@ -15188,13 +15188,13 @@ void Sprite_D6_Ganon(int k) {  // 9d8eb4
   if (sprite_delay_aux1[k]) {
     // MiscBugFixes: relighting the left torch right after Ganon put it out
     // starts this flash, and the frame he puts out the right one went by
-    // here: that torch, which has no timer, burned forever. Only a lit torch
-    // is put out (the timers stand still while the game is paused)
-    if (enhanced_features0 & kFeatures0_MiscBugFixes) {
-      const uint16 *torch = &dung_object_tilemap_pos[dung_index_of_torches_start >> 1];
-      if (sprite_delay_aux2[k] == 1 && (torch[1] & 0x8000))
+    // here: that torch, which has no timer, burned forever. As in the GBA
+    // version the torches are looked at during the flash too, unless the game
+    // is paused (the timers stand still)
+    if ((enhanced_features0 & kFeatures0_MiscBugFixes) && !Sprite_ReturnIfInactive(k)) {
+      if (sprite_delay_aux2[k] == 1)
         Ganon_ExtinguishTorch();
-      else if (sprite_delay_aux2[k] == 16 && (torch[0] & 0x8000))
+      else if (sprite_delay_aux2[k] == 16)
         Ganon_ExtinguishTorch_adjust_translucency();
     }
     sprite_graphics[k] = 15;

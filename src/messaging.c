@@ -3590,12 +3590,13 @@ RESTART:;
       &messaging_text_buffer[dialogue_msg_read_pos + 1]);
 
   // testo moderno: scorrimento, scelte e attese del tasto aspettano che le
-  // lettere siano comparse; un tasto premuto intanto le mostra tutte
+  // lettere siano comparse; A premuto intanto le mostra tutte
+  // (only A, the button that speeds up the slow text below)
   int k = TEXTCMD_CMD(cmd);
   if (modern && !intro && HdText_Revealing() && k != kTextCmd_IsLetter && k != kTextCmd_Wait &&
       k != kTextCmd_ScrollSpd && k != kTextCmd_Sound && k != kTextCmd_Speed && k != kTextCmd_1 &&
       k != kTextCmd_2 && k != kTextCmd_3) {
-    if (filtered_joypad_H | filtered_joypad_L)
+    if (filtered_joypad_L & kJoypadL_A)
       HdText_RevealAll();
     nmi_subroutine_index = 2;
     nmi_disable_core_updates = 2;
@@ -3604,10 +3605,10 @@ RESTART:;
 
   switch (TEXTCMD_CMD(cmd)) {
   case kTextCmd_IsLetter:
-    // MiscBugFixes, as in the GBA version: a button pressed during slow text
-    // takes it to one letter per frame until the next [Speed]
+    // MiscBugFixes, as in the GBA version: A pressed during slow text takes it
+    // to one letter per frame until the next [Speed]; no other button does
     if ((enhanced_features0 & kFeatures0_MiscBugFixes) && vwf_line_speed >= 2 &&
-        ((filtered_joypad_H | filtered_joypad_L) & 0xc0))
+        (filtered_joypad_L & kJoypadL_A))
       vwf_line_speed = vwf_line_speed_cur = 1;
     if (vwf_line_speed_cur >= 2 && !Text_LetterFast(fast, cmd)) {
       vwf_line_speed_cur--;

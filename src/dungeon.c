@@ -6640,6 +6640,14 @@ void Module_PreDungeon() {  // 82821e
     COLDATA_copy2 = 0x80;
     dung_want_lights_out = dung_want_lights_out_copy = 0;
     Link_TuckIntoBed();
+  } else if ((enhanced_features0 & kFeatures0_MiscBugFixes) && sram_progress_indicator &&
+             !link_item_moon_pearl && savegame_is_darkworld) {
+    // MiscBugFixes, as in the GBA version: dying in a dungeon as a permabunny
+    // and continuing turned the bunny back into Link. The overworld does the
+    // same check when it loads (PreOverworld_LoadProperties)
+    link_is_bunny = link_is_bunny_mirror = 1;
+    link_player_handler_state = kPlayerState_PermaBunny;
+    LoadGearPalettes_bunny();
   }
   saved_module_for_menu = 7;
   main_module_index = 7;

@@ -1988,12 +1988,6 @@ void Module09_MirrorWarp() {  // 82b1fa
       return;
     }
     music_control = 8;
-    // Bug in the original: leaving the Haunted Grove (0x2a) through the mirror
-    // or a portal did not stop the flute boy's looping flute, as leaving it by
-    // an edge does (0x80, see the area transition): it played on forever in
-    // the Dark World. Stopped here, together with the music
-    if ((enhanced_features0 & kFeatures0_MiscBugFixes) && BYTE(overworld_screen_index) == 0x2a)
-      sound_effect_ambient = 0x80;
     flag_overworld_area_did_change = 8;
     countdown_for_blink = 0x90;
     InitializeMirrorHDMA();

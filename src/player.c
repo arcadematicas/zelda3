@@ -3381,25 +3381,25 @@ static void Shovel_GbaRandomPrize(void) {
 
 // GBA 0x80a31fc: the digging game uses the prize of the dug ground
 // (0x80a30b0) on the dug tile; same items and odds as the SNES game
-static bool Shovel_GbaDiggingGamePrize(void) {
+static void Shovel_GbaDiggingGamePrize(void) {
   static const uint8 kItems[4] = { 0xdb, 0xda, 0xd9, 0xdf };
   beamos_x_hi[1]++;
   if (link_y_coord >= 0xb18)
-    return false;
+    return;
   int r = GetRandomNumber() & 7;
   uint8 type;
   if (r < 4) {
     type = kItems[r];
   } else if (r == 4) {
     if (beamos_x_hi[1] < 25 || beamos_x_hi[0] || GetRandomNumber() & 3)
-      return false;
+      return;
     type = beamos_x_hi[0] = 0xeb;
   } else {
-    return false;
+    return;
   }
   int d = link_direction_facing >> 1 & 3;
-  return Ground_SpawnPrizeAt(type, (link_x_coord + kShovelPrize_X[d]) & ~0xf,
-                             (link_y_coord + kShovelPrize_Y[d]) & ~0xf);
+  Ground_SpawnPrizeAt(type, (link_x_coord + kShovelPrize_X[d]) & ~0xf,
+                      (link_y_coord + kShovelPrize_Y[d]) & ~0xf);
 }
 
 // GBA 0x80a32a0 (0x80d1724): ten rupees jump out of a secret dig spot
@@ -3468,18 +3468,15 @@ void LinkItem_Shovel() {  // 87a32c
       AncillaAdd_ShovelDirt(23, 0); // shovel dirt
       // as on GBA (0x80a34a0) a dig is counted only when it digs the ground
       HdStats_Add(kStat_Shovel);
-      // Misc bug fixes (as on GBA): in the digging game a prize that comes out has only
-      // its own sound (0x30), without the sound of the dig
-      bool prize = false;
       if (g_shovel_rupees)
         Shovel_GbaSecretRupees(g_shovel_rupees);
+      else if (is_archer_or_shovel_game && !(enhanced_features0 & kFeatures0_SwordAndItems))
+        DiggingGameGuy_AttemptPrizeSpawn();
       else if (is_archer_or_shovel_game)
-        prize = (enhanced_features0 & kFeatures0_SwordAndItems) ?
-            Shovel_GbaDiggingGamePrize() : DiggingGameGuy_AttemptPrizeSpawn();
+        Shovel_GbaDiggingGamePrize();
       else if (enhanced_features0 & kFeatures0_SwordAndItems)
         Shovel_GbaRandomPrize();
-      if (!prize || !(enhanced_features0 & kFeatures0_MiscBugFixes))
-        Ancilla_Sfx2_Near(18);
+      Ancilla_Sfx2_Near(18);
     }
   }
 
@@ -4184,6 +4181,14 @@ loc_87AD49:
   HandleIndoorCameraAndDoors();
 }
 
+// Takes one unit of magic for the cape and says whether it has run out, as in
+// the GBA version: it stops at zero, also when an Anti-Fairy already emptied it
+static bool Cape_DrainMagic() {
+  if (link_magic_power)
+    link_magic_power--;
+  return link_magic_power == 0;
+}
+
 void LinkItem_Cape() {  // 87adc1
   if (!link_cape_mode) {
     if (!sign8(--link_bunny_transform_timer)) {
@@ -4215,8 +4220,8 @@ void LinkItem_Cape() {  // 87adc1
     if (!--cape_decrement_counter) {
       cape_decrement_counter = kCapeDepletionTimers[link_magic_consumption];
       // Avoid magic underflow if an anti-fairy consumes magic.
-      if (link_magic_power == 0 && (enhanced_features0 & (kFeatures0_MiscBugFixes | kFeatures0_SwordAndItems)) ||
-          !--link_magic_power) {
+      if ((enhanced_features0 & (kFeatures0_MiscBugFixes | kFeatures0_SwordAndItems)) ?
+          Cape_DrainMagic() : !--link_magic_power) {
         Link_ForceUnequipCape();
         return;
       }
@@ -4269,12 +4274,12 @@ void Player_CheckHandleCapeStuff() {  // 87ae8f
       cape_decrement_counter = kCapeDepletionTimers[link_magic_consumption];
       // MiscBugFixes, as in the GBA version: with no magic left the cape comes
       // off; the game kept it on while Link lifts or carries something
-      if (!link_magic_power && (enhanced_features0 & kFeatures0_MiscBugFixes)) {
-        Link_ForceUnequipCape();
+      if (enhanced_features0 & kFeatures0_MiscBugFixes) {
+        if (!Cape_DrainMagic())
+          return;
+      } else if (!link_magic_power || --link_magic_power) {
         return;
       }
-      if (!link_magic_power || --link_magic_power)
-        return;
     }
     Link_ForceUnequipCape();
   }
@@ -7311,13 +7316,6 @@ void Link_Initialize() {  // 87f13c
 
     // If you quit in the middle of red armos knight stomp the lumberjack tree will fall on its own
     bg1_y_offset = bg1_x_offset = 0;
-      //bugfix: if you die in a dungeon as a permabunny and continue, you revert back to link
-      if (!link_item_moon_pearl && savegame_is_darkworld) {
-        link_player_handler_state = kPlayerState_PermaBunny;
-        link_is_bunny = 1;
-        link_is_bunny_mirror = 1;
-        LoadGearPalettes_bunny();
-      }
   }
 }
 
@@ -7664,14 +7662,14 @@ void SpawnHammerWaterSplash() {  // 9aff3c
   }
 }
 
-bool DiggingGameGuy_AttemptPrizeSpawn() {  // 9dfd5c
+void DiggingGameGuy_AttemptPrizeSpawn() {  // 9dfd5c
   static const int8 kDiggingGameGuy_Xvel[2] = { -16, 16 };
   static const int8 kDiggingGameGuy_X[2] = { 0, 19 };
   static const uint8 kDiggingGameGuy_Items[4] = { 0xdb, 0xda, 0xd9, 0xdf };
 
   beamos_x_hi[1]++;
   if (link_y_coord >= 0xb18)
-    return false;
+    return;
   int j = GetRandomNumber() & 7;
   uint8 item_to_spawn;
   switch (j) {
@@ -7680,11 +7678,11 @@ bool DiggingGameGuy_AttemptPrizeSpawn() {  // 9dfd5c
     break;
   case 4:
     if (beamos_x_hi[1] < 25 || beamos_x_hi[0] || GetRandomNumber() & 3)
-      return false;
+      return;
     item_to_spawn = beamos_x_hi[0] = 0xeb;
     break;
   default:
-    return false;
+    return;
   }
   SpriteSpawnInfo info;
   j = Sprite_SpawnDynamically(4, item_to_spawn, &info); // zelda bug: 4 wtf...
@@ -7700,6 +7698,5 @@ bool DiggingGameGuy_AttemptPrizeSpawn() {  // 9dfd5c
     sprite_floor[j] = 0;
     SpriteSfx_QueueSfx3WithPan(j, 0x30);
   }
-  return j >= 0;
 }
 
