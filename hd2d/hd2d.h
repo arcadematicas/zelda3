@@ -28,6 +28,7 @@ void Hd2d_DrawFps(unsigned *pixels, int width, int x, int y, int red_shift);
 void Hd2d_SetEnabled(bool on, bool immediately);
 // 0: 3D, 1: picture effects, 2: what is in the air, 3: frame rate
 bool Hd2d_IsOn(int what);
+float Hd2d_Winter(void);  // how much of it there is where Link is
 // The parts of the effects, each can be turned off in the settings. False for all of them while the effects are off.
 enum { kHd2dFx_Lamps, kHd2dFx_Mood, kHd2dFx_Beams, kHd2dFx_Fog, kHd2dFx_Weather, kHd2dFx_Water, kHd2dFx_Animals, kHd2dFx_Drift, kHd2dFx_Details, kHd2dFx_Sword, kHd2dFx_Weapons, kHd2dFx_Magic, kHd2dFx_Count };
 bool Hd2d_Shows(int fx);

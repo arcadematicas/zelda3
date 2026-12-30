@@ -1,3 +1,4 @@
+#include "hd2d/scene.h"
 #include "overworld.h"
 #include "tile_detect.h"
 #include "hud.h"
@@ -940,6 +941,8 @@ void Module09_LoadNewSprites() {  // 82abed
     link_y_coord += 2;
   }
   Sprite_OverworldReloadAll_justLoad();
+  if (submodule_index == 18 && Hd2d_NoFade())  // the new figures can be seen already
+    Overworld_LoadPalettes(kOverworldBgPalettes[BYTE(overworld_screen_index)], overworld_sprite_palettes[BYTE(overworld_screen_index)]);
   num_memorized_tiles = 0;
   if (sram_progress_indicator >= 2 && submodule_index != 18)
     Overworld_SetFixedColAndScroll();
@@ -1071,6 +1074,8 @@ void Overworld_StartMosaicTransition() {  // 82ae5e
     break;
   case 1:
     ApplyPaletteFilter_bounce();
+    while (subsubmodule_index == 1 && Hd2d_NoFade())
+      ConditionalMosaicControl(), ApplyPaletteFilter_bounce();
     break;
   default:
     INIDISP_copy = 0x80;
@@ -1205,6 +1210,8 @@ void Module09_FadeBackInFromMosaic() {  // 82b0d2
   case 1:
     Graphics_IncrementalVRAMUpload();
     ApplyPaletteFilter_bounce();
+    while (subsubmodule_index == 1 && Hd2d_NoFade())
+      Overworld_ResetMosaicDown(), ApplyPaletteFilter_bounce();
     break;
   default:
     last_music_control = music_unk1;

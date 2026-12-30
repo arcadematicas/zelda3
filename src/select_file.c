@@ -6,6 +6,7 @@
 #include "overworld.h"
 #include "messaging.h"
 #include "sprite.h"
+#include "hd2d/figures.h"
 
 #define selectfile_R16 g_ram[0xc8]
 #define selectfile_R17 g_ram[0xc9]
@@ -56,8 +57,8 @@ void SelectFile_Func5_DrawOams(int k) {
   SetOamPlain(oam + 2, x - 5, y + 10, kSelectFile_Draw_ShieldChar[sign8(shield) ? 0 : shield], kSelectFile_Draw_Flags2[k], 2);
   if (sign8(shield))
     oam[2].y = 0xf0;
-  SetOamPlain(oam + 3, x, y + 0, 0, kSelectFile_Draw_Flags3[k], 2);
-  SetOamPlain(oam + 4, x, y + 8, 2, kSelectFile_Draw_Flags3[k] | 0x40, 2);
+  SetOamPlain(oam + 3, x, y + 0, LinkFigures_FileTile(k), kSelectFile_Draw_Flags3[k], 2);
+  SetOamPlain(oam + 4, x, y + 8, LinkFigures_FileTile(k) + 2, kSelectFile_Draw_Flags3[k] | 0x40, 2);
 }
 
 void SelectFile_Func6_DrawOams2(int k) {
@@ -605,6 +606,7 @@ void CopyFile_HandleConfirmation() {  // 8cd371
       memcpy(g_zenv.sram + (selectfile_R18 >> 1) * 0x500, g_zenv.sram + (selectfile_R20 >> 1) * 0x500, 0x500);
       selectfile_arr1[(selectfile_R18 >> 1)] = 1;
       ZeldaWriteSram();
+      LinkFigures_CopyFile(selectfile_R18 >> 1, selectfile_R20 >> 1);
     }
     ReturnToFileSelect();
     selectfile_R16 = 0;
@@ -868,6 +870,7 @@ void NameFile_DoTheNaming() {  // 8cda4d
   memcpy(sram + 0x340, kSramInit_Normal, 60);
   Intro_FixCksum(sram);
   ZeldaWriteSram();
+  LinkFigures_NewFile(selectfile_R16);
   ReturnToFileSelect();
   irq_flag = 0xff;
   sound_effect_1 = 0x2c;

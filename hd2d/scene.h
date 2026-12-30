@@ -50,12 +50,16 @@ typedef struct Hd2dPart {
   bool ghost;       // a fairy that appears or vanishes: her colours are added to what is behind her
   float shade;      // not 0: a dark copy of a weapon where it just flew, so dense. Only the trail pass draws it
   bool glows;       // fire and lightning: no shadow falls on it and it casts none, and no rock behind it swallows it
+  bool spark;       // light itself, like the stars around a charged sword: casts no shadow, otherwise like any figure
   float whirl_x, whirl_y, whirl;  // a whirl lies on the water: its middle on the map and its radius, 0 for everything else
   int order;        // lower is drawn in front
   int figure;       // the same number for all parts of a figure, -1: belongs to none
   int hidden;       // this many rows at the top are covered by something
   int stone;        // >= 0: not a figure, but a piece of the drawing of this stone
   int stone_x, stone_y;  // where in that drawing
+  bool ring;        // one half of the ring of water around the feet, which is drawn round
+  uint8_t leafy;    // 1 leaves, 2 high grass, 3 an apple: they take the colours of the season
+  bool old;         // came along from the last area, whose tiles and colours it still needs
   int sheet;        // not 0: it stands in a neighbouring area and is drawn with sheets[sheet - 1]
 } Hd2dPart;
 
@@ -160,6 +164,7 @@ typedef struct Hd2dWeapons {
   float charge;            // how far the sword is charged, 0..1
   float x, y, z;           // its tip while it is
   uint32_t colour;         // of its light
+  uint32_t charged;        // the same while it is charged and spins, bluer for the first two
   float mid_x, mid_y;      // what the spinning blade turns around
 } Hd2dWeapons;
 
@@ -183,6 +188,7 @@ typedef struct Hd2dScene {
   uint8_t attr[kHd2dMaxCells * kHd2dMaxCells];    // collision type of each cell
   int32_t from[kHd2dMaxCells * kHd2dMaxCells];    // the cell of the 512 x 512 overworld each cell shows, -1 for other places
   uint8_t look[kHd2dMaxCells * kHd2dMaxCells];    // 0: as loaded in vram and cgram, else looks[look - 1]
+  const uint16_t *old_figures, *old_colours;  // for these: tiles of the second half and all colours
   const uint16_t *full_colours;  // the same when nothing is faded out
   const Hd2dLook *looks;
   const Hd2dSheet *sheets;
@@ -202,6 +208,9 @@ typedef struct Hd2dScene {
   bool cover_behind;          // it only shows where the map is empty: the land far below Death Mountain
   float sky_end;              // not 0: north of here it is the sky far behind the pyramid
   uint16_t cover_fixed;       // the colour where that picture is empty itself
+  bool crossing;              // Link walks into the next area,
+  int to_x0, to_y0, to_w;     // which will be x0, y0 and w then
+  bool cover_stays;           // the drawing of that picture is just being exchanged, the old one is still shown
   bool cover_on, cover_half;  // half: mean value of both pictures, else their sum
   bool cover_dark;            // it is subtracted: the dark in caves
   bool dark;                  // a dark room: cover_fixed is taken off every colour, less with every lit torch
@@ -216,6 +225,9 @@ typedef struct Hd2dScene {
   uint8_t cover_from_x[224], cover_to_x[224];  // in each line of the 2D picture from here to there
   float night[3];             // taken off every colour: the dream at the beginning
   bool rain;                  // that picture is the rain: here real drops fall instead
+  bool flame;                 // the lamp burns in front of Link, there:
+  float flame_x, flame_y;
+  int bump;                   // 1 + the direction in which Link just ran into something, 0 otherwise
   float shake_x, shake_y;     // the earth quakes: so many pixels is the picture moved
   bool gate_opens;            // Ganon's Tower: the halves of the gate slide apart, the stairs are not there yet
   float turtle;               // Turtle Rock: 0 its mouth is closed, 1 it has become an entrance
@@ -236,6 +248,10 @@ typedef struct Hd2dScene {
   bool room_scroll;           // walking between rooms through a doorway or an open passage
   bool in_mouth;              // he climbs into a pipe or out of it,
   bool caped;                 // he wears the magic cape
+  uint8_t walks[16];          // which enemies and people go on their feet over the ground: 1 small, 2 like Link, 3 large
+  float walks_x[16];          // the middle of them
+  uint8_t breathes[16];       // whose breath one sees in the cold: 1 small, 2 like Link, 3 large
+  uint8_t heading[17];         // where they look, and Link: 0 right, 1 left, 2 down, 3 up
   bool deep_in;               // so far that nothing of him shows any more
   bool in_pipe;               // he is on his way through a pipe, nobody sees him
   Hd2dJump jump;
@@ -253,6 +269,12 @@ typedef struct Hd2dScene {
   struct { float power, x, y; } pendants[3];  // while the Master Sword is pulled: red, blue, green
 } Hd2dScene;
 
+// The next area is built beside the running game. The scene has to stay as it is until then.
+void Hd2d_Prepare(const Hd2dScene *next);
+bool Hd2d_Prepared(void);
+void Hd2d_TakePrepared(uint32_t map_version, bool wait);
+bool Hd2d_NoFade(void);  // the game may go on into the next area at once, its black picture is not shown
+
 // Called around each entity's update so its hardware sprites can be attributed to it.
 void Hd2d_BeginEntity(int owner, int index);
 void Hd2d_EndEntity(void);
@@ -264,10 +286,12 @@ void Hd2d_BoulderStarts(int k);  // sprite k is a new boulder
 typedef struct Hd2dRect { float x0, y0, x1, y1; } Hd2dRect;
 void Hd2dFar_SetView(const Hd2dRect *seen);   // what the camera sees of the map; NULL: no 3D view
 void Hd2dFar_Forget(void);                    // another area or saved state
+unsigned char Hd2d_Frozen(unsigned char tile);  // shallow water turns to ice in winter, all others stay
+bool Hd2d_TreesBare(void);  // in winter: no apples and no bees come out of a tree
 void Hd2dFar_ForgetAreas(void);
 void Hd2dFar_Where(int area, int home, int *x, int *y);  // where Link has left it, if he has
 bool Hd2dFar_Sees(int x, int y);                         // is this place of the overworld in the 3D picture?
-void Hd2dFar_Drop(int area, int home);  // it has walked on into another area               // the enemies in areas that seamless.c does not keep any more
+void Hd2dFar_Drop(int area, int home);  // it has walked on into another area
 void Hd2dFar_KeepArea(int area);              // he leaves it, they stay where they are
 void Hd2dFar_EnterArea(int area);             // and there they are when he comes back
 void Hd2dFar_Leave(int k, int home);          // the game drops sprite k, `home` is its place in the list of the area
@@ -278,6 +302,7 @@ bool Hd2dFar_Moves(int k);                    // sprite k can be seen, so it act
 bool Hd2dFar_MakeRoom(int last);              // frees one of the sprites 0..last for one close by
 
 extern float g_hd2d_dev_zoom;  // for whole rooms in one picture: the camera is this much further away, and all parts of a room are visible
+extern float g_hd2d_dev_hidden;  // for checks: how much of Link is hidden, 0..1. Below 0 nothing is measured
 extern int g_hd2d_dev_tick;     // for films: the number of the picture instead of the clock, -1 for the clock
 int Hd2dRoom_Group(const uint16_t *words, const uint8_t *attr, const uint8_t *low, int x, int y, int far);  // the part of a room at a cell, -1: none; 64 x 64 cells
 void Hd2dRoom_GroupMap(const uint16_t *words, const uint8_t *attr, const uint8_t *low, int16_t *groups);  // the same for all 64 x 64 cells

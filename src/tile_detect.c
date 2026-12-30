@@ -1,3 +1,4 @@
+#include "hd2d/scene.h"
 #include "tile_detect.h"
 #include "zelda_rtl.h"
 #include "ancilla.h"
@@ -296,7 +297,10 @@ void TileDetect_ExecuteInner(uint8 tile, uint16 offs, uint16 bits, bool is_indoo
     tiledetect_deepwater |= bits;
     break;
   case 0x09:  // TileBehavior_ShallowWater
-    tiledetect_shallow_water |= bits;
+    if (!link_is_in_deep_water && Hd2d_Frozen(0x09) != 0x09)  // who swims climbs onto it first
+      tiledetect_icy_floor |= bits << (Hd2d_Frozen(0x09) == 0x0f ? 4 : 0);
+    else
+      tiledetect_shallow_water |= bits;
     break;
   case 0x0a:  // TileBehavior_ShortWaterLadder
     tiledetect_normal_tiles |= bits;

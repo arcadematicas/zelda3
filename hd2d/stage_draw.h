@@ -117,6 +117,7 @@ class StageView {
       Gold(s, w, h, dot, 0, 0, 1);
       if (s.shown[0]) Layer(s, 0, 0, w, h, dot, 0, 0, 1, time);
       if (s.shown[3]) Layer(s, 3, s.land ? 0 : 3, w, h, dot, 0, 0, 1, time);
+      if (s.over) Upload(tex_[kHd2dLayers], 256, 224, s.front), Layer(s, kHd2dLayers, 3, w, h, dot, 0, 0, 1, time);
       if (s.shown[2]) Layer(s, 2, 0, w, h, dot, 0, 0, 1, time);
       glDisable(GL_BLEND);
     } else {
@@ -250,7 +251,88 @@ class StageView {
     }
   }
 
-  void Build(const Hd2dStage &s) {
+  static float Grain(int x, int y, uint32_t own) {
+    uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u + own * 2246822519u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return ((h ^ (h >> 16)) & 0xffffff) / 16777216.0f;
+  }
+  static float Patches(float x, float y, uint32_t own) {  // soft, one patch is as large as 1
+    const int cx = (int)std::floor(x), cy = (int)std::floor(y);
+    float u = x - cx, v = y - cy;
+    u = u * u * (3 - 2 * u), v = v * v * (3 - 2 * v);
+    const float a = Grain(cx, cy, own), b = Grain(cx + 1, cy, own), c = Grain(cx, cy + 1, own), d = Grain(cx + 1, cy + 1, own);
+    return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v;
+  }
+  // The colour of a dot of the map in this season. `up`: it faces the sky. `tree`: which tree or wood it belongs to, 0 none. `shore`: water beside the land.
+  static void Tone(const Season &now, int kind, int x, int y, bool up, int tree, bool wood, bool shore, float *c) {
+    const bool green = c[1] > c[0] + 0.03f && c[1] > c[2] + 0.03f, leaves = green && tree && (kind == kWood || kind == kBush || kind == kDark);
+    const float ragged = 34 * (Patches(x / 11.0f, y / 11.0f, 41) - 0.5f) + 12 * (Patches(x / 3.0f, y / 3.0f, 42) - 0.5f);
+    const float in = std::min(std::max((std::max(x - (green ? 172.0f : 194.0f + ragged), (green ? 330.0f : 318.0f + 0.4f * ragged) - y) + 5) / 10, 0.0f), 1.0f);  // the desert has none
+    const bool peak = x > 224 && y < 192;
+    const float spring = peak ? 0 : now.spring * in, autumn = peak ? 0 : now.autumn * in, winter = now.winter * in;
+    if (spring + autumn + winter < 0.01f) return;
+    const float light = 0.30f * c[0] + 0.59f * c[1] + 0.11f * c[2], fine = Grain(x, y, 5), broad = Patches(x / 9.0f, y / 9.0f, 3);
+    auto mix = [&](float r, float g, float b, float much) { c[0] += (r - c[0]) * much, c[1] += (g - c[1]) * much, c[2] += (b - c[2]) * much; };
+    if (spring > 0 && green) {
+      if (leaves) {
+        mix(c[0] * 1.5f + 0.05f, c[1] * 1.22f + 0.03f, c[2] * 1.05f, spring);
+        const bool blooms = wood ? broad > 0.62f : Grain(tree, 0, 21) < 0.45f;
+        if (blooms && fine < (wood ? 0.20f : 0.42f)) {
+          const float shade = 0.80f + 0.35f * std::min(light * 2, 1.0f);
+          if (Grain(wood ? (int)(broad * 40) : tree, 1, 22) < 0.6f) mix(0.98f * shade, 0.66f * shade, 0.80f * shade, spring); else mix(0.98f * shade, 0.93f * shade, 0.88f * shade, spring);
+        }
+      } else {
+        mix(c[0] * 1.12f + 0.02f, c[1] * 1.06f, c[2] * 1.0f, spring);
+        if (up && broad > 0.50f && fine < 0.09f) {
+          if (fine < 0.03f) mix(1, 0.97f, 0.93f, spring); else if (fine < 0.06f) mix(1, 0.85f, 0.28f, spring); else mix(0.98f, 0.62f, 0.80f, spring);
+        }
+      }
+    }
+    if (autumn > 0 && green) {
+      const float g = c[1];
+      if (leaves) {  // every tree has its own colour, a wood many of them
+        const float k = wood ? Patches(x / 7.0f, y / 7.0f, 31) * 1.3f - 0.15f + 0.22f * (fine - 0.5f) : Grain(tree, 0, 32);
+        if (k < 0.20f) mix(g * 1.05f, g * 1.02f, g * 0.28f, autumn);
+        else if (k < 0.48f) mix(g * 1.70f, g * 1.22f, g * 0.22f, autumn);
+        else if (k < 0.76f) mix(g * 1.72f, g * 0.80f, g * 0.16f, autumn);
+        else mix(g * 1.45f, g * 0.46f, g * 0.18f, autumn);
+      } else {
+        const float dry = 0.35f + 0.65f * broad;
+        mix(g * (0.92f + 0.12f * dry), g * (0.93f - 0.08f * dry), g * 0.36f, 0.86f * autumn);
+        if (up && fine < 0.05f) mix(fine < 0.02f ? 0.75f : 0.88f, fine < 0.02f ? 0.28f : 0.52f, 0.12f, 0.9f * autumn);
+      }
+    }
+    if (winter > 0) {
+      if (kind == kWater) {
+        const float ice = shore ? 0.70f : 0;  // shallow water along the banks is frozen
+        mix(light * 0.92f, light * 1.05f + 0.02f, light * 1.15f + 0.05f, 0.34f * winter);
+        mix(0.66f, 0.82f, 0.93f, ice * winter);
+        return;
+      }
+      float lies = up ? 0.93f : leaves ? 0.42f : 0.10f;
+      if (up) switch (kind) {
+        case kWood: case kBush: case kDark: lies = leaves ? wood ? 0.86f : 0.80f : green ? 0.80f : 0; break;
+        case kEarth: case kLine: lies = 0.62f; break;
+        case kStone: case kSlab: lies = 0.60f; break;
+        case kTower: lies = 0.35f; break;
+        case kRoof: lies = 0.80f; break;
+        case kPlank: lies = 0.55f; break;
+        case kSide: lies = 0.55f; break;
+        case kFace: case kPeakFace: lies = 0.34f; break;
+        case kPeakTop: case kPeakRim: lies = 0.88f; break;
+        default: break;
+      }
+      lies *= 0.90f + 0.10f * std::min(broad * 2, 1.0f);
+      if (kind == kEarth && fine < 0.16f) lies *= 0.45f;  // the paths show through
+      // It comes and goes in patches
+      lies *= std::min(std::max(winter * 2.2f - 1.2f * (0.7f * broad + 0.3f * fine), 0.0f), 1.0f);
+      const float shape = std::min(std::max((light - 0.10f) / (green ? 0.42f : 0.50f), 0.0f), 1.0f), t = shape * shape * (3 - 2 * shape);
+      mix(light * 0.94f, light * 0.97f, light * 1.04f, 0.28f * winter);
+      mix(0.52f + 0.38f * t, 0.63f + 0.31f * t, 0.81f + 0.18f * t, lies);
+    }
+  }
+
+  void Build(const Hd2dStage &s, const Season &season) {
     static uint8_t idx[512 * 512], kind[512 * 512];
     static int8_t height[512 * 512];
     static uint32_t px[512 * 512], sky[512 * 512];
@@ -263,7 +345,9 @@ class StageView {
     Upload(clouds_, 512, 512, sky);
     // Single trees and whole woods have the same greens. What hangs together and is large is a wood.
     static uint8_t wood[512 * 512];
-    memset(wood, 0, sizeof(wood));
+    static uint16_t tree[512 * 512];  // what belongs together has the same number
+    int trees = 0;
+    memset(wood, 0, sizeof(wood)), memset(tree, 0, sizeof(tree));
     std::vector<int> open, all;
     auto green = [&](int i) { return kind[i] == kWood || kind[i] == kBush || kind[i] == kDark; };
     for (int i = 0; i < 512 * 512; i++) {
@@ -275,6 +359,11 @@ class StageView {
         open.pop_back(), real += kind[p] == kWood;
         for (int q : { p - 1, p + 1, p - 512, p + 512 }) if (q >= 0 && q < 512 * 512 && !wood[q] && green(q)) wood[q] = 1, open.push_back(q), all.push_back(q);
       }
+      trees++;
+      int x0 = 512, x1 = 0, y0 = 512, y1 = 0;
+      for (int p : all) x0 = std::min(x0, p & 511), x1 = std::max(x1, p & 511), y0 = std::min(y0, p >> 9), y1 = std::max(y1, p >> 9);
+      const bool strip = y1 - y0 >= 13 && (int)all.size() < 7 * (y1 - y0) && real < 120;  // no tree but the green shadow beside a cliff
+      if (!strip) for (int p : all) tree[p] = (uint16_t)trees;
       if (real >= 120) for (int p : all) wood[p] = 2;
     }
     // The mountain is drawn from the south like everything in this game: each row of rock face is one step up.
@@ -340,10 +429,17 @@ class StageView {
         int open = 0;
         for (int d = 0; d < 8; d++) open += at(x + (d % 3 - 1) * 2, y + (d / 3 - 1) * 2) > h + 2;
         shade *= 1 - 0.045f * open;
-        const uint32_t c = px[y * 512 + x];
+        const int i = y * 512 + x;
+        const uint32_t c = px[i];
+        float tone[2][3];  // of what faces the sky, and of its sides
+        for (int k = 0; k < 2; k++) {
+          for (int n = 0; n < 3; n++) tone[k][n] = (c >> 8 * n & 255) / 255.0f;
+          const bool shore = kind[i] == kWater && (kind[i - 1] != kWater || kind[i + 1] != kWater || kind[i - 512] != kWater || kind[i + 512] != kWater);
+          Tone(season, kind[i], x, y, k == 0, tree[i], wood[i] == 2, shore, tone[k]);
+        }
         auto quad = [&](Vec3 a, Vec3 b, Vec3 d, Vec3 e, float light, bool deep) {
           Point p{};
-          for (int k = 0; k < 3; k++) p.c[k] = Byte((c >> 8 * k & 255) / 255.0f * light);
+          for (int k = 0; k < 3; k++) p.c[k] = Byte(std::min(tone[a.y == b.y && b.y == d.y ? 0 : 1][k], 1.0f) * light);
           p.c[3] = 255;
           for (const Vec3 *q : { &a, &b, &d, &b, &e, &d }) {
             Point o = p;
@@ -369,9 +465,13 @@ class StageView {
 
   void Map(const Hd2dStage &s, int w, int h, float time, float dt) {
     static uint16_t known[0x4000], colours[128];
+    Season season = SeasonRun(dt);  // in steps, for each of them the map is built again
+    if (!s.seasons) season = {};
+    for (float *f : { &season.spring, &season.summer, &season.autumn, &season.winter }) *f = std::round(*f * 5) / 5;
+    const bool turned = season.spring != season_.spring || season.autumn != season_.autumn || season.winter != season_.winter;
     // The game brings the map in over several frames. The picture is dark meanwhile.
-    if (memcmp(known, s.map_vram, sizeof(known)) || memcmp(colours, s.cgram, sizeof(colours)) || !map_count_)
-      memcpy(known, s.map_vram, sizeof(known)), memcpy(colours, s.cgram, sizeof(colours)), Build(s);
+    if (memcmp(known, s.map_vram, sizeof(known)) || memcmp(colours, s.cgram, sizeof(colours)) || !map_count_ || turned)
+      memcpy(known, s.map_vram, sizeof(known)), memcpy(colours, s.cgram, sizeof(colours)), season_ = season, Build(s, season);
     const float to[3] = { s.map_x, s.map_y, s.map_near }, soft = near_ < 0 ? 1.0f : std::min(dt * 7, 1.0f);
     float *now[3] = { &x_, &y_, &near_ };
     for (int k = 0; k < 3; k++) *now[k] += (to[k] - *now[k]) * soft;
@@ -425,8 +525,9 @@ class StageView {
   }
 
   Shader *relief_sh_ = nullptr, *gold_sh_ = nullptr, *layer_sh_ = nullptr, *spark_sh_ = nullptr;
-  GLuint tex_[kHd2dLayers] = {}, clouds_ = 0, notice_ = 0, empty_ = 0, map_vao_ = 0, map_vbo_ = 0, loose_vao_ = 0, loose_vbo_ = 0, fbo_ = 0, color_ = 0, depth_ = 0;
+  GLuint tex_[kHd2dLayers + 1] = {}, clouds_ = 0, notice_ = 0, empty_ = 0, map_vao_ = 0, map_vbo_ = 0, loose_vao_ = 0, loose_vbo_ = 0, fbo_ = 0, color_ = 0, depth_ = 0;
   GLint target_ = 0;
+  Season season_{};  // the one the map was built for
   int map_count_ = 0, fw_ = 0, fh_ = 0;
   int8_t height_[512 * 512];
   float x_ = 0, y_ = 0, near_ = -1;

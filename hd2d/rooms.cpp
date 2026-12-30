@@ -646,6 +646,7 @@ int RoomPlan::GroupAt(int x, int y, int far) const {
 
 // All rooms that can be seen: the one Link is in, and on the way into another one both.
 void Terrain::BuildRoom(const Hd2dScene &s) {
+  lintels_.clear();
   const int n = w_ * h_;
   attr_.assign(s.attr, s.attr + n), from_.assign(n, -1);
   kind_.assign(n, kFlat);
@@ -654,7 +655,7 @@ void Terrain::BuildRoom(const Hd2dScene &s) {
   afloat_.assign(n, 0), sky_.assign(n, 0);
   spare_.clear();
   abyss_ = yard_ = -1;
-  room_low_.assign(n, 0), room_high_.assign(n, 0), room_door_.assign(n, 2), room_under_.assign(n, kNoFloor);
+  room_low_.assign(n, 0), room_high_.assign(n, 0), room_door_.assign(n, 2), room_under_.assign(n, kNoFloor), room_step_.assign(n, 0);
   std::vector<std::vector<Vertex>> rows[2];
   for (auto &r : rows) r.resize(h_);
   around_ = -1, around_h_ = 0, lid_h_ = 0, open_sky_ = false;
@@ -1079,6 +1080,7 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
   for (int i = 0; i < N * N; i++) {
     const int c = cell(i % N, i / N);
     room_high_[c] = north[i], room_low_[c] = south[i], room_door_[c] = plan.kind[i] == RoomPlan::kDoor ? 1 : inside[i] ? 0 : plan.kind[i] == RoomPlan::kWall ? 3 : 2;
+    room_step_[c] = plan.kind[i] == RoomPlan::kSteps;
     if (attr_[c] == 0x08 || attr_[c] == 0x09) kind_[c] = kWater;
     else if (inside[i] && plan.kind[i] == RoomPlan::kSteps && north[i] != south[i]) kind_[c] = kStairs;
   }
@@ -3799,6 +3801,15 @@ void Terrain::SeenFrom(float wx, float wy, uint8_t *cells) const {
     }
     cells[i] = open ? 255 : 0;
   }
+}
+
+float Terrain::LowerAt(float wx, float wy) const {
+  const int x = (int)std::floor((wx - x0_) / kCell), y = (int)std::floor((wy - y0_) / kCell);
+  if (!room_ || room_under_.empty() || x < 1 || y < 1 || x + 1 >= w_ || y + 1 >= h_) return kNothing;
+  // Who stands at the wall beyond the bridge has his feet at the edge of its first cell.
+  float h = room_under_[I(x, y)];
+  if (h == kNoFloor) h = room_under_[I(x, (int)std::floor((wy - 5 - y0_) / kCell))];
+  return h != kNoFloor ? h : kNothing;
 }
 
 float Terrain::RoomGround(float fx, float fy) const {

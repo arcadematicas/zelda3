@@ -47,6 +47,7 @@ extern int16 g_dsp_effects[534 * 2];
 #include "snes/ppu.h"
 #include "hd2d/dev.h"
 #include "hd2d/drama.h"
+#include "hd2d/figures.h"
 int Sprite_SpawnFireball(int k);
 
 static uint32 g_pix[256 * 240];
@@ -147,6 +148,8 @@ static void GoToArea(int area) {
   BG1HOFS_copy2 = BG2HOFS_copy2, BG1VOFS_copy2 = BG2VOFS_copy2;
   Overworld_LoadOverlays2();
   for (int k = 0; k < 16; k++) sprite_state[k] = 0;
+  void Sprite_ReloadAll_Overworld(void);  // who lives here, not in the area of the saved state
+  Sprite_ReloadAll_Overworld();
   main_module_index = 9, submodule_index = 0, subsubmodule_index = 0, INIDISP_copy = 15;
 }
 
@@ -156,6 +159,7 @@ static int g_enter = -1, g_warp = -1;
 
 static void GoInside(int entrance) {
   if (getenv("FLOOD")) for (int k = 0; k < 0x128; k++) save_dung_info[k] |= 0x180;
+  if (getenv("ROOM")) kEntranceData_rooms[entrance] = strtol(getenv("ROOM"), NULL, 16);  // it leads to this room
   which_entrance = entrance;
   main_module_index = 6, submodule_index = subsubmodule_index = 0;
   for (int i = 0; i < 400 && (i < 10 || main_module_index != 7 || submodule_index != 0); i++) ZeldaRunFrame(0);
@@ -216,6 +220,60 @@ static void FilmPicture(GLuint fbo, int w, int h, bool write) {
   free(px);
 }
 
+// Puts Link on every step of all ladders and stairs, one after the other, and notes how much of him is hidden.
+static bool g_spots;
+static int g_spot_place, g_spot_last, g_num_spots = -1, g_spot, g_spot_slot;
+static bool g_spot_inside;
+static struct { int x, y; } g_spot_at[8192];
+bool Hd2dDev_Rung(float x, float y);
+
+static bool SpotBefore(void) {
+  if (g_num_spots >= 0 && g_spot < g_num_spots) {
+    link_x_coord = g_spot_at[g_spot].x, link_y_coord = g_spot_at[g_spot].y;
+    link_direction_facing = 0, link_health_current = 160, link_auxiliary_state = 0, link_player_handler_state = 0, submodule_index = 0;
+    if (g_spot_inside) link_is_on_lower_level = link_is_on_lower_level_mirror = dung_bg2_attr_table[((link_y_coord + 22) >> 3 & 63) * 64 + ((link_x_coord + 8) >> 3 & 63)] == 0x1c;
+    for (int k = 0; k < 16; k++) sprite_state[k] = 0;
+    BG2HOFS_copy2 = IntMax(link_x_coord - 120, 0), BG2VOFS_copy2 = IntMax(link_y_coord - 100, 0);
+    return true;
+  }
+  for (g_spot = 0; g_spot_place <= g_spot_last; g_spot_place++) {
+    SaveLoadSlot(kSaveLoad_Load, g_spot_slot);
+    ZeldaRunFrame(0);
+    if (g_spot_inside) {
+      kEntranceData_rooms[4] = g_spot_place;
+      GoInside(4);
+      if (dungeon_room_index != g_spot_place || main_module_index != 7) continue;
+    } else {
+      static bool done[128];
+      if (done[g_spot_place]) continue;
+      if (!kOverworldMapIsSmall[g_spot_place & 63]) for (int k = 0; k < 4; k++) done[(g_spot_place + (k >> 1) * 8 + (k & 1)) & 127] = true;
+      GoToArea(g_spot_place);
+    }
+    g_num_spots = -1;
+    return true;
+  }
+  return false;
+}
+
+static void SpotAfter(void) {
+  if (g_num_spots >= 0) {
+    if (link_x_coord == g_spot_at[g_spot].x && abs(link_y_coord - g_spot_at[g_spot].y) < 4)
+      printf("spot %x %d %d %.3f\n", g_spot_place, link_x_coord, link_y_coord, g_hd2d_dev_hidden);
+    g_spot++;
+    if (g_spot == g_num_spots) g_spot_place++;
+    return;
+  }
+  g_num_spots = 0;
+  const int size = g_spot_inside || kOverworldMapIsSmall[g_spot_place & 63] ? 512 : 1024;
+  const int px = g_spot_inside ? (g_spot_place & 15) * 512 : (g_spot_place & 7) * 512, py = g_spot_inside ? (g_spot_place >> 4) * 512 : (g_spot_place >> 3 & 7) * 512;
+  for (int x = 8; x < size - 8; x += 8)
+    for (int y = 28; y < size && g_num_spots < 8192; y += 4) {  // his feet
+#define STEP(x, y) (g_spot_inside ? ({ const int c = ((y) >> 3) * 64 + ((x) >> 3), a = dung_bg2_attr_table[c] == 0x1c ? dung_bg1_attr_table[c] : dung_bg2_attr_table[c]; (a >= 0x1d && a <= 0x1f) || a == 0x22 || (a >= 0x3d && a <= 0x3f); }) : Hd2dDev_Rung(px + (x), py + (y)))
+      if (STEP(x - 7, y - 2) && STEP(x + 6, y - 2)) g_spot_at[g_num_spots].x = px + x - 8, g_spot_at[g_num_spots++].y = py + y - 24;
+    }
+  if (!g_num_spots) g_spot_place++;
+}
+
 static int Render(int slot, int first, int frames, int every, int buttons, int w, int h, const char *out) {
   SDL_Init(SDL_INIT_VIDEO);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
@@ -242,6 +300,15 @@ static int Render(int slot, int first, int frames, int every, int buttons, int w
   if (getenv("RAIN")) save_ow_event_info[0x70] &= ~0x20, sram_progress_indicator = 1;
   if (g_look_area >= 0) GoToArea(g_look_area);
   if (g_look_x) link_x_coord = g_look_x, link_y_coord = g_look_y, BG2HOFS_copy2 = g_look_x > 120 ? g_look_x - 120 : 0, BG2VOFS_copy2 = g_look_y > 100 ? g_look_y - 100 : 0;
+  if (g_look_area >= 0 && g_look_x && getenv("EDGE")) {  // the camera stops at the edges of the area, as in the game
+    const int x0 = (g_look_area & 7) * 512, y0 = (g_look_area >> 3 & 7) * 512, size = overworld_area_is_big ? 1024 : 512;
+    BG2HOFS_copy2 = IntMin(IntMax(link_x_coord - 120, x0), x0 + size - 256), BG2VOFS_copy2 = IntMin(IntMax(link_y_coord - 100, y0), y0 + size - 224);
+    BG1HOFS_copy2 = BG2HOFS_copy2, BG1VOFS_copy2 = BG2VOFS_copy2;
+  }
+  if (g_look_area >= 0) {  // between these the camera stands still
+    camera_x_coord_scroll_low = link_x_coord + 9, camera_x_coord_scroll_hi = camera_x_coord_scroll_low - 2;
+    camera_y_coord_scroll_low = link_y_coord + 13, camera_y_coord_scroll_hi = camera_y_coord_scroll_low - 2;
+  }
   if (g_enter >= 0 && g_look_x) BG2HOFS_copy2 = g_look_x & ~255, BG2VOFS_copy2 = (g_look_y & ~255) + 16;  // the game begins to walk into the next room at the edge of the picture
   if (g_enter >= 0 && g_look_x && (getenv("KEEP") || getenv("SETTLE"))) SettleInRoom();
   if (getenv("LOW")) link_is_on_lower_level = link_is_on_lower_level_mirror = atoi(getenv("LOW"));  // 1: he walks on the lower floor, below the bridges
@@ -250,7 +317,8 @@ static int Render(int slot, int first, int frames, int every, int buttons, int w
   bool ok = false;
   if (getenv("FILM")) FilmBegin(getenv("FILM"), w, h);
   for (int i = 0; i < frames; i++) {
-    if (g_film) g_hd2d_dev_tick = i;
+    if (g_film || getenv("TICK")) g_hd2d_dev_tick = i;
+    if (g_spots && !SpotBefore()) break;
     if (getenv("ZOOM")) {  // <from>,<to>: the camera comes closer or goes away
       float a = 1, b = 1;
       sscanf(getenv("ZOOM"), "%f,%f", &a, &b);
@@ -330,8 +398,10 @@ static int Render(int slot, int first, int frames, int every, int buttons, int w
       }
       else if (!strcmp(getenv("CUT"), "hook")) link_direction_facing = 0, AncillaAdd_Hookshot(0x1f, 3);
       else if (!strcmp(getenv("CUT"), "rod")) link_direction_facing = getenv("FACE") ? atoi(getenv("FACE")) : 0, AncillaAdd_FireRodShot(2, 1);
+      else if (!strcmp(getenv("CUT"), "flippers")) link_item_flippers = 1;
+      else if (!strcmp(getenv("CUT"), "lamp")) link_direction_facing = getenv("FACE") ? atoi(getenv("FACE")) : 2, AncillaAdd_LampFlame(0x2f, 2);
       else if (!strcmp(getenv("CUT"), "icerod")) link_direction_facing = 0, AncillaAdd_IceRodShot(0xb, 1);
-      else if (!strcmp(getenv("CUT"), "bomb")) AncillaAdd_Bomb(7, 1), ancilla_arr3[1] = ancilla_arr3[0] = 12;
+      else if (!strcmp(getenv("CUT"), "bomb")) link_item_bombs = 9, AncillaAdd_Bomb(7, 1), ancilla_arr3[1] = ancilla_arr3[0] = 12;
       else if (!strcmp(getenv("CUT"), "bigbomb")) { const int k = AncillaAdd_SuperBombExplosion(0x3a, 0); if (k >= 0) Ancilla_SetX(k, link_x_coord - 30), Ancilla_SetY(k, link_y_coord + 20); }
       else if (!strcmp(getenv("CUT"), "pendants")) {  // the Master Sword is pulled
         for (int k = 15; k >= 0; k--)
@@ -348,6 +418,11 @@ static int Render(int slot, int first, int frames, int every, int buttons, int w
       else if (!strcmp(getenv("CUT"), "foebomb")) { for (int k = 0; k < 16; k++) if (sprite_state[k] == 9) { sprite_type[k] = 0x4a, sprite_C[k] = 2, sprite_delay_aux1[k] = 31, Sprite_SetX(k, link_x_coord - 40), Sprite_SetY(k, link_y_coord); break; } }
       else if (!strcmp(getenv("CUT"), "kill")) { for (int k = 0; k < 16; k++) if (sprite_state[k] == 9 && (sprite_type[k] == 0x92 || sprite_type[k] == 0x88 || sprite_type[k] == 0xce || sprite_type[k] == 0x09)) sprite_state[k] = 4, sprite_A[k] = 0, sprite_delay_main[k] = 255, sprite_hit_timer[k] = 255; }
       else if (!strcmp(getenv("CUT"), "ball")) { for (int k = 0; k < 16; k++) if (sprite_state[k] == 9) { int j = Sprite_SpawnFireball(k); if (j >= 0) { Sprite_SetX(j, link_x_coord + 40), Sprite_SetY(j, link_y_coord - 10); sprite_x_vel[j] = -16, sprite_y_vel[j] = 0, sprite_delay_aux1[j] = 60; } break; } }
+      else if (!strncmp(getenv("CUT"), "tree", 4)) {  // Link runs into a tree; treeac: with apples, tree79: with bees
+        const int type = (int)strtol(getenv("CUT") + 4, NULL, 16);
+        for (int k = 0; k < 16 && type; k++) if (sprite_state[k] == 9) { sprite_type[k] = type, sprite_ai_state[k] = 0, sprite_E[k] = 0, sprite_z[k] = 0, sprite_graphics[k] = 0, SpritePrep_LoadProperties(k), Sprite_SetX(k, link_x_coord), Sprite_SetY(k, link_y_coord - 24); break; }
+        AncillaAdd_DashTremor(29, 1);
+      }
       else if (!strcmp(getenv("CUT"), "ice")) AncillaAdd_EtherSpell(24, 0);
       else if (!strcmp(getenv("CUT"), "burn")) { for (int k = 0; k < 16; k++) if (sprite_state[k] == 9) sprite_state[k] = 7, sprite_delay_main[k] = 0x7f; }
       else if (!strcmp(getenv("CUT"), "quake")) AncillaAdd_QuakeSpell(28, 0);
@@ -418,8 +493,20 @@ static int Render(int slot, int first, int frames, int every, int buttons, int w
       }
     }
     if (getenv("BLADE") && button_b_frames) printf("%d: step %d tip %d,%d at %d,%d\n", i + 1, button_b_frames, (int8)player_oam_x_offset, (int8)player_oam_y_offset, link_x_coord - BG2HOFS_copy2, link_y_coord - BG2VOFS_copy2);
+    if (getenv("KEYS")) {  // <frame>:<buttons>,...: held for four frames each. With BOOT=1 and slot 0 the game starts anew, with saves/sram.dat
+      if (!i && getenv("BOOT")) ZeldaReadSram();
+      buttons = 0;
+      for (const char *c = getenv("KEYS"); c && *c; c = strchr(c, ','), c = c ? c + 1 : NULL) {
+        int at = 0, what = 0;
+        if (sscanf(c, "%d:%x", &at, &what) == 2 && i >= at && i < at + 4) buttons = what;
+      }
+      g_then = -1;
+    }
     if (!getenv("HOLD") || i < 3) ZeldaRunFrame(i >= 8 && g_then >= 0 && !getenv("TAP") ? g_then : buttons), Hd2dDrama_Frame(), g_film ? Hd2dSound_Frame() : (void)0;
-    if (getenv("SEQ") && i == 60) attract_sequence = atoi(getenv("SEQ")), attract_state = 6;
+    if (getenv("SEQ")) {  // that scene of the story before the title, as soon as it has begun
+      static bool jumped;
+      if (!jumped && main_module_index == 20 && attract_state == 5) jumped = true, attract_sequence = atoi(getenv("SEQ")), attract_state = 6, printf("story from %d\n", i);
+    }
     // Only every n-th frame, for long scenes. A few frames before it too, for what grows slowly.
     if (getenv("EACH") && atoi(getenv("EACH")) - 1 - i % atoi(getenv("EACH")) > 3 && (i % 8)) continue;
     if (getenv("EACH") && i % atoi(getenv("EACH")) == atoi(getenv("EACH")) - 1 && i > 0) {
@@ -453,13 +540,18 @@ static int Render(int slot, int first, int frames, int every, int buttons, int w
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 256, 224, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, g_pix);
     uint64 t = SDL_GetPerformanceCounter();
     if (getenv("FPS") && i == 0) Hd2d_ToggleFps();
-    if (getenv("SETTINGS") && i == frames - (getenv("AFTER") ? atoi(getenv("AFTER")) : 1)) {  // AFTER= pictures before the end: opened, and those keys pressed: u d l r e(nter) x(escape), other letters as they are after k
+    if (getenv("SETTINGS") && getenv("SETAT") && i == atoi(getenv("SETAT"))) {  // the same at this frame, with an x at the end to go on
+      Hd2dSettings_Ask(), Hd2dSettings_Open();
+      for (const char *c = getenv("SETTINGS"); *c; c++)
+        Hd2dSettings_Key(*c == 'u' ? SDLK_UP : *c == 'd' ? SDLK_DOWN : *c == 'l' ? SDLK_LEFT : *c == 'r' ? SDLK_RIGHT : *c == 'e' ? SDLK_RETURN : *c == 'x' ? SDLK_ESCAPE : 0, 0);
+    } else if (getenv("SETTINGS") && !getenv("SETAT") && i == frames - (getenv("AFTER") ? atoi(getenv("AFTER")) : 1)) {  // AFTER= pictures before the end: opened, and those keys pressed: u d l r e(nter) x(escape), other letters as they are after k
       Hd2dSettings_Ask(), Hd2dSettings_Open();
       for (const char *c = getenv("SETTINGS"); *c; c++)
         Hd2dSettings_Key(*c == 'u' ? SDLK_UP : *c == 'd' ? SDLK_DOWN : *c == 'l' ? SDLK_LEFT : *c == 'r' ? SDLK_RIGHT : *c == 'e' ? SDLK_RETURN : *c == 'x' ? SDLK_ESCAPE : *c == 'k' && c[1] ? *++c : 0, 0);
     }
     Hd2d_CountPicture();
     ok = Hd2d_Draw(tex[0], 256, 224, fbo, w, h);
+    if (g_spots) SpotAfter();
     if (!ok && getenv("TOGGLE")) {  // the original picture as it is, without any filter
       static GLuint from;
       if (!from) glGenFramebuffers(1, &from);
@@ -804,7 +896,7 @@ int Hd2dDev_Main(int argc, char **argv) {
     g_seamless_wanted = true;
     SaveLoadSlot(kSaveLoad_Load, atoi(argv[1]));
     for (int i = 0; i < 4; i++) ZeldaRunFrame(0);
-    const int half = overworld_screen_index & 0x40;
+    const int half = getenv("DARKW") ? 0x40 : overworld_screen_index & 0x40;
     static uint8 start[0x20000];
     static uint16 start_vram[0x8000];
     memcpy(start, g_ram, sizeof(start)), memcpy(start_vram, g_zenv.vram, sizeof(start_vram));
@@ -1072,6 +1164,7 @@ int Hd2dDev_Main(int argc, char **argv) {
   }
   if (!strcmp(mode, "map") && argc == 4) {
     SaveLoadSlot(kSaveLoad_Load, atoi(argv[1]));
+    if (getenv("AREA")) GoToArea(strtol(getenv("AREA"), NULL, 16));  // another area
     ZeldaRunFrame(0);
     Shot("/dev/null");
     DumpMap(argv[2], argv[3]);
@@ -1111,6 +1204,70 @@ int Hd2dDev_Main(int argc, char **argv) {
     FILE *f = fopen(name, "wb");
     if (f) fwrite(dung_bg2, 2, 4096, f), fwrite(dung_bg1, 2, 4096, f), fwrite(dung_bg2_attr_table, 1, 4096, f), fwrite(dung_bg1_attr_table, 1, 4096, f), fwrite(p->vram, 2, 0x8000, f), fwrite(p->cgram, 2, 256, f), fclose(f);
     if (atoi(argv[4])) SaveLoadSlot(kSaveLoad_Save, atoi(argv[4]));
+    return 0;
+  }
+  if (!strcmp(mode, "entrances") && argc == 1) {  // where the doors of the overworld are
+    for (int i = 0; i < kOverworld_Entrance_Area_SIZE / 2; i++) {
+      const int a = kOverworld_Entrance_Area[i], p = kOverworld_Entrance_Pos[i] / 2;
+      printf("entrance %d area %x at %d %d leads to %d\n", i, a, (a & 7) * 512 + (p & 63) * 16, (a >> 3 & 7) * 512 + (p >> 6) * 16, kOverworld_Entrance_Id[i]);
+    }
+    return 0;
+  }
+  if (!strcmp(mode, "lintels") && argc == 4) {  // <slot> <first room> <last>: the openings of all rooms that cover Link
+    void Hd2dDev_Lintels(const Hd2dScene *s, int place);
+    for (int r = strtol(argv[2], NULL, 16); r <= strtol(argv[3], NULL, 16); r++) {
+      SaveLoadSlot(kSaveLoad_Load, atoi(argv[1]));
+      ZeldaRunFrame(0);
+      kEntranceData_rooms[4] = r;
+      GoInside(4);
+      if (dungeon_room_index == r) Hd2dDev_Lintels(Hd2dScene_Capture(), r);
+    }
+    return 0;
+  }
+  if (!strcmp(mode, "openings") && argc == 4) {  // <slot> <first area> <last>: the same outside
+    void Hd2dDev_Lintels(const Hd2dScene *s, int place);
+    for (int r = strtol(argv[2], NULL, 16); r <= strtol(argv[3], NULL, 16); r++) {
+      SaveLoadSlot(kSaveLoad_Load, atoi(argv[1]));
+      ZeldaRunFrame(0);
+      GoToArea(r);
+      for (int k = 0; k < 4; k++) ZeldaRunFrame(0);
+      Hd2dDev_Lintels(Hd2dScene_Capture(), r);
+    }
+    return 0;
+  }
+  if (!strcmp(mode, "rungs") && argc == 5) {  // <slot> <0 outside, 1 inside> <first area or room> <last>: how much of Link is hidden on each step
+    g_spots = true, g_spot_slot = atoi(argv[1]), g_spot_inside = atoi(argv[2]), g_spot_place = strtol(argv[3], NULL, 16), g_spot_last = strtol(argv[4], NULL, 16);
+    g_hd2d_dev_hidden = 0;
+    return Render(atoi(argv[1]), 0, 1 << 20, 0, 0, 320, 180, "/dev/null");
+  }
+  if (!strcmp(mode, "under") && argc == 2) {  // <slot>: the rooms in which one can walk below the floor of the upper level, and where
+    for (int r = 0; r < 296; r++) {
+      SaveLoadSlot(kSaveLoad_Load, atoi(argv[1]));
+      ZeldaRunFrame(0);
+      const int e = 4;
+      kEntranceData_rooms[e] = r;
+      GoInside(e);
+      static uint8 seen[4096];
+      static int queue[4096];
+      int n = 0, low = 0, found = 0, x0 = 64, y0 = 64, x1 = 0, y1 = 0;
+      memset(seen, 0, sizeof(seen));
+      for (int i = 0; i < 4096; i++) if (dung_bg2_attr_table[i] == 0x1c && (dung_bg1_attr_table[i] == 0 || dung_bg1_attr_table[i] == 9)) seen[i] = 1, queue[n++] = i, low++;
+      for (int q = 0; q < n; q++) {
+        const int i = queue[q], x = i & 63, y = i >> 6;
+        if (dung_bg2_attr_table[i] != 0x1c) found++, x0 = IntMin(x0, x), y0 = IntMin(y0, y), x1 = IntMax(x1, x), y1 = IntMax(y1, y);
+        for (int k = 0; k < 4; k++) {
+          const int cx = x + (k == 0) - (k == 1), cy = y + (k == 2) - (k == 3), j = cy * 64 + cx;
+          if (cx < 0 || cy < 0 || cx > 63 || cy > 63 || seen[j] || (dung_bg1_attr_table[j] != 0 && dung_bg1_attr_table[j] != 9)) continue;
+          seen[j] = 1, queue[n++] = j;
+        }
+      }
+      if (dungeon_room_index == r && getenv("FLIGHTS")) for (int i = 65; i < 4096; i++) {  // stairs into other rooms
+        const uint8 *t = dung_bg2_attr_table[i] == 0x1c ? dung_bg1_attr_table : dung_bg2_attr_table;
+        if (t[i] >= 0x30 && t[i] <= 0x37 && t[i - 1] != t[i] && t[i - 64] != t[i]) printf("flight %x %d %d attr %x above %x below %x low %d\n", r, i & 63, i >> 6, t[i], t[i - 64], t[i + 128], t == dung_bg1_attr_table);
+      }
+      if (dungeon_room_index == r && found) printf("room %x: low %d under %d in %d,%d - %d,%d\n", r, low, found, x0, y0, x1, y1);
+      if (dungeon_room_index == r && found && getenv("CELLS")) for (int y = 0; y < 64; y++, printf("\n")) for (int x = 0; x < 64; x++) { const int i = y * 64 + x; putchar(seen[i] ? dung_bg2_attr_table[i] == 0x1c ? 'l' : dung_bg2_attr_table[i] == 0 ? 'B' : 'w' : dung_bg2_attr_table[i] == 0 ? '.' : dung_bg2_attr_table[i] >= 0x1d && dung_bg2_attr_table[i] <= 0x3f ? 's' : ' '); }
+    }
     return 0;
   }
   if (!strcmp(mode, "tiles") && argc == 4) {  // <slot> <entrance> <prefix>: the tiles of a dungeon and the room made of them
@@ -1196,13 +1353,15 @@ int Hd2dDev_Main(int argc, char **argv) {
     g_toggle_test = true;
     return Render(atoi(argv[1]), 0, 180, 0, 0, 640, 360, "/dev/null");
   }
-  if (!strcmp(mode, "pairs") && (argc == 7 || argc == 9)) {  // <slot> <frames> <buttons> <buttons later> <item> <dir> [<x> <y>]: every frame in 3D and in 2D
-    if (argc == 9) g_look_x = atoi(argv[7]), g_look_y = atoi(argv[8]);
-    if (getenv("AREA")) g_look_area = strtol(getenv("AREA"), NULL, 16);
-    if (getenv("FILTERS")) Hd2d_ToggleFilters();
-    g_pairs = true, g_then = strtol(argv[4], NULL, 16), g_item = atoi(argv[5]);
-    return Render(atoi(argv[1]), getenv("FIRST") ? atoi(getenv("FIRST")) : 0, atoi(argv[2]), getenv("EVERY") ? atoi(getenv("EVERY")) : 1, strtol(argv[3], NULL, 16), 960, 540, argv[6]);
+  if (getenv("FIGURE")) {  // which one of those in the directory figuren
+    const int id = LinkFigures_Id(atoi(getenv("FIGURE")));
+    g_hd2d_prefs.figure = g_hd2d_prefs.figure_of[0] = g_hd2d_prefs.figure_of[1] = g_hd2d_prefs.figure_of[2] = id, LinkFigures_Use(LinkFigures_Find(id));
   }
+  if (getenv("CLOCK")) g_hd2d_prefs.clock = atoi(getenv("CLOCK"));
+  if (getenv("SAND")) g_hd2d_prefs.sand = atoi(getenv("SAND"));
+  if (getenv("LAWN")) g_hd2d_prefs.lawn = atoi(getenv("LAWN"));
+  if (getenv("TRACKS")) g_hd2d_prefs.tracks = atoi(getenv("TRACKS"));
+  if (getenv("SEELINK")) g_hd2d_prefs.see_link = atoi(getenv("SEELINK"));
   if (!strcmp(mode, "shot") && argc == 7 && getenv("FILTERS")) Hd2d_ToggleFilters();
   if (getenv("NOEFFECTS")) Hd2d_ToggleEffects();
   if (getenv("EFFECTS_OFF")) g_hd2d_prefs.effects_off = strtol(getenv("EFFECTS_OFF"), NULL, 16);  // a bit for each part, see hd2d.h
@@ -1218,6 +1377,13 @@ int Hd2dDev_Main(int argc, char **argv) {
   if (getenv("GREY")) g_hd2d_prefs.grey = atoi(getenv("GREY"));
   if (getenv("SEAMLESS")) g_hd2d_prefs.seamless = atoi(getenv("SEAMLESS"));  // 0: the overworld has borders
   if (getenv("FLAT")) Hd2d_SetEnabled(false, true);
+  if (!strcmp(mode, "pairs") && (argc == 7 || argc == 9)) {  // <slot> <frames> <buttons> <buttons later> <item> <dir> [<x> <y>]: every frame in 3D and in 2D
+    if (argc == 9) g_look_x = atoi(argv[7]), g_look_y = atoi(argv[8]);
+    if (getenv("AREA")) g_look_area = strtol(getenv("AREA"), NULL, 16);
+    if (getenv("FILTERS")) Hd2d_ToggleFilters();
+    g_pairs = true, g_then = strtol(argv[4], NULL, 16), g_item = atoi(argv[5]);
+    return Render(atoi(argv[1]), getenv("FIRST") ? atoi(getenv("FIRST")) : 0, atoi(argv[2]), getenv("EVERY") ? atoi(getenv("EVERY")) : 1, strtol(argv[3], NULL, 16), 960, 540, argv[6]);
+  }
   if (!strcmp(mode, "shot") && argc == 7)
     return Render(atoi(argv[1]), 0, atoi(argv[2]), 0, strtol(argv[3], NULL, 16), atoi(argv[4]), atoi(argv[5]), argv[6]);
   if (!strcmp(mode, "look") && argc == 7) {

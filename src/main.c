@@ -33,6 +33,7 @@
 #include "hd2d/dev.h"
 #include "hd2d/hd2d.h"
 #include "hd2d/drama.h"
+#include "hd2d/figures.h"
 #include "hd2d/teleport.h"
 static SDL_GameController *g_gamepad;  // the last one that was plugged in
 
@@ -341,6 +342,8 @@ int main(int argc, char** argv) {
   if (Hd2dFirstStart_Needed() && !Hd2dFirstStart()) return 1;
   LoadAssets();
   LoadLinkGraphics();
+  LinkFigures_Load();
+  LinkFigures_Use(LinkFigures_Find(g_hd2d_prefs.figure));
 
   ZeldaInitialize();
   g_zenv.ppu->extraLeftRight = UintMin(g_config.extended_aspect_ratio, kPpuExtraLeftRight);

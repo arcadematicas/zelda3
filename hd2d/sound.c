@@ -3,21 +3,27 @@
 #include "hd2d/hd2d.h"
 #include "hd2d/settings.h"
 #include "hd2d/sound.h"
+#include "hd2d/weather.h"
 #include "src/variables.h"
 
-typedef struct Place { float echo, size, wind, birds, crickets, water, deep; } Place;
+typedef struct Place { float echo, size, wind, birds, crickets, water, deep, rain, dull; } Place;  // dull: the rain is heard through a roof
 static Place g_to, g_now;
+static float g_clap_loud, g_clap_far;
+static volatile int g_claps;
 
 void Hd2dSound_Frame(void) {
   const int m = main_module_index;
   static const Place kNone;
-  if (!g_hd2d_prefs.place_sound || !((m >= 7 && m <= 19) || m == 21 || m == 24)) { g_to = kNone; return; }
+  if (!((m >= 7 && m <= 19) || m == 21 || m == 24)) { g_to = kNone; return; }
+  const Hd2dWeatherSound sky = Hd2dWeather_Sound();
   if (m == 8 || m == 10 || m == 17 || m == 15 || m == 16) return;  // on the way, the next place is not there yet
   Place p = kNone;
+  bool roof = false, rock = false;
   if (player_is_indoors) {
     const bool palace = BYTE(cur_palace_index_x2) < 28;
     // Houses have a wooden floor and are small, everything else is of stone.
     const bool house = !palace && (main_tile_theme_index == 3 || main_tile_theme_index == 15 || main_tile_theme_index == 17);
+    roof = house, rock = !house;
     p.echo = palace ? 0.42f : house ? 0.0f : 0.50f, p.size = palace ? 0.84f : 0.80f;
     p.deep = palace ? 0.35f : 0;
   } else if (BYTE(overworld_screen_index) < 0x82) {
@@ -40,6 +46,16 @@ void Hd2dSound_Frame(void) {
       else p.birds = woods ? 1.0f : far_off ? 0.4f : 0.45f;
     }
     if (BYTE(overworld_screen_index) == 0 && !(save_ow_event_info[0x80] & 0x40)) p.birds = p.crickets = 0, p.wind = 0.3f;  // the fog swallows everything
+  }
+  if (!g_hd2d_prefs.place_sound) p = kNone;
+  if (sky.rain > 0.01f && !rock) {
+    p.rain = roof ? 0.45f * sky.rain : sky.rain, p.dull = roof, p.birds = p.crickets = 0;
+  }
+  if (!roof && !rock && p.wind < 0.9f * sky.wind) p.wind = 0.9f * sky.wind;
+  static int claps;
+  if (claps != sky.claps) {
+    claps = sky.claps;
+    if (!rock) g_clap_loud = sky.clap * (roof ? 0.5f : 1.0f), g_clap_far = roof ? 1 : sky.far_off, g_claps++;
   }
   g_to = p;
 }
@@ -99,13 +115,15 @@ static float Bird(float dt, float amount) {
 }
 
 void Hd2dSound_Mix(int16 *out, int samples, int freq, const int16 *effects) {
-  static float wind[2][3], water[2][2], deep_phase, cricket_phase, gust, gust_to, gust_wait, second, echo_left;
+  static float wind[2][3], water[2][2], deep_phase, cricket_phase, gust, gust_to, gust_wait, second, echo_left, hiss[2][3], roll[2][3], tick[2], clap_t = 99, clap_loud, clap_far, rumble, rumble_to;
+  static int claps;
   const float dt = 1.0f / freq, step = 1.0f - expf(-dt / 0.9f);
   float *now = (float *)&g_now;
   const float *to = (const float *)&g_to;
   bool any = false;
   for (int k = 0; k < (int)(sizeof(Place) / sizeof(float)); k++) any |= now[k] > 0.001f || to[k] > 0;
-  if (!any && echo_left <= 0) return;
+  if (claps != g_claps) claps = g_claps, clap_t = 0, clap_loud = g_clap_loud, clap_far = g_clap_far, rumble = 0, rumble_to = 1;
+  if (!any && echo_left <= 0 && clap_t > 8) return;
   if (g_to.echo > 0) echo_left = 3; else echo_left -= samples * dt;  // it rings on for a moment
   if (g_to.size > 0) g_now.size = g_to.size;
   const float scale = freq / 44100.0f * 1.35f;
@@ -121,6 +139,14 @@ void Hd2dSound_Mix(int16 *out, int samples, int freq, const int16 *effects) {
     const float cricket = g_now.crickets * 150 * pulse * pulse * sinf(cricket_phase * 6.2832f);
     deep_phase += 46 * dt, deep_phase -= floorf(deep_phase);
     const float deep = g_now.deep * 330 * sinf(deep_phase * 6.2832f) * (0.6f + 0.4f * sinf(second * 0.7f));
+    float thunder = 0;
+    if (clap_t < 8) {  // it rolls: swells and falls while it dies away
+      clap_t += dt;
+      if (Random() < dt * 7) rumble_to = 0.25f + 0.75f * Random();
+      rumble += (rumble_to - rumble) * dt * 9;
+      const float rise = clap_t / (0.05f + 0.35f * clap_far);
+      thunder = clap_loud * rumble * (rise < 1 ? rise : 1) * expf(-clap_t * (0.75f + 0.25f * clap_far));
+    }
     const int from = i * 534 / samples;
     for (int side = 0; side < 2; side++) {
       const float noise = Random() * 2 - 1, open = 0.012f + 0.050f * gust + (side ? 0.004f : 0);
@@ -128,6 +154,20 @@ void Hd2dSound_Mix(int16 *out, int samples, int freq, const int16 *effects) {
       w[0] += (noise - w[0]) * open, w[1] += (w[0] - w[1]) * open, w[2] += (w[1] - w[2]) * 0.0025f;
       q[0] += (noise - q[0]) * 0.22f, q[1] += (q[0] - q[1]) * 0.03f;
       float v = (w[1] - w[2]) * g_now.wind * (0.35f + 0.65f * gust) * 7200 + (q[0] - q[1]) * g_now.water * 1500 * (0.85f + 0.15f * sinf(second * (side ? 1.3f : 1.1f)));
+      if (g_now.rain > 0.001f) {  // a hiss, and single drops close by
+        float *h = hiss[side];
+        const float n = Random() * 2 - 1, high = 0.50f - 0.40f * g_now.dull;
+        h[0] += (n - h[0]) * high, h[1] += (h[0] - h[1]) * 0.05f;
+        if (Random() < dt * 260 * g_now.rain) tick[side] = 0.4f + 0.6f * Random();
+        tick[side] -= tick[side] * dt * 900;
+        v += g_now.rain * ((h[0] - h[1]) * (900 + 1400 * g_now.dull) + n * tick[side] * 700 * (1 - 0.8f * g_now.dull));
+      }
+      if (thunder > 0.0005f) {
+        float *r = roll[side];
+        const float n = Random() * 2 - 1, open_ = 0.010f + 0.030f * (1 - clap_far) * expf(-clap_t * 3);  // sharp at first when it is close
+        r[0] += (n - r[0]) * open_, r[1] += (r[0] - r[1]) * open_, r[2] += (r[1] - r[2]) * 0.0015f;
+        v += (r[1] - r[2]) * thunder * 90000;
+      }
       v += bird * (side ? g_bird.left : 1 - g_bird.left) * 1.4f + cricket * (side ? 0.75f : 1.0f) + deep;
       const float ring = g_now.echo > 0.001f || echo_left > 0 ? Echo(side, effects[from * 2 + side], g_now.size, scale) * g_now.echo * 0.16f : 0;
       const float sum = out[i * 2 + side] + v + ring;

@@ -23,7 +23,7 @@ struct Model { const char *name; int w, h; uint32_t areas[4]; const uint16_t *ti
 
 const float kCliffSlope = 0.65f;   // part of a cliff's map rows that turns into height, the rest into depth
 const float kRoofSlope = 4.0f;     // height gained per roof cell, hip roof
-const int kRoofSlopeCells = 3;
+const int kRoofSlopeCells = 2;     // as far from the border as the bend in the drawings
 const float kDomeHeight = 15.0f, kDomeRadius = 4.0f;
 
 bool IsLiftable(uint8_t a) { return a >= 0x50 && a <= 0x57; }
@@ -116,7 +116,7 @@ void Terrain::Classify(const Hd2dScene &s) {
     }
     depth_edge_[i] = std::min(std::max(count / 25.0f * 1.7f - 0.45f, 0.0f), 1.0f);
   }
-  shore_.assign(n, 0);
+  shore_.assign(n, 0), icy_.assign(n, 0), shallows_ = false;
   // The dark strip and the foam along a shore block the way like the rock above them, and so do
   // posts in the water. They are drawn on the water though, and lie as flat as the rest of it.
   for (int i = 0; i < n; i++) {
@@ -162,8 +162,11 @@ void Terrain::Classify(const Hd2dScene &s) {
         for (int d : { x > 0 ? c - 1 : c, x + 1 < w_ ? c + 1 : c, y > 0 ? c - w_ : c, y + 1 < h_ ? c + w_ : c })
           if (!done[d] && attr_[d] != 0x08 && attr_[d] != 0x09) done[d] = 1, all.push_back(d);
       }
-      if (all.size() <= 9)
-        for (int c : all) attr_[c] = 0x08;
+      if (all.size() <= 9) {
+        bool shallow = false;
+        for (int c : all) shallow |= (c % w_ > 0 && attr_[c - 1] == 0x09) || (c % w_ + 1 < w_ && attr_[c + 1] == 0x09);
+        for (int c : all) attr_[c] = shallow ? 0x09 : 0x08;
+      }
     }
   }
   FindProps(s), FindLitter(s);
@@ -2340,6 +2343,8 @@ void AppendModel(std::vector<Vertex> &out, const Model &m, const std::vector<uin
       return std::min({ h, curve(py), top * std::sqrt(1 - a * a * 0.85f) });
     };
     auto limit = [&](Vertex &q, int px, int py) { q.u0 = u + px, q.v0 = v + py, q.u1 = q.u0 + 1, q.v1 = q.v0 + 1; };
+    // The beam of a gate already covers who is about to walk under it, as in the drawing: his head slips under it and does not jump. So far in front means that no lawn is painted around it.
+    const float lean = p.kind == kBeam ? -19.0f : 0.0f;
     const bool curved = p.kind == kBall || p.kind == kHill || p.kind == kRound || p.bulge > 0;
     for (int py = 0; py < rows; py++) {
       for (int px = 0; px < wide; px++) {
@@ -2353,7 +2358,7 @@ void AppendModel(std::vector<Vertex> &out, const Model &m, const std::vector<uin
         for (int k = 0; k < 4; k++) {
           const float vx = px + (k > 1), vy = py + (k == 1 || k == 2);
           h[k] = high(px, vx, vy);
-          q[k] = Vertex{ x + vx, level + h[k], z + vy + level + h[k], u + vx, v + vy, 0, 1, 0, material, 0, 0, 0, 0, 0 };
+          q[k] = Vertex{ x + vx, level + h[k], z + vy + level + h[k], u + vx, v + vy, 0, 1, 0, material, lean, 0, 0, 0, 0 };
           limit(q[k], px, py);
         }
         for (int k = 0; k < 4; k++) {  // which way it faces
@@ -2629,6 +2634,7 @@ void Terrain::EmitFurniture(int which, int wide, int rows, float x, float z, flo
     const Ring kBowl[] = { { tall ? 5.2f : 6.2f, foot, v0, 6, 0, false }, { 7.2f, foot + high * 0.55f, (v0 + v1) / 2, 6.8f, 0, false }, { 7.6f, foot + high, v1, 7, 0, false },
       { 7.6f, foot + high, mid, 6.9f, 5.2f, true }, { 6, foot + high, mid, 6.1f, 4.4f, true }, { 5.5f, foot + high - 1.8f, mid, 5.2f, 3.6f, true }, { 0, foot + high - 1.8f, mid, 0, 0, true } };
     AppendRound(verts_, kBowl, 7, x + 8, z + cz, level, u + 8, v, style, 0, true);
+    if (!lit && getenv("LAMPS")) printf("cold %.0f %.0f\n", x + 8, z + cz - level);
     if (lit) {
       fires_.push_back({ x + 8, level + foot + high + 5, z + cz, kBurns });
       const size_t first = verts_.size();
@@ -3159,7 +3165,7 @@ void Terrain::EmitGrass(int x, int y, int quarter) {
     const float high = 4.5f + 3.5f * random(), wide = 0.8f + 0.4f * random(), bend = (random() - 0.5f) * 4, turn = (random() - 0.5f) * 0.8f;
     const float tip = random() < 0.45f ? lawn : light, knee = random() < 0.5f ? light : dark;
     auto at = [&](float side, float up, float c) {
-      return Vertex{ wx + side * wide + bend * up * up, g + high * up, wy + g + side * turn, c, v + 0.5f, up * up, 1, 0, kMatBlade, 0, u, v, u + 16, v + 16 };
+      return Vertex{ wx + side * wide + bend * up * up, g + high * up, wy + g + side * turn, c, v + 0.5f, up * up, 1, high * up, kMatBlade, 0, u, v, u + 16, v + 16 };
     };
     const Vertex a = at(-1, 0, dark), b = at(1, 0, dark), c = at(0.85f, 0.45f, dark), d = at(-0.85f, 0.45f, dark);
     const Vertex e = at(-0.85f, 0.45f, knee), f = at(0.85f, 0.45f, knee), h = at(0.6f, 0.75f, knee), i = at(-0.6f, 0.75f, knee);
@@ -3559,6 +3565,10 @@ void Terrain::EmitMaze(int x, int y) {
     Quad(a, b, c, d);
   };
   put(at(0, high, high, u, v, 0, 1, 0), at(0, high, 8 + high, u, v + 8, 0, 1, 0), at(8, high, 8 + high, u + 8, v + 8, 0, 1, 0), at(8, high, high, u + 8, v, 0, 1, 0), u, v, u + 8, v + 8);
+  if (plain_[i] >= 0) {  // earth right below the leaves: nobody shall be seen through the gaps between them
+    const float pu = plain_[i] % w_ * kCell, pv = plain_[i] / w_ * kCell, in = high - 0.6f;
+    put(at(0, in, in, pu, pv, 0, 1, 0), at(0, in, 8 + in, pu, pv + 8, 0, 1, 0), at(8, in, 8 + in, pu + 8, pv + 8, 0, 1, 0), at(8, in, in, pu + 8, pv, 0, 1, 0), pu, pv, pu + 8, pv + 8);
+  }
   const int below = i + w_;
   if (maze_[below] != 1) {  // the front; where a way leads through only its upper edge
     const bool open = maze_[below] != 2;
@@ -4179,7 +4189,24 @@ void Terrain::EmitBigTree(const BigTree &t) {
   static const Ring kTrunk[] = { { 27, -0.5f, 48, 28, 31, false }, { 22, 7, 53, 24, 14, false }, { 18, 18, 55.6f, 19, 0.6f, false } };
   AppendRound(verts_, kTrunk, 3, x, y + g, g, u + 32, v, style, 0.26f);
   style.lean = 0;
+  // In spring about every second one is in blossom. That hangs on its place in the world, so it stays the same from every area.
+  uint32_t own = (uint32_t)(int)x * 0x9E3779B1u ^ (uint32_t)(int)y * 0x85EBCA77u;
+  own ^= own >> 15, own *= 0x2C1B3C6Du, own ^= own >> 13;
+  if ((own & 15) < 7) style.material = kMatObject + 0.02f + 0.01f * ((own >> 8) % 3);
   AppendRound(verts_, kBigCrown, 9, x, y + g, g, u + 32, v, style, 0.05f);
+}
+
+bool Terrain::TreeBefore(float x, float y, int dir, Treetop *out) const {
+  float best = 1e9f;
+  for (const BigTree &t : trees_) {
+    if (t.kind != kBigTree && t.kind != kWoodTree) continue;
+    const bool big = t.kind == kBigTree;
+    const float tx = x0_ + t.x * kCell + (big ? 32 : 16), ty = y0_ + t.y * kCell + (big ? 53 : 17), dx = tx - x, dy = ty - y, far = std::hypot(dx, dy);
+    const float ahead = dir == 0 ? -dy : dir == 1 ? dy : dir == 2 ? -dx : dx;
+    if (far > (big ? 50 : 32) || ahead < 2 || far >= best) continue;
+    best = far, *out = { tx, ty, std::max(GroundAt(tx, ty), GroundAt(tx, ty + (big ? 20 : 14))), big ? 30.0f : 14.0f, big ? 22.0f : 6.0f, big ? 43.0f : 13.0f };
+  }
+  return best < 1e8f;
 }
 
 // The hollow one of the lumberjacks: the trunk of a big tree without its crown. Its rim is low in front, where Link
@@ -4767,6 +4794,41 @@ void Terrain::EmitGround(const Hd2dScene &s) {
       }
       float u = (t % w_) * kCell, v = (t / w_) * kCell;
       float mat = sky_[i] ? kMatSky : kind_[t] == kWater ? kMatWater : kMatGround;
+      float ice[4] = {};
+      auto shallow = [&](int k) {  // softly from one cell to the next, or one would see their corners in the ice. -1: no water there
+        const int vx = x + (k > 1), vy = y + (k == 1 || k == 2), far = 4;
+        float all = 0, low = 0;
+        for (int ny = std::max(vy - far, 0); ny < std::min(vy + far, h_); ny++)
+          for (int nx = std::max(vx - far, 0); nx < std::min(vx + far, w_); nx++) {
+            if (kind_[I(nx, ny)] != kWater || shore_[I(nx, ny)]) continue;
+            static const std::vector<float> kFade = [] { std::vector<float> f(8); for (int d = 0; d < 8; d++) f[d] = std::exp(-(d - 3.5f) * (d - 3.5f) / 4.5f); return f; }();
+            const float w = kFade[nx - vx + far] * kFade[ny - vy + far];
+            all += w, low += attr_[I(nx, ny)] == 0x09 ? w : 0;
+          }
+        return all > 0 ? low / all : -1.0f;
+      };
+      if (mat == kMatGround && t == i) {  // banks: some of the water is drawn on them
+        bool bank = false;
+        for (int ny = std::max(y - 2, 0); ny <= std::min(y + 2, h_ - 1); ny++)
+          for (int nx = std::max(x - 2, 0); nx <= std::min(x + 2, w_ - 1); nx++) bank |= kind_[I(nx, ny)] == kWater && attr_[I(nx, ny)] == 0x09;
+        for (int k = 0; k < 4 && bank; k++) ice[k] = std::max(shallow(k), 0.0f);
+      }
+      if (mat == kMatWater) {  // how shallow it is around each corner: there it freezes, see uIce
+        const int cx = t % w_, cy = t / w_;
+        int bits = 0;
+        for (int c = 0; c < 4; c++) {
+          int all = 0, low = 0;
+          for (int far = 0; far < 4 && !all; far++)  // the strip along a shore is like the water beside it
+            for (int ny = cy + (c >> 1) - 1 - far; ny <= cy + (c >> 1) + far; ny++)
+              for (int nx = cx + (c & 1) - 1 - far; nx <= cx + (c & 1) + far; nx++) {
+                if (nx < 0 || ny < 0 || nx >= w_ || ny >= h_ || kind_[I(nx, ny)] != kWater || shore_[I(nx, ny)]) continue;
+                all++, low += attr_[I(nx, ny)] == 0x09;
+              }
+          if (low && 2 * low >= all) bits |= 1 << c;
+        }
+        for (int k = 0; k < 4; k++) if ((ice[k] = shallow(k)) < 0) ice[k] = bits >> ((k > 1) + 2 * (k == 1 || k == 2)) & 1 ? 1.0f : 0.0f;
+        shallows_ |= bits != 0, icy_[t] = (bits & 1) + (bits >> 1 & 1) + (bits >> 2 & 1) + (bits >> 3) >= 2;
+      }
       bool edge = t != i || y == h_ - 1 - kHd2dMargin;  // must not blend with the texture of the object next to it or the next area
       for (int yy = std::max(y - 1, 0); yy <= std::min(y + 1, h_ - 1); yy++)
         for (int xx = std::max(x - 1, 0); xx <= std::min(x + 1, w_ - 1); xx++) edge |= raised_[I(xx, yy)] != 0;
@@ -4787,6 +4849,7 @@ void Terrain::EmitGround(const Hd2dScene &s) {
         float g = high(vx, vy);
         q[k] = { x0_ + vx * kCell, g, y0_ + vy * kCell + g, u + ox[k] * kCell, v + oy[k] * kCell, 0, 1, 0, mat, 0, 0, 0, w_ * kCell, h_ * kCell };
         if (edge) q[k].u0 = u, q[k].v0 = v, q[k].u1 = u + kCell, q[k].v1 = v + kCell;
+        q[k].material += mat == kMatWater ? 0.3f * ice[k] : 0.008f * ice[k];
         normal(vx, vy, q[k]);
         if (level) q[k].nx = 0, q[k].ny = 1, q[k].nz = 0;
         if (!below && (raised_[i] || litter_[i]) && plain_[i] >= 0) q[k].u = q[k].u0 = plain_[i] % w_ * kCell + 0.5f, q[k].v = q[k].v0 = plain_[i] / w_ * kCell + 0.5f, q[k].u1 = q[k].u + 1, q[k].v1 = q[k].v + 1;
@@ -5097,7 +5160,20 @@ void Terrain::EmitObjects() {
       for (Vertex &p : q) p.u0 = u, p.v0 = v, p.u1 = u + kCell, p.v1 = v + kCell;
       if (kind_[i] == kTop && !face && !card_[i])  // see-through pixels on a hedge are leaves, not holes
         for (Vertex &p : q) p.material = kMatGround;
-      Quad(q[0], q[1], q[2], q[3]);
+      if (kind_[i] == kRoof && !face && !card_[i] && std::fabs(c.nw + c.se - c.sw - c.ne) > 0.01f) {
+        // The edge of a hipped roof runs across this cell, from its highest to its lowest corner. Each half gets its own
+        // light, or the shaded side would end in steps of whole cells.
+        const int k = std::fabs(c.nw - c.se) >= std::fabs(c.sw - c.ne) ? 0 : 1;
+        for (int half = 0; half < 2; half++) {
+          Vertex t[3] = { q[k], q[k + 1 + half], q[(k + 2 + half) % 4] };
+          const float ex = t[1].x - t[0].x, ey = t[1].y - t[0].y, ez = t[1].z - t[0].z, fx = t[2].x - t[0].x, fy = t[2].y - t[0].y, fz = t[2].z - t[0].z;
+          float mx = ey * fz - ez * fy, my = ez * fx - ex * fz, mz = ex * fy - ey * fx;
+          const float size = std::max(std::sqrt(mx * mx + my * my + mz * mz), 1e-4f) * (my < 0 ? -1 : 1);
+          for (Vertex &p : t) p.nx = mx / size, p.ny = my / size, p.nz = mz / size, verts_.push_back(p);
+        }
+      } else {
+        Quad(q[0], q[1], q[2], q[3]);
+      }
 
       // Side walls, papered with the front wall next to the corner.
       if (face || kind_[i] == kCanopy) continue;
@@ -5342,7 +5418,7 @@ void Terrain::Build(const Hd2dScene &s) {
   w_ = s.w, h_ = s.h, x0_ = s.x0, y0_ = s.y0, dark_ = s.dark_world != 0, falls_ = s.falls;
   feet_.clear();
   const int n = w_ * h_;
-  verts_.clear(), fires_.clear(), leaves_ = false;
+  verts_.clear(), fires_.clear(), leaves_ = false, lintels_.clear();
   room_ = s.indoors;
   if (room_) {
     seen_words_.assign(s.words, s.words + n), seen_attr_.assign(s.attr, s.attr + n);
@@ -5428,6 +5504,97 @@ void Terrain::Rows(int layer, float top, float bottom, int *first, int *count) c
   *first = start[a], *count = start[b] - start[a];
 }
 
+// The original draws the upper part of every door, of caves and houses too, over the figures. That tells where it begins.
+bool Terrain::LintelAt(const Hd2dScene &s, float wx, float wy, Spot *at, float *front) {
+  if (ground_.empty() || s.w != w_ || s.h != h_) return false;
+  const int a = (int)std::floor((wx - 4 - x0_) / kCell), b = (int)std::floor((wx + 3 - x0_) / kCell);
+  int y = (int)std::floor((wy - 1 - y0_) / kCell);
+  if (a < 5 || b + 5 >= w_ || y < 12 || y + 8 >= h_) return false;
+  auto over = [&](int cy) { return (s.words[I(a, cy)] & 0x2000) && (s.words[I(b, cy)] & 0x2000); };
+  auto shut = [&](int x, int cy) {
+    const uint8_t t = s.attr[I(x, cy)];
+    return (t >= 0x01 && t <= 0x04) || t == 0x26 || t == 0x27 || t == 0x43 || (t >= 0x28 && t <= 0x2f);
+  };
+  auto between = [&](int cy) {  // open here, with a wall on both sides
+    if (shut(a, cy) || shut(b, cy)) return false;
+    bool left = false, right = false;
+    for (int d = 1; d <= 3; d++) left |= shut(a - d, cy), right |= shut(b + d, cy);
+    return left && right;
+  };
+  int steps = 0;
+  if (over(y)) while (over(y + 1) && steps++ < 7) y++;
+  else {
+    while (!over(y - 1) && steps++ < 6) y--;
+    y--;
+  }
+  if (steps >= 7 || !over(y) || !between(y + 1)) return false;
+  for (const auto &p : props_)  // two pillars and their beam in front of the Eastern Palace
+    if (p.second == kGate && a >= p.first % w_ && a < p.first % w_ + 12 && y <= p.first / w_ && y >= p.first / w_ - 6) return false;
+  // The board that hangs from the wooden gate of a village: the gate stands alone, who walks through comes out behind it.
+  if (!room_ && (s.words[I(a, y)] & 0x3ff) == 0x12c && (s.words[I(a, y - 1)] & 0x3ff) == 0x15d) return false;
+  int end = y + 1;
+  while (end < y + 7 && between(end)) end++;
+  if (end < y + 3) return false;  // too low to walk through, like the foot of a waterfall
+  if (wy >= y0_ + end * kCell + 13) return false;  // he only walks past it: nobody beside the opening gets that close to the wall
+  const int px = (int)std::floor(wx - x0_), row = (y + 1) * 8, key = row * w_ * 8 + px;
+  auto known = lintels_.find(key);
+  if (known == lintels_.end()) {
+    Spot best{ 0, kNothing, 0 };
+    const float u = px + 0.4f, v = row - 0.3f;
+    for (size_t i = 0; i + 2 < verts_.size(); i += 3) {
+      const Vertex &p = verts_[i], &q = verts_[i + 1], &r = verts_[i + 2];
+      if (std::fabs(p.x - wx) > 64 || std::fabs(p.u - u) > 64 || std::fabs(p.v - v) > 64) continue;
+      const float det = (q.u - p.u) * (r.v - p.v) - (r.u - p.u) * (q.v - p.v);
+      if (std::fabs(det) < 0.01f) continue;
+      const float f = ((u - p.u) * (r.v - p.v) - (r.u - p.u) * (v - p.v)) / det, g = ((q.u - p.u) * (v - p.v) - (u - p.u) * (q.v - p.v)) / det;
+      if (f < -0.01f || g < -0.01f || f + g > 1.01f) continue;
+      const Spot place{ p.x + (q.x - p.x) * f + (r.x - p.x) * g, p.y + (q.y - p.y) * f + (r.y - p.y) * g, p.z + (q.z - p.z) * f + (r.z - p.z) * g };
+      if (std::fabs(place.x - wx) < 6 && (best.y == kNothing || place.z > best.z)) best = place;
+    }
+    known = lintels_.insert({ key, best }).first;
+    if (getenv("STURZ")) fprintf(stderr, "lintel of %.0f,%.0f: row %d, wall to %d, at %.1f %.1f %.1f, ground %.1f\n", wx, wy, row + y0_, end * 8 + y0_, best.x, best.y, best.z, GroundAt(wx, y0_ + end * kCell + 4));
+  }
+  *at = known->second;
+  if (front) {  // steep rock hangs over the mouth of a cave, walls that were built seldom do
+    const float foot = y0_ + end * kCell;
+    float z = foot + GroundAt(wx, foot + 4);
+    const bool rock = !room_ && kind_[I(a, y)] == kCliff;
+    for (float r = y0_ + (y + 1) * kCell; r < foot && rock; r += 2)  // it may bulge in the middle
+      for (int side = -8; side <= 8; side += 8) z = std::max(z, r + GroundAt(wx + side, r));
+    *front = rock && at->y != kNothing ? std::max(at->z, z) + 4 : at->z > z + 2 && at->y != kNothing ? at->z + 4 : 0;
+  }
+  return at->y != kNothing;
+}
+
+float Terrain::HedgeOver(float wx, float wy) const {
+  if (room_ || ground_.empty() || maze_front_ < 0) return kNothing;
+  const int x = (int)std::floor((wx - x0_) / kCell), y = (int)std::floor((wy - 4 - y0_) / kCell);
+  if (x < 0 || y < 1 || x >= w_ || y >= h_) return kNothing;
+  bool in = maze_[I(x, y)] == 1;
+  // On the way in he stands between the roots on both sides, which are two cells long.
+  for (int k = 1; k < 3 && !in && y - k >= 0 && maze_[I(x, y - k + 1)] == 0; k++) in = maze_[I(x, y - k)] == 1;
+  return in ? GroundAt(x0_ + maze_front_ % w_ * kCell + 4, y0_ + maze_front_ / w_ * kCell + 4) + 10.5f : kNothing;
+}
+
+bool Terrain::InLog(float wx, float wy) const {
+  if (room_ || ground_.empty()) return false;
+  for (const Log &t : logs_)
+    if (std::fabs(wx - x0_ - t.x * kCell - 24) < 16 && wy < y0_ + t.front * kCell + 20 && wy > y0_ + (t.top - 2) * kCell + 6) return true;
+  return false;
+}
+
+bool Terrain::LogOver(float wx, float wy, Spot *at) const {
+  if (room_ || ground_.empty()) return false;
+  for (const Log &t : logs_) {
+    const float x = x0_ + t.x * kCell + 24, end = y0_ + t.front * kCell + 20;
+    if (!t.closed || std::fabs(wx - x) > 16 || wy > end - 4 || wy < y0_ + t.top * kCell - 72) continue;
+    const float g = GroundAt(x, end + 6);
+    *at = { x, g + 22, end + g };
+    return true;
+  }
+  return false;
+}
+
 Terrain::Way Terrain::DoorAt(float wx, float wy, float *edge) const {
   if (!room_ || ground_.empty()) return kNoDoor;
   int cx = (int)std::floor((wx - x0_) / kCell), cy = (int)std::floor((wy - 6 - y0_) / kCell);
@@ -5470,6 +5637,11 @@ Terrain::Way Terrain::DoorAt(float wx, float wy, float *edge) const {
   if (down - up < 7 && open(cx, down + 1)) return *edge = y0_ + (down + 1) * kCell, kNorth;
   if (open(cx, up - 1)) return *edge = y0_ + up * kCell, kSouth;
   return kNoDoor;
+}
+
+bool Terrain::Rung(float wx, float wy) const {
+  const int x = (int)std::floor((wx - x0_) / kCell), y = (int)std::floor((wy - y0_) / kCell);
+  return !room_ && !ground_.empty() && x >= 0 && y >= 0 && x < w_ && y < h_ && (kind_[I(x, y)] == kStairs || ladder_[I(x, y)] >= 0);
 }
 
 // A doorway may be painted on the slope up from the floor. Who goes through it stays as high as the floor before it,
@@ -5518,14 +5690,22 @@ float Terrain::LadderFront(float wx, float wy) const {
   if (ground_.empty()) return before;
   if (room_) {  // in a door one stands inside of the wall
     const int cx = (int)((wx - x0_) / kCell), cy = (int)((wy - 6 - y0_) / kCell);
-    if (cx < 0 || cy < 0 || cx >= w_ || cy >= h_) return before;
-    if (room_door_[I(cx, cy)] == 1) return before + 48;
+    if (cx >= 0 && cy >= 0 && cx < w_ && cy < h_ && room_door_[I(cx, cy)] == 1) return before + 48;
+    // Short steps up to a high floor lean over their own foot. Who climbs them stands in front of them.
+    auto step = [&](float y) {
+      const int sx = (int)((wx - x0_) / kCell), sy = (int)((y - y0_) / kCell);
+      return sx >= 0 && y >= y0_ && sx < w_ && sy < h_ && room_step_[I(sx, sy)];
+    };
+    float up = wy;
+    while (up > wy - 16 && !step(up)) up -= 2;
+    float front = before;
+    for (; step(up); up -= 2) front = std::max(front, up + GroundAt(wx, up));
     // The projected depth of a steep flight barely changes across its steps.
     // Bring the whole figure in front of the treads without moving its feet on screen.
     const int foot = (int)((wy - y0_) / kCell);
-    if (kind_[I(cx, cy)] == kStairs || (foot < h_ && kind_[I(cx, foot)] == kStairs))
-      return before + 24;
-    return before;
+    const bool steep = cx >= 0 && cy >= 0 && cx < w_ && cy < h_ && (kind_[I(cx, cy)] == kStairs || (foot < h_ && kind_[I(cx, foot)] == kStairs));
+    const float usual = steep ? before + 24 : before;
+    return front > before ? std::max(usual, std::max(front, up + GroundAt(wx, up)) + kAhead) : usual;
   }
   auto rung = [&](float y) {
     const int cx = (int)((wx - x0_) / kCell), cy = (int)((y - y0_) / kCell);
@@ -5542,6 +5722,7 @@ float Terrain::LadderFront(float wx, float wy) const {
 bool Terrain::WaterAt(float wx, float wy) const {
   const int x = (int)std::floor((wx - x0_) / kCell), y = (int)std::floor((wy - y0_) / kCell);
   if (room_ || ground_.empty() || x < 0 || y < 0 || x >= w_ || y >= h_) return false;
+  if (frozen_ && (size_t)I(x, y) < icy_.size() && icy_[I(x, y)]) return false;
   return deck_[I(x, y)] < 0 && stage_[I(x, y)] < 0 && (kind_[I(x, y)] == kWater || afloat_[I(x, y)]);
 }
 
@@ -5552,6 +5733,30 @@ bool Terrain::SandAt(float wx, float wy) const {
   case 0x10e: case 0x10f: case 0x11e: case 0x11f: case 0x0aa: case 0x0ba: case 0x079: case 0x08c: case 0x08e: case 0x0af: return true;
   }
   return false;
+}
+
+bool Terrain::HighGrassAt(float wx, float wy) const {
+  const int x = (int)std::floor((wx - x0_) / kCell), y = (int)std::floor((wy - y0_) / kCell);
+  return !room_ && !grass_.empty() && x >= 0 && y >= 0 && x < w_ && y < h_ && grass_[I(x, y)];
+}
+
+bool Terrain::GrassAt(const Hd2dScene &s, float wx, float wy, bool earth) const {
+  const int x = (int)std::floor((wx - x0_) / kCell), y = (int)std::floor((wy - y0_) / kCell);
+  if (room_ || seen_words_.empty() || s.w != w_ || s.h != h_ || s.x0 != x0_ || s.y0 != y0_ || x < 0 || y < 0 || x >= w_ || y >= h_) return false;
+  const int i = I(x, y);
+  if (s.mood == kHd2dMood_Peak || s.mood == kHd2dMood_DarkPeak || raised_[i] || grass_[i] || (attr_[i] != 0x00 && attr_[i] != 0x48) || LowerAt(wx, wy) != kNothing || Rung(wx, wy)) return false;
+  const uint16_t word = s.words[i], *tile = s.vram + s.bg_tile_addr + (word & 0x3ff) * 16;
+  int count = 0;
+  for (int k = 0; k < 64; k++) {
+    const uint16_t a = tile[k >> 3], b = tile[(k >> 3) + 8];
+    const int c = (a >> (k & 7) & 1) | (a >> ((k & 7) + 8) & 1) << 1 | (b >> (k & 7) & 1) << 2 | (b >> ((k & 7) + 8) & 1) << 3;
+    const int rgb = s.full_colours[c ? (word >> 10 & 7) * 16 + c : 0];
+    const int red = rgb & 31, green = rgb >> 5 & 31, blue = rgb >> 10 & 31;
+    if (earth) { count += s.dark_world ? abs(red - 16) < 2 && abs(green - 12) < 2 && abs(blue - 7) < 2 : red > 15 && red < 20 && green > 13 && green < 19 && green < red && blue > 6 && blue < 11; continue; }
+// The lawn, not the pale paving. In the dark world it is olive, and the bare earth redder.
+    count += s.dark_world ? red < green + 3 && green < red + 4 && green < 20 && green > 9 && blue * 5 < green * 3 + 3 : green > blue + 3 && green > red + 2 && red * 3 < green * 2 && blue * 3 < green * 2;
+  }
+  return count >= 46;
 }
 
 int Terrain::DepthAt(float wx, float wy) const {
@@ -5574,7 +5779,7 @@ float Terrain::GroundAt(float wx, float wy, bool below) const {
   float fx = std::min(std::max((wx - x0_) / kCell, 0.0f), w_ - 0.001f);
   float fy = std::min(std::max((wy - y0_) / kCell, 0.0f), h_ - 0.001f);
   int x = (int)fx, y = (int)fy;
-  if (room_ && below && room_under_[I(x, y)] != kNoFloor) return room_under_[I(x, y)];
+  if (const float h = room_ && below ? LowerAt(wx, wy) : kNothing; h != kNothing) return h;
   if (room_) return RoomGround(fx, fy);
   if (deck_[I(x, y)] >= 0) return DeckHeight(decks_[deck_[I(x, y)]], fx, fy);
   if (stage_[I(x, y)] >= 0) return stages_[stage_[I(x, y)]].high;

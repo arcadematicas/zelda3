@@ -388,6 +388,7 @@ On Windows, use MSYS2 (UCRT64) with the packages `make`, `mingw-w64-ucrt-x86_64-
 
 ## Credits and license
 
+- [brainbox78](https://github.com/brainbox78/zelda-a-link-to-the-past-3d-remaster): seasons, weather, short grass, footprints, sand paths, ice, sword light, clock and own figures of Link
 - [snesrev/zelda3](https://github.com/snesrev/zelda3): the reimplementation of the game that this mod is based on
 - [LakeSnes](https://github.com/elzo-d/LakeSnes) by elzo_d: graphics and sound emulation
 

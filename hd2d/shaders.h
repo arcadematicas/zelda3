@@ -23,7 +23,7 @@ static const char kShadowVs[] = R"(#version 330 core
 layout(location=0) in vec3 aPlace; layout(location=1) in vec2 aUv; layout(location=3) in float aMat; layout(location=4) in float aLean; layout(location=6) in float aOwn;
 uniform mat4 uLight; uniform float uRise, uStretch, uLevel;
 out vec2 uv, spot; flat out float mat, card;
-void main() { vec3 aPos = aPlace + vec3(0, uLevel, uLevel); spot = vec2(aPos.x, aPos.z - aPos.y); uv = aUv; mat = aMat < -4.0 ? 1.0 : aMat; card = aLean < 0.0 ? 1.0 : 0.0; gl_Position = uLight * vec4(aPos.x, aPos.y * uStretch - aOwn * (uStretch - uStretch / uRise), aPos.z, 1);
+void main() { vec3 aPos = aPlace + vec3(0, uLevel, uLevel); spot = vec2(aPos.x, aPos.z - aPos.y); uv = aUv; mat = aMat < -4.0 ? 1.0 : aMat; card = aLean < 0.0 && aLean > -18.5 ? 1.0 : 0.0; gl_Position = uLight * vec4(aPos.x, aPos.y * uStretch - aOwn * (uStretch - uStretch / uRise), aPos.z, 1);
   if ((aMat > 1.2 && aMat < 1.3) || (aMat > 1.35 && aMat < 1.45)) gl_Position = vec4(2, 2, 2, 1); }  // the shadows of single blades would only flicker
 )";
 static const char kShadowFs[] = R"(#version 330 core
@@ -37,7 +37,7 @@ void main() {
     vec4 t = texture(uMap, uv / vec2(textureSize(uMap, 0)));
     if (t.a < 0.5 || (card > 0.5 && all(lessThan(abs(t.rgb - uGrass), vec3(0.03))))) discard;
   }
-  if (mat > 2.06 && mat < 2.1) discard;  // fire casts none
+  if ((mat > 2.06 && mat < 2.1) || (mat > 2.005 && mat < 2.015)) discard;  // fire and sparks cast none
   if (uDotted > 0.5 && mat > 1.5 && mat < 2.1) discard;
   if (mat > 1.5 && mat < 2.5 && texture(uSprites, uv / vec2(textureSize(uSprites, 0))).a < 0.5) discard;
 }
@@ -48,26 +48,39 @@ layout(location=0) in vec3 aPlace; layout(location=1) in vec2 aUv; layout(locati
 layout(location=4) in float aLean; layout(location=5) in vec4 aLimit; layout(location=6) in float aOwn;
 out float tall;  // its height as drawn, without any stretching
 uniform mat4 uViewProj, uLight, uView; uniform float uRise, uStretch, uLean, uTall, uSouth, uRoom, uNudge, uLevel; uniform vec3 uEye, uSunDir;
-uniform float uTime; uniform vec3 uLinkAt;
-flat out vec4 limit; flat out float card; out vec3 world; out vec2 uv, spot; out vec3 normal; flat out float mat; out vec4 lightPos; out float viewZ;
+uniform float uTime, uWind; uniform vec3 uLinkAt;  // uWind: 1 in a storm
+uniform int uPresses; uniform vec4 uPress[96];  // high grass trodden down: middle on the map, way he went, how flat
+flat out vec4 limit; flat out float card; out vec3 world; out vec2 uv, spot; out vec3 normal; flat out float mat; out vec4 lightPos; out float viewZ, lying;
 void main() {
   vec3 aPos = aPlace + vec3(0, uLevel, uLevel);
+  lying = aMat > 2.9 && aMat < 3.4 ? clamp((aMat - 3.0) / 0.3, 0.0, 1.0) : aMat > 0.0 && aMat < 0.009 && uRoom < 0.5 ? aMat / 0.008 : 0.0;  // of water and its banks: how shallow it is
   world = vec3(aPos.x, aPos.y * uStretch - aOwn * (uStretch - uStretch / uRise), aPos.z);
   tall = aPos.y;
   uv = aUv; mat = aMat < -4.0 ? 1.1 : max(aMat, 0.0);  // below -4: leaves painted on a surface, with holes
   vec3 still = world;
   if (aMat < 0.0) {  // a bush: its foot stays where it is, the leaves follow the same wind as the grass
-    float gust = 0.55 + 0.45 * sin(uTime * 0.5 + aPos.x * 0.021 - aPos.z * 0.013);
+    float gust = (0.55 + 0.45 * sin(uTime * 0.5 + aPos.x * 0.021 - aPos.z * 0.013)) * (1.0 + 1.3 * uWind);
     float sway = sin(uTime * 1.7 - aPos.x * 0.085 + aPos.z * 0.05) + 0.4 * sin(uTime * 3.7 + aPos.x * 0.45 + aPos.z * 0.38);
     world += -(aMat < -4.0 ? aMat + 5.0 : aMat) * gust * vec3(0.4 + 1.1 * sway, 0.25 * sin(uTime * 2.9 + aPos.x * 0.5 - aPos.z * 0.6), 0.35 * sway);
   }
   bool blade = aMat > 1.2 && aMat < 1.3;
   if (blade) {  // high grass: a light wind in slow waves across the field, and it gives way to Link
-    float gust = 0.55 + 0.45 * sin(uTime * 0.5 + aPos.x * 0.021 - aPos.z * 0.013);
+    float gust = (0.55 + 0.45 * sin(uTime * 0.5 + aPos.x * 0.021 - aPos.z * 0.013)) * (1.0 + 1.9 * uWind);
     float sway = sin(uTime * 1.7 - aPos.x * 0.085 + aPos.z * 0.05) + 0.35 * sin(uTime * 3.1 + aPos.x * 0.31 + aPos.z * 0.23);
     vec2 away = vec2(aPos.x - uLinkAt.x, aPos.z - uLinkAt.y - uLinkAt.z + 3.0);
     float near = 1.0 - smoothstep(3.0, 10.0, length(away));
-    world.xz += aNormal.x * (vec2(1.0 + 1.5 * sway, 0.3 * sway) * gust + away / (length(away) + 0.5) * near * 1.6);
+    float flat_ = 0.0, tall = aNormal.z;
+    vec2 fall = vec2(0);
+    for (int i = 0; i < uPresses; i++) {
+      vec2 d = vec2(aPos.x, aPos.z - (aPos.y - tall)) - uPress[i].xy;
+      if (dot(d, d) > 121.0) continue;
+      float much = uPress[i].w * (1.0 - smoothstep(5.5, 11.0, length(d)));
+      if (much > flat_) flat_ = much, fall = vec2(cos(uPress[i].z), sin(uPress[i].z)) + d * 0.10;  // the way he went, and a little to the sides
+    }
+    world.xz += aNormal.x * (1.0 - flat_) * (vec2(1.0 + 1.5 * sway, 0.3 * sway) * gust + away / (length(away) + 0.5) * near * 1.6);
+    world.xz += fall * tall * flat_ * 0.75;
+    world.y -= tall * uStretch * flat_ * 0.86;
+    lying = flat_;
   }
   bool flame = aMat > 1.35 && aMat < 1.45;
   if (flame) {  // it flickers, more towards its tip
@@ -102,19 +115,20 @@ void main() {
   }
   float pass = aMat > 0.01 && aMat < 0.03 ? 1.0 : aMat > 0.14 && aMat < 0.16 ? (aNormal.x > 0.5 ? 4.0 : 2.0) : uRoom > 0.5 && aMat > 0.24 && aMat < 0.26 ? 3.0 : 0.0;
   if (abs(pass - uSouth) > 0.5) gl_Position = vec4(2, 2, 2, 1);  // drawn in the other pass
-  limit = aLimit; card = aLean != 0.0 ? 1.0 : 0.0;
+  limit = aLimit; card = aLean != 0.0 && aLean > -18.5 ? 1.0 : 0.0;
 }
 )";
 static const char kSceneFs[] = R"(#version 330 core
 )" HD2D_REFINE_GLSL HD2D_SHARE_GLSL R"(
-uniform float uPlain; in float tall; in vec3 world; in vec2 uv, spot; in vec3 normal; flat in float mat; flat in vec4 limit; flat in float card; in vec4 lightPos; in float viewZ;
+uniform float uPlain; in float tall; in vec3 world; in vec2 uv, spot; in vec3 normal; flat in float mat; flat in vec4 limit; flat in float card; in vec4 lightPos; in float viewZ, lying;
 layout(location=0) out vec4 color; layout(location=1) out vec4 aux;
 uniform sampler2D uMap, uSprites; uniform sampler2DShadow uShadow;
 uniform vec3 uSunDir, uSunColor, uSkyColor, uBounceColor, uGrass, uEye, uFog;
 uniform float uTime, uFogStart, uFogEnd, uFilters, uGlass, uWallTop, uRise;
 uniform vec3 uWindow;  // around Link on the screen: middle and size
 uniform vec3 uLinkAt;  // his feet: x, height, y on the map
-uniform float uBelow, uWet;  // 1: he is under a bridge, it also hides him where it lies north of his feet
+uniform float uRoofed;  // he is under a hedge: how far behind him it also opens
+uniform float uBelow, uWet, uDrops;  // 1: he is under a bridge, it also hides him where it lies north of his feet
 uniform float uFront, uReveal;  // what hides him: 1 leaves it out, 2 draws only that, 3 the same but solid; how far the window is open
 uniform vec4 uArea;  // only this part of the map is shown: left, top, right, bottom
 uniform vec4 uFarSky;  // the sky behind the pyramid: its first texel, the size of one on the screen, where it ends in the south
@@ -122,7 +136,7 @@ uniform vec4 uFloor; uniform float uFloorMoves;  // where its pattern of 32 x 32
 uniform float uGloom;  // the woods under the spell: cold and dim, less so around Link
 uniform float uMeadow;  // the wet meadows: waves of wind in the grass, moss on the old stones
 uniform float uAir, uGust;  // 1 the heat of the desert, -1 the dull light of the swamp; how strong the wind is
-uniform float uRealm, uRealmMix;  // the dark world: 1 skeleton forest, 2 village of outcasts, 3 pyramid, 4 swamp of evil, 5 ice lake, 6 the rest
+uniform float uRealmOld, uRealmOldMix, uRealm, uRealmMix;  // the dark world: 1 skeleton forest, 2 village of outcasts, 3 pyramid, 4 swamp of evil, 5 ice lake, 6 the rest
 uniform float uPeak, uFlash;  // Death Mountain: 1 shadows of clouds, -1 its dark twin; lightning far away
 uniform float uDark;  // dark rooms, uDark 2: with the lamp
 // What shines in the scene: place and reach, heights in pixels of the map. uLampAt: where its cells in uLampSeen begin on the map.
@@ -135,7 +149,7 @@ uniform int uDots; uniform vec4 uDot[24];  // inside: the round shadows below th
 uniform vec4 uCast[12]; uniform float uCastTop;  // figures: feet (x, height, z); their outlines lie from that row of uSprites on, 4 x 3 of them
 )" HD2D_KEYS_GLSL R"(
 uniform int uKeyCasts[4]; uniform vec4 uWave[4], uScorch[12]; uniform int uScorches, uWaves; uniform vec3 uWaveColour[4]; uniform vec4 uBurnt;  // rings of light that run outwards, ground that still glows
-uniform sampler2D uCover; uniform vec2 uCoverAt; uniform float uCoverMix, uCoverFigures, uCoverBehind, uRain, uCoverShare; uniform vec3 uCoverFixed, uNight; uniform vec4 uCoverBox;  // leaf shadows, fog, rain
+uniform sampler2D uCover; uniform vec2 uCoverAt; uniform float uRoom, uCoverMix, uCoverFigures, uCoverBehind, uRain, uCoverShare; uniform vec3 uCoverFixed, uNight; uniform vec4 uCoverBox;  // leaf shadows, fog, rain
 
 vec2 uvX, uvY; vec3 lightX, lightY, worldX, worldY;  // taken before anything is discarded: afterwards they are wrong at the edges of holes
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -214,6 +228,257 @@ float unshaded(vec3 p, vec3 from, int which, float darkest, float near, float re
   }
   return lit;
 }
+// The same with a soft edge: sharp at the feet, the wider the further the shadow falls.
+float unshadedSoft(vec3 p, vec3 from, int which) {
+  from.y += 13.0;
+  float clear = 1.0;
+  for (int k = 0; k < uCasts && which >> k != 0; k++) {
+    if ((which >> k & 1) == 0) continue;
+    vec2 to = uCast[k].xz - from.xz;
+    float far = length(to);
+    if (far < 7.0) continue;
+    vec2 d = to / far;
+    float t = far / max(dot(p.xz - from.xz, d), 0.01);
+    if (t >= 0.99) continue;
+    vec3 q = from + (p - from) * t;
+    float side = dot(q.xz - uCast[k].xz, vec2(-d.y, d.x)), up = q.y - uCast[k].y, wide = 0.4 + 1.5 * (1.0 - t);
+    if (abs(side) > 31.0 || up < -2.0 - wide || up > 59.0) continue;
+    if (d.y > 0.0) side = -side;
+    ivec2 corner = ivec2(k % 4 * 64, int(uCastTop) + k / 4 * 64);
+    float hit = 0.0;
+    for (int i = 0; i < 14; i++) {
+      float r = sqrt((float(i) + 0.5) / 14.0) * wide, a = float(i) * 2.39996;
+      vec2 at = vec2(32.0 + side, 60.0 - max(up, 0.0)) + r * vec2(cos(a), sin(a)) - 0.5, f = fract(at);
+      ivec2 c = corner + clamp(ivec2(floor(at)), ivec2(0), ivec2(62));
+      float s0 = texelFetch(uSprites, c, 0).a, s1 = texelFetch(uSprites, c + ivec2(1, 0), 0).a, s2 = texelFetch(uSprites, c + ivec2(0, 1), 0).a, s3 = texelFetch(uSprites, c + ivec2(1, 1), 0).a;
+      hit += mix(mix(s0, s1, f.x), mix(s2, s3, f.x), f.y);
+    }
+    clear = min(clear, 1.0 - 0.88 * smoothstep(0.0, 1.0, hit / 14.0) * smoothstep(-2.0 - wide, 0.0, up));
+  }
+  return clear;
+}
+// What is built throws a soft shadow as well. Below 0: nobody knows.
+float keySeenSoft(int i, vec3 p, vec3 n, float wide) {
+  float sum = keySeen(i, p);
+  if (sum < 0.0) return sum;
+  vec3 a = normalize(abs(n.y) > 0.7 ? cross(n, vec3(0, 0, 1)) : cross(n, vec3(0, 1, 0))), b = cross(n, a);
+  for (int k = 0; k < 16; k++) {
+    float r = sqrt((float(k) + 0.5) / 16.0) * wide, t = float(k) * 2.39996, s = keySeen(i, p + (a * cos(t) + b * sin(t)) * r);
+    sum += s < 0.0 ? 1.0 : s;
+    if (k == 0) k = 10;                                                  // first the outer ones
+    else if (k == 15) { if (sum < 0.01 || sum > 6.99) return sum / 7.0; k = 0; break; }
+  }
+  for (int k = 1; k < 11; k++) {
+    float r = sqrt((float(k) + 0.5) / 16.0) * wide, t = float(k) * 2.39996, s = keySeen(i, p + (a * cos(t) + b * sin(t)) * r);
+    sum += s < 0.0 ? 1.0 : s;
+  }
+  return sum / 17.0;
+}
+// Rings on the water around whoever wades through it. x: how high it is there, yz: where it pushes the picture of the water.
+uniform int uRipples; uniform vec4 uRipple[12];  // middle on the map, radius, strength
+vec3 ripples(vec2 q) {
+  vec3 sum = vec3(0);
+  for (int i = 0; i < uRipples; i++) {
+    vec2 d = (q - uRipple[i].xy) * vec2(1.0, 1.12);
+    float r = length(d), x = r - uRipple[i].z;
+    if (abs(x) > 7.0 || r < 0.5) continue;
+    float h = cos(x * 0.95) * exp(-x * x / 9.0) * uRipple[i].w;
+    sum += vec3(h, d / r * h);
+  }
+  return sum;
+}
+// Short grass: every pixel of the bare lawn looks for the blades that stand up to seven pixels in front of it, for they
+// hide what is behind their feet. The one in front wins. A light wind bends them in slow waves, and Link parts them.
+uniform float uShort, uWind; uniform vec3 uLawn;
+bool isLawn(vec4 c) { return c.a < 0.1 || all(lessThan(abs(c.rgb / max(c.a, 0.01) - uLawn), vec3(0.05))); }
+uint grain(ivec2 p) { uint v = uint(p.x) * 0x9E3779B1u ^ uint(p.y) * 0x85EBCA77u; v ^= v >> 15; v *= 0x2C1B3C6Du; v ^= v >> 12; v *= 0x297A2D39u; return v ^ v >> 15; }
+vec3 shortGrass(vec3 c, vec2 q, ivec2 at) {
+  float thick = noise(q / 19.0) * 0.6 + noise(q / 7.0 + 31.0) * 0.4;  // where it stands denser and higher
+  float gust = (0.55 + 0.45 * sin(uTime * 0.5 + q.x * 0.021 - q.y * 0.013)) * (1.0 + 1.4 * uWind), wind = (0.35 + 0.75 * sin(uTime * 1.7 - q.x * 0.085 + q.y * 0.05)) * gust;
+  vec2 from = q - vec2(uLinkAt.x, uLinkAt.z - 1.0);
+  float near = 1.0 - smoothstep(4.0, 9.0, length(from));
+  wind += sign(from.x) * near * 1.6;
+  bool rich = uShort > 1.5;
+  for (int k = rich ? 6 : 4; k >= 0; k--) {
+    int side = int(floor(wind * float(k) * 0.36 + 0.5));
+    ivec2 root = ivec2(floor(q)) + ivec2(-side, k);
+    uint own = grain(root), other = grain(root + 4099);
+    float high = 2.0 + floor(float(other & 255u) / 256.0 * (rich ? 2.4 + 3.4 * thick : 1.2 + 2.2 * thick)), tone = float(other >> 8 & 255u) / 255.0;
+    if (float(own & 1023u) / 1024.0 > (rich ? 0.15 + 0.16 * thick : 0.13 + 0.20 * thick) || high <= float(k)) continue;
+    if (k > 0 && !isLawn(texelFetch(uMap, at + ivec2(-side, k), 0))) continue;
+    float up = float(k) / (high - 1.0);
+    return c * mix(rich ? 0.80 : 0.90, (rich ? 1.10 : 1.06) + 0.13 * tone, up) * mix(vec3(1), vec3(1.12, 1.02, 0.86), up * tone);
+  }
+  return c * (rich ? 0.84 : 0.94 + 0.05 * thick);
+}
+// Footprints: middle on the map, direction, strength (from 2 on: in sand). uTrod: the part of the map they are in.
+uniform int uTracks; uniform vec4 uTrack[64], uTrod;
+float trodden(vec2 q) {  // round and soft: how bright the ground still is
+  float light = 1.0;
+  for (int i = 0; i < uTracks; i++) {
+    vec2 d = q - uTrack[i].xy, way = vec2(cos(uTrack[i].z), sin(uTrack[i].z)), across = vec2(-way.y, way.x), size = vec2(2.9, 1.9);
+    float kind = floor(uTrack[i].w / 4.0), code = uTrack[i].w - 4.0 * kind;  // 0 like Link, 1 small, 2 large
+    size *= kind > 1.5 ? 1.45 : kind > 0.5 ? 0.62 : 1.0;
+    if (dot(d, d) > 40.0) continue;
+    bool sand = code >= 2.0;
+    float much = sand ? code - 2.0 : code;
+    float in_ = 1.0 - smoothstep(0.35, 1.25, length(vec2(dot(d, way), dot(d, across)) / size));
+    vec2 r = d - vec2(0.5, 0.9);  // the sand pushed up at the edge that faces the light
+    float edge = 1.0 - smoothstep(0.55, 1.35, length(vec2(dot(r, way), dot(r, across)) / size));
+    light *= 1.0 - (sand ? 0.19 : 0.12) * much * in_;
+    if (sand) light *= 1.0 + 0.07 * much * max(edge - in_, 0.0);
+  }
+  return light;
+}
+// The earth of the paths and the sand of the desert: fine grains, softly lighter and darker places, here and there a small stone.
+uniform float uSandy, uDarkLand;
+bool isEarth(vec4 c) {
+  if (c.a < 0.1) return false;
+  vec3 v = c.rgb / c.a * 31.0;
+  return uDarkLand > 0.5 ? all(lessThan(abs(v - vec3(16, 12, 7)), vec3(1.3))) : all(lessThan(abs(v - vec3(17, 15.5, 8.5)), vec3(1.3))) || all(lessThan(abs(v - vec3(19, 18, 8)), vec3(0.9)));
+}
+vec3 sandy(vec3 c, vec2 q) {
+  bool rich = uSandy > 1.5;
+  ivec2 p = ivec2(floor(q));
+  uint own = grain(p + 911);
+  float place = noise(q / vec2(23.0, 15.0) + 7.0) * 0.65 + noise(q / vec2(9.0, 6.0) + 53.0) * 0.35, one = float(own & 255u) / 255.0;
+  float light = 1.0 + (place - 0.5) * (rich ? 0.22 : 0.13) + (one - 0.5) * (rich ? 0.09 : 0.05);
+  if ((own >> 8 & 63u) < (rich ? 7u : 4u)) light -= rich ? 0.15 : 0.10;       // a dark grain
+  else if ((own >> 8 & 63u) > (rich ? 57u : 60u)) light += rich ? 0.14 : 0.10;  // a light one
+  uint limit = rich ? 9u : 4u;  // stones of two pixels, with a shadow below
+  if ((grain(p + 77) & 1023u) < limit || (grain(p + ivec2(76, 77)) & 1023u) < limit) return c * vec3(1.20, 1.21, 1.26);
+  if ((grain(p + ivec2(77, 76)) & 1023u) < limit || (grain(p + ivec2(76, 76)) & 1023u) < limit) return c * 0.74;
+  return c * light;
+}
+// The seasons. uSeason: spring, autumn, winter; there are none in the desert. q: the place on the map, flat colours are those of the drawing.
+uniform vec3 uSeason; uniform float uIce, uSparkle;
+float snowy = 0.0; vec2 snowAt;  // clean snow lies on this pixel, and where that is
+// Single crystals flash up, each time others. at: whole pixels of the surface.
+float crystals(vec2 at, float size, float many, float pause) {
+  ivec2 p = ivec2(floor(at)), cell = ivec2(floor(at / size));
+  uint own = grain(cell + 4099);
+  float pace = uTime / pause / (1.7 + 1.6 * float(own & 255u) / 255.0) + float(own >> 8 & 255u) / 255.0, now = fract(pace);
+  uint seed = grain(cell * 3 + ivec2(int(floor(pace)) * 7 + 97, int(floor(pace)) * 13));
+  if (float(seed >> 16 & 255u) / 255.0 > many * (0.14 + 0.30 * noise(vec2(cell) / 4.0 + 17.0))) return 0.0;
+  ivec2 d = abs(p - ivec2(floor(vec2(cell) * size)) - 1 - ivec2(int((seed & 255u) % uint(size - 2.0)), int((seed >> 8 & 255u) % uint(size - 2.0))));
+  float flash = smoothstep(0.0, 0.10, now) * (1.0 - smoothstep(0.10, 0.34, now));
+  if (d == ivec2(0)) return flash;
+  return d.x + d.y == 1 && (seed >> 24 & 3u) < 2u ? 0.34 * smoothstep(0.55, 1.0, flash) : 0.0;  // some are big enough for a little star
+}
+// Where fire melted the snow, and where a blast blew the leaves away: middle (as `where` below), radius + strength.
+uniform int uThaws; uniform vec4 uThaw[24];
+float melt = 0.0;  // how much of it is gone here
+float thawed(vec3 p) {
+  float much = 0.0, rough = noise(p.xz / 5.0 + p.y / 7.0 + 17.0) * 0.6 + noise(p.xz / 2.0 + 91.0) * 0.4;
+  for (int i = 0; i < uThaws; i++) {
+    float r = floor(uThaw[i].w), d = length((p - uThaw[i].xyz) * vec3(1.0, 1.0, 1.15)) / r;
+    if (d < 1.3) much = max(much, fract(uThaw[i].w) * (1.0 - smoothstep(0.50, 1.0, d + 0.42 * (rough - 0.5))));
+  }
+  return much;
+}
+float seasonal(vec2 q) { return smoothstep(-36.0, 20.0, max(q.x - 1024.0, 3072.0 - q.y)); }
+// Little flowers on the crown of a tree. Each has its place in space and is drawn flat on the leaves around it, so none is cut or stretched.
+vec4 blossom(vec3 p, vec3 n, int kind) {
+  const float kCell = 8.0;
+  ivec3 base = ivec3(floor(p / kCell - 0.5));
+  for (int i = 0; i < 8; i++) {
+    ivec3 cell = base + ivec3(i & 1, i >> 1 & 1, i >> 2);
+    uint own = grain(cell.xy * 7 + ivec2(cell.z * 131, cell.z * 57) + 3301);
+    vec3 at = (vec3(cell) + 0.15 + 0.7 * vec3(own & 63u, own >> 6 & 63u, own >> 12 & 63u) / 63.0) * kCell, d = p - at;
+    if (abs(dot(d, n)) > 2.3 || float(own >> 18 & 255u) / 255.0 > 0.35 + 0.65 * smoothstep(0.35, 0.65, noise(at.xz / 13.0 + at.y / 9.0))) continue;
+    vec3 side = abs(n.x) < 0.8 ? vec3(1, 0, 0) : vec3(0, 0, -sign(n.x)), up;
+    side = normalize(side - n * dot(side, n)), up = cross(n, side);
+    ivec2 k = ivec2(floor(vec2(dot(d, side), dot(d, up)) + 0.5));
+    int far = abs(k.x) + abs(k.y);
+    bool large = (own >> 26 & 3u) != 0u;
+    if (max(abs(k.x), abs(k.y)) > (large ? 2 : 1) || far > (large ? 3 : 1)) continue;
+    vec3 petal = kind == 0 ? vec3(1.00, 0.70, 0.82) : kind == 1 ? vec3(1.00, 0.97, 0.94) : vec3(1.00, 0.84, 0.72);
+    if (k == ivec2(0)) return vec4(kind == 0 ? vec3(0.86, 0.26, 0.46) : vec3(0.98, 0.76, 0.22), 1);
+    if (large && abs(k.x) == abs(k.y)) return vec4(petal * vec3(0.86, 0.74, 0.80), 1);
+    if (far == 3) continue;
+    return vec4(petal * (dot(d, up) < -0.5 ? 0.92 : 1.0), 1);
+  }
+  return vec4(0);
+}
+vec3 season(vec3 c, vec2 q, vec2 texel, vec3 n, bool lawn, bool earth, bool pool) {
+  float use = seasonal(q), spring = uSeason.x * use, autumn = uSeason.y * use, winter = uSeason.z * use, damp = uSeason.z * use * melt;
+  float top = max(c.r, max(c.g, c.b)), low = min(c.r, min(c.g, c.b)), light = dot(c, vec3(0.30, 0.59, 0.11));
+  bool ground = mat < 0.7, blade = mat > 1.2 && mat < 1.3, loose = mat > 2.016 && mat < 2.02;  // loose: leaves and tufts among the figures
+  bool low_ = ground || (mat > 2.018 && mat < 2.02) || (mat > 2.2 && mat < 2.3);  // bushes, also one that is lifted or hides a crab, and their leaves
+  if (pool) return c * mix(vec3(1), vec3(1.0, 0.97, 0.93), autumn) * mix(vec3(1), vec3(0.98, 1.02, 1.0), winter) + (vec3(light) * vec3(0.92, 1.0, 1.08) - c) * 0.36 * winter;
+  float leafy = c.g > c.b + 0.03 && c.g > c.r + 0.02 ? smoothstep(0.32, 0.44, (top - low) / max(top, 0.01)) : 0.0;
+  float broad = noise(q / 47.0 + 11.0), fine = noise(q / 7.0 + 3.0);
+  uint own = grain(ivec2(floor(q)) + 2311);
+  vec3 where = floor(vec3(world.x, world.y / 1.22, world.z) + 0.01);
+  vec2 at = n.y > 0.62 ? where.xz : abs(n.x) > abs(n.z) ? where.zy + 40.0 : where.xy + 80.0;  // pixels of the same size on all sides of a crown
+  if (!ground && all(greaterThan(q, vec2(1780, 1600))) && all(lessThan(q, vec2(2316, 1824)))) leafy = 0.0;  // the green glass in front of the castle
+  if (spring > 0.0 && leafy > 0.0) {
+    vec3 fresh = min(c * (ground ? vec3(1.10, 1.08, 0.96) : vec3(1.55, 1.27, 1.02)), vec3(1));
+    if (mat > 1.015 && mat < 1.045) {
+      vec4 f = blossom(vec3(world.x, world.y / 1.22, world.z), n, int(mat * 100.0 + 0.5) - 102);
+      fresh = mix(fresh, min(f.rgb * mix(0.92, 1.12, smoothstep(0.10, 0.45, light)), vec3(1)), f.a);
+    }
+    c = mix(c, fresh, spring * leafy);
+  }
+  if (spring > 0.5 && lawn) {  // flowers in the meadow, here more and there fewer
+    ivec2 p = ivec2(floor(q)), cell = ivec2(floor(q / 9.0));
+    uint seed = grain(cell + 511);
+    ivec2 d = p - cell * 9 - 2 - ivec2(int(seed >> 4 & 3u), int(seed >> 7 & 3u));
+    if (float(seed >> 12 & 255u) / 255.0 < 0.95 * smoothstep(0.42, 0.72, noise(vec2(cell) / 5.0 + 70.0)) + 0.03 && abs(d.x) + abs(d.y) < 2) {
+      uint kind = seed >> 20 & 3u;
+      vec3 petal = kind == 0u ? vec3(1.0, 0.98, 0.94) : kind == 1u ? vec3(1.0, 0.86, 0.25) : kind == 2u ? vec3(0.98, 0.62, 0.78) : vec3(0.74, 0.62, 0.98);
+      c = d == ivec2(0) ? (kind == 1u ? vec3(0.93, 0.55, 0.12) : vec3(1.0, 0.84, 0.25)) : petal * (d.y > 0 ? 0.86 : 1.0);
+    }
+  }
+  if (autumn > 0.0 && leafy > 0.0) {
+    vec3 tint;
+    if (low_) tint = mix(vec3(0.98, 0.93, 0.40), vec3(1.10, 0.86, 0.36), broad);
+    else if (blade || loose) tint = vec3(1.22, 0.98, 0.40);
+    else {
+      float kind = noise(q / 61.0 + 23.0) * 1.15 - 0.075 + 0.14 * (fine - 0.5);
+      tint = mix(vec3(1.62, 1.18, 0.22), vec3(1.66, 0.78, 0.16), smoothstep(0.34, 0.48, kind));
+      tint = mix(tint, vec3(1.40, 0.42, 0.16), smoothstep(0.58, 0.70, kind));
+      tint = mix(vec3(1.02, 1.02, 0.30), tint, smoothstep(0.16, 0.28, kind));
+    }
+    c = mix(c, min(vec3(low * 0.35) + (c.g - low * 0.35) * tint, vec3(1)), autumn * leafy * (low_ ? 0.72 : 0.94));
+  }
+  if (autumn > 0.5 && ground && n.y > 0.7 && (lawn || earth)) {  // fallen leaves
+    ivec2 p = ivec2(floor(q)), cell = ivec2(floor(q / 5.0));
+    uint seed = grain(cell + 907);
+    ivec2 d = p - cell * 5 - ivec2(int(seed & 3u), int(seed >> 3 & 3u));
+    if (float(seed >> 12 & 255u) / 255.0 < (1.0 - melt) * (lawn ? 0.30 : 0.14) * smoothstep(0.34, 0.74, noise(vec2(cell) / 7.0 + 30.0)) + 0.02 && d.x >= 0 && d.x < 2 && d.y >= 0 && d.y < 2 && (d.x + d.y != 2 || (seed >> 8 & 1u) == 0u)) {
+      uint kind = seed >> 20 & 3u;
+      c = (kind == 0u ? vec3(0.86, 0.48, 0.12) : kind == 1u ? vec3(0.84, 0.66, 0.18) : kind == 2u ? vec3(0.72, 0.25, 0.12) : vec3(0.55, 0.33, 0.14)) * (d.y == 1 ? 0.84 : 1.0);
+    }
+  }
+  if (damp > 0.0 && ground) c = mix(c, mix(c, vec3(light), 0.45) * vec3(0.98, 0.86, 0.66), damp);  // wet, and pale from the cold
+  if (winter > 0.0) {
+    // How thick it lies: on everything that faces the sky, on leaves also a little at their sides.
+    float lies = ground ? smoothstep(0.45, 0.75, n.y) : smoothstep(0.30, 0.52, n.y + 0.26 * (noise(at / 3.0) - 0.5));
+    bool climbs = ground && !earth && !lawn && light > 0.40 && c.r > c.g && c.g > c.b && c.r - c.g < 0.10;
+    if (climbs) lies = 1.0, earth = true;  // also where a path climbs
+    lies = max(lies, leafy * (ground ? 1.0 : blade ? 0.45 : 0.10 + 0.45 * smoothstep(0.30, 0.55, light)));
+    if (loose) lies = leafy * smoothstep(0.12, 0.40, light);
+    if (ground && c.b > c.r + 0.10 && c.b > c.g - 0.02) lies = 0.0;                      // water that is part of the drawing
+    if (earth) lies *= 0.50 + 0.36 * smoothstep(0.35, 0.65, broad * 0.6 + fine * 0.4);   // the paths are trodden
+    else if (ground && !lawn && leafy < 0.5) lies *= 0.80;
+    if (ground && !earth && n.y < 0.95 && leafy < 0.5) lies = step(0.5, lies + 0.24 * (hash(texel) - 0.5));  // whole pixels, no veil
+    if (earth) lies = floor(lies * 5.0 + float(own >> 9 & 255u) / 255.0) / 5.0;
+    lies *= smoothstep(0.05, 0.16, light + 0.5 * leafy);
+    if (melt > 0.0) {  // where it melted the ground shows softly at the rim, and it comes back in patches
+      float bare = smoothstep(0.0, 1.0, melt * 1.75 - 0.75 * (0.35 * broad + 0.65 * fine) + 0.10);
+      lies *= 1.0 - min(floor(bare * 6.0 + float(own >> 17 & 255u) / 255.0) / 6.0, 1.0);
+    }
+    lies *= smoothstep(-0.12, 0.12, winter * 1.24 - 0.12 - (0.6 * broad + 0.4 * fine));  // it comes and goes in patches
+    float shape = leafy > 0.5 ? ground ? smoothstep(0.10, 0.46, light) : smoothstep(0.08, 0.38, light) : smoothstep(0.08, 0.62, light);
+    if (loose) shape = smoothstep(0.16, 0.66, light);
+    vec3 snow = mix(vec3(0.50, 0.61, 0.80), vec3(0.88, 0.925, 0.98), shape) * (0.94 + 0.05 * fine + 0.05 * broad) * mix(vec3(0.76, 0.80, 0.82), vec3(1), smoothstep(0.60, 1.0, uDay.r));
+    if ((own & 255u) < 5u && shape > 0.8) snow = vec3(1);
+    if (shape > 0.35 && lies > 0.6 && !loose && !blade) snowy = lies, snowAt = at;
+    c = mix(mix(c, vec3(light), 0.20 * winter) * mix(vec3(1), vec3(0.92, 0.96, 1.04), winter), snow, lies);
+  }
+  return min(c * mix(vec3(1), vec3(1.04, 0.99, 0.92), autumn), vec3(1));
+}
 vec3 texelMiddle(bool figure) {
   vec3 p = world;
   vec2 a = uvX, b = uvY, d = floor(uv) + 0.5 - uv;
@@ -247,7 +512,7 @@ vec3 lamps(vec3 p, vec3 n, bool figure) {
   return sum / (1.0 + 0.40 * max(sum.r, max(sum.g, sum.b)));  // many fires together do not burn the colours out
 }
 vec3 keys(vec3 p, vec3 n, bool figure) {
-  vec3 sum = vec3(0);
+  vec3 sum = vec3(0), here = vec3(world.x, world.y / 1.22, world.z);
   for (int i = 0; i < uKeys; i++) {
     vec3 to = uKey[i].xyz - p;
     float far = dot(to, to) / (uKey[i].w * uKey[i].w);
@@ -256,9 +521,9 @@ vec3 keys(vec3 p, vec3 n, bool figure) {
     float a = (1.0 - far) * (1.0 - far) / (1.0 + 5.0 * far);
     if (!figure) a *= clamp((n.y > 0.9 && d.y > 0.0 ? 0.12 : -0.14) + 1.25 * dot(n, d), 0.0, 1.0);
     if (a * max(uKeyColour[i].r, uKeyColour[i].b) < 0.02) continue;
-    float seen = keySeen(i, p + (figure ? d * 1.6 + vec3(0, 2, 0) : n.y > 0.9 ? d * 1.6 + n : d * 6.0 + n * 2.0));
-    seen = seen < 0.0 ? (figure || dot(n, d) > 0.35 ? 1.0 : 0.0) : step(0.5, seen);
-    if (!figure && uKeyCasts[i] != 0 && seen > 0.0 && n.y > 0.5) seen *= unshaded(p, uKey[i].xyz, uKeyCasts[i], 0.12, 12.0, 52.0);
+    float seen = figure ? keySeen(i, p + d * 1.6 + vec3(0, 2, 0)) : keySeenSoft(i, here + (n.y > 0.9 ? d * 1.6 + n : d * 6.0 + n * 2.0), n, 1.5 + 4.0 * sqrt(far));
+    seen = seen < 0.0 ? (figure || dot(n, d) > 0.35 ? 1.0 : 0.0) : figure ? step(0.5, seen) : smoothstep(0.05, 0.95, seen);
+    if (!figure && uKeyCasts[i] != 0 && seen > 0.0 && n.y > 0.5) seen *= unshadedSoft(here, uKey[i].xyz, uKeyCasts[i]);
     sum += uKeyColour[i] * a * mix(figure ? 0.25 : 0.04, 1.0, seen);
   }
   return sum;
@@ -301,7 +566,7 @@ void main() {
     bool solid = mat < 0.01 || (mat > 0.03 && mat < 0.14) || (mat > 0.26 && mat < 1.2) || (mat > 1.3 && mat < 1.5) || mat > 2.3;  // not the high grass
     float high = world.z - spot.y - uLinkAt.y;
     // Odd limits on purpose: level ground exactly at the limit (5 below the big trees) would come out in stripes.
-    bool thing = (mat > 0.9 && mat < 1.5) || (mat > 2.3 && mat < 2.5), front = solid && away < 1.0 && high > (thing ? 1.37 : 6.37) && world.z > uLinkAt.z + uLinkAt.y + 1.0 - uBelow * 48.0;
+    bool thing = (mat > 0.9 && mat < 1.5) || (mat > 2.3 && mat < 2.5), front = solid && away < 1.0 && high > (thing ? 1.37 : 6.37) && world.z > uLinkAt.z + uLinkAt.y + 1.0 - max(normal.y > 0.5 && high < 16.0 ? uRoofed : 0.0, uBelow * 48.0);
     // Nobody shall look into a hollow thing: without what is in front its other side would show.
     if (thing && away < 1.0 && dot(normal, uEye - world) < 0.0) discard;
     if (front == (uFront < 1.5)) discard;
@@ -315,6 +580,8 @@ void main() {
   }
   // So far away that it stands still, see kFarSkyFs.
   if (spot.y < uFarSky.w && (mat < 0.5 || mat > 2.5) && texelFetch(uMap, ivec2(floor(uv)), 0).a < 0.5) discard;
+  vec3 wet = vec3(0);
+  bool lawn = false, earth = false;
   vec4 t; vec3 n = dot(normal, normal) > 1e-8 ? normalize(normal) : vec3(0, 1, 0); float gloss = 0.0;
   if (mat > 1.5 && mat < 2.5) {
     t = pixelArt(uSprites, uv);
@@ -322,6 +589,10 @@ void main() {
     t.rgb /= t.a;
   } else {
     vec2 seen = uv;
+    if (uRipples > 0 && normal.y > 0.7 && (mat < 0.01 || (mat > 2.5 && mat < 3.5))) {
+      wet = ripples(floor(spot + 0.01) + 0.5);
+      if (mat > 2.5) seen += floor(wet.yz * 1.8 + 0.5);
+    }
     if (uAir > 0.5 && mat < 0.01) {  // the air over the hot sand shimmers, the more the further away: whole pixels move
       float far = smoothstep(50.0, 190.0, uLinkAt.y + uLinkAt.z - world.z), row = floor(world.z - tall);
       seen.x += floor(0.5 + far * 1.5 * sin(row * 0.42 + uTime * 4.2) * sin(row * 0.13 - uTime * 1.7));
@@ -356,6 +627,8 @@ void main() {
         grass = min(uGrass + (own && below.a > 0.5 ? below.rgb : uCoverFixed), vec3(1));
         if (spot.y < uFarSky.w) t = vec4(t.rgb / max(t.a, 0.01), 1);  // the edge of the pyramid, the rest was left out above
       }
+      lawn = uShort > 0.5 && mat < 0.01 && n.y > 0.7 && isLawn(t);
+      earth = uSandy > 0.5 && !lawn && mat < 0.01 && n.y > 0.7 && isEarth(t);
       t.rgb = t.rgb + grass * (1.0 - t.a);
     }
   }
@@ -392,18 +665,50 @@ void main() {
       for (int k = 0; k < 2; k++) {  // drops draw rings
         float t = uTime * 1.1 + hash(c + 5.0 * float(k)) * 7.0, turn = floor(t), r = floor(fract(t) * 9.0);
         vec2 to = q - (c * 13.0 + 3.0 + floor(7.0 * vec2(hash(c + turn * 0.37 + 0.1), hash(c - turn * 0.53 + 0.2))));
-        if (uRain > 0.5 && r < 5.0 && abs(length(to * vec2(1.0, 1.5)) - r) < 0.55) ring = 1.0;
+        if ((uRain > 0.5 || hash(c + turn * 0.71 + 0.4) < uDrops * 1.4) && r < 5.0 && abs(length(to * vec2(1.0, 1.5)) - r) < 0.55) ring = 1.0;
       }
       mirror = 0.8;
       t.rgb = mix(t.rgb * 0.80, vec3(0.50, 0.60, 0.68), (deep < 0.018 ? 0.16 : 0.38) + 0.30 * ring);
     }
   }
   bool lamplit = uDark > 1.5;   // no sun gets in here
+  bool ice = false;
   if (lamplit && alpha < 1.0 && uLinkAt.z + uLinkAt.y - 8.0 < world.z && away < 0.5) discard;  // nothing dims Link
+  float snowed = 0.0;
+  vec3 drawn = t.rgb;  // before the season changes it
+  if (uSeason != vec3(0) && (mat < 1.5 || mat > 2.2 || (mat > 2.016 && mat < 2.02)) && !(mat > 0.1 && mat < 0.35) && !(mat > 1.35 && mat < 1.45)) {
+    vec2 q = floor(spot + 0.01) + 0.5;
+    if (uThaws > 0) melt = thawed(floor(vec3(world.x, world.y / 1.22, world.z) + 0.01) + 0.5);
+    snowed = uSeason.z * seasonal(q) * (1.0 - melt);
+    t.rgb = season(t.rgb, q, floor(uv), n, lawn, earth, pool);
+    bool bank = mat < 0.01 && drawn.b > 0.25 && drawn.b > 1.12 * drawn.g && drawn.g > drawn.r;  // water drawn on the land beside it
+    if (uIce > 0.0 && lying > 0.01 && (pool ? n.y > 0.9 : bank && n.y > 0.5)) {  // shallow water freezes, from the banks to the deep
+      float fine = noise(q / 5.0 + 31.0), broad = noise(q / 27.0 + 5.0);
+      float e = lying + min((1.0 - lying) * 5.0, 1.0) * (0.42 * (noise(q / 15.0 + 7.0) - 0.5) + 0.16 * (fine - 0.5));  // its rim runs as it likes, along the land it is whole
+      float from = mix(1.25, 0.5, uIce * seasonal(q));
+      if (e > from - 0.09 && e <= from) t.rgb = mix(t.rgb, vec3(0.62, 0.80, 0.92), e > from - 0.045 ? 0.45 : 0.22);  // thin ice before the open water
+      if (e > from) {
+        ice = true;
+        vec3 c = mix(vec3(0.50, 0.69, 0.84), vec3(0.74, 0.87, 0.95), 0.65 * broad + 0.35 * noise(q / 9.0));
+        float crack = min(abs(noise(q / 21.0 + 60.0) - 0.5), abs(noise(q / 34.0 + 13.0) - 0.47) * 1.5);
+        if (crack < 0.012) c = vec3(0.90, 0.96, 1.0);
+        else if (crack < 0.030) c *= 0.93;
+        float snow = max(smoothstep(0.70, 0.80, noise(q / vec2(29.0, 17.0) + 80.0) + 0.16 * (fine - 0.5)), e < from + 0.05 ? 0.8 : 0.0);  // blown together, and a light rim
+        snow = floor(snow * 4.0 + 0.5) / 4.0;
+        mirror = 1.0 - 0.85 * snow;
+        if (bank) c *= 0.90;
+        t.rgb = mix(c, vec3(0.90, 0.94, 0.99), snow) * smoothstep(0.02, 0.22, dot(drawn, vec3(0.30, 0.59, 0.11)));
+      }
+    }
+  }
   if (uRain > 0.0) t.rgb = min(t.rgb * mix(vec3(1), uCoverMix < 0.9 ? vec3(0.76, 0.83, 0.90) : vec3(1.20, 1.28, 1.36), uRain), vec3(1));  // dull light, and lightning
   else if (uCoverMix != 0.0 && !(lid && uCoverMix > 0.0) && (uCoverFigures > 0.5 || mat < 1.5 || mat > 2.1)) {
     // Mixed like the console does it, over the place of the drawing. So it lies on trees as well.
     vec4 over = texelFetch(uCover, ivec2(floor(spot + 0.01) + uCoverAt) & 511, 0);
+    if (wet.x != 0.0 && over.a > 0.5 && over.a < 0.9) {
+      vec4 beside = texelFetch(uCover, ivec2(floor(spot + 0.01) + floor(wet.yz * 0.9 + 0.5) + uCoverAt) & 511, 0);
+      if (beside.a > 0.5 && beside.a < 0.9) over = beside;
+    }
     if (uCoverMix < 0.0) t.rgb = max(t.rgb - (over.a > 0.5 ? over.rgb : uCoverFixed) * uCoverShare, vec3(0));  // the dark around the light of the lamp
     else if (over.a > 0.5 && !(over.a < 0.9 && mat > 0.1 && mat < 0.28)) {  // no water on the rock around a room
       t.rgb = mix(t.rgb, min((t.rgb + over.rgb) * uCoverMix, vec3(1)), uCoverShare);
@@ -411,20 +716,26 @@ void main() {
     }
   }
   t.rgb = max(t.rgb - uNight, vec3(0));
+  if (lawn && snowed < 0.98) t.rgb = min(mix(shortGrass(t.rgb, floor(spot + 0.01) + 0.5, ivec2(floor(uv))), t.rgb, snowed), vec3(1));
+  if (lying > 0.0 && mat > 1.0 && !pool) t.rgb = min(mix(t.rgb, t.rgb * mix(vec3(1.50, 1.29, 1.18), vec3(1.12), max(snowed, uSeason.y)), lying), vec3(1));  // trodden blades show their pale side
+  if (earth) t.rgb = min(sandy(t.rgb, floor(spot + 0.01) + 0.5), vec3(1));
+  if (uTracks > 0 && mat < 0.01 && n.y > 0.8 && all(greaterThan(spot, uTrod.xy)) && all(lessThan(spot, uTrod.zw))) t.rgb = min(t.rgb * trodden(spot), vec3(1));
   if (uMeadow > 0.0 && (mat < 1.5 || mat > 2.5)) {
     bool lies = mat < 0.01 && n.y > 0.9;
-    if (t.g > t.r + 0.10 && t.g > t.b + 0.10 && (lies || (mat > 1.2 && mat < 1.3))) {
+    bool slab = mat < 0.1 && n.y > 0.9 && drawn.g > 0.60 && drawn.b - drawn.r > 0.05 && drawn.g > drawn.r + 0.10;  // the flat top of a rock is no meadow
+    if (!slab && t.g > t.r + 0.10 && t.g > t.b + 0.10 && (lies || (mat > 1.2 && mat < 1.3))) {
       vec2 q = floor(vec2(world.x, world.z - tall) + 0.01);
       float wave = noise(vec2(q.x * 0.020 - uTime * 0.95, q.y * 0.034 - uTime * 0.22)) * 0.72 + noise(q * vec2(0.075, 0.11) - vec2(uTime * 1.9, 0.0)) * 0.28;
       float crest = floor(smoothstep(0.50, 0.74, wave) * 3.0 + 0.5) / 3.0, blade = step(0.45, hash(floor(q / vec2(1.0, 2.0))));
       t.rgb = min(t.rgb * (1.0 + uMeadow * (0.10 + 0.16 * blade) * crest * vec3(1.35, 1.0, 0.7)), vec3(1));
-    } else if (!lies && t.g > t.b && ((t.b - t.r > 0.08) || (t.r > 0.6 && t.g > t.r + 0.08 && t.b > t.r - 0.01))) {  // the pale stone
-      vec2 q = floor(uv);
-      float moss = 0.62 * noise(q / 9.0) + 0.38 * noise(q / 3.0) + (n.y > 0.6 ? 0.07 : 0.0), dim = dot(t.rgb, vec3(0.30, 0.59, 0.11));
+    } else if ((!lies || slab) && drawn.g > drawn.b && (slab || drawn.b - drawn.r > 0.08 || (drawn.r > 0.6 && drawn.g > drawn.r + 0.08 && drawn.b > drawn.r - 0.01))) {  // the pale stone
+      bool rock = mat < 0.1;  // on a rock the patches run on over its rim, they end nowhere in a straight line
+      vec2 q = rock ? floor(spot + 0.01) : floor(uv);
+      float moss = 0.62 * noise(q / 9.0) + 0.38 * noise(q / 3.0) + (rock ? 0.025 : n.y > 0.6 ? 0.07 : 0.0), dim = dot(t.rgb, vec3(0.30, 0.59, 0.11));
       float c = floor(q.x / 9.0), stem = abs(q.x - c * 9.0 - 4.0 - floor(1.9 * sin(q.y * 0.45 + c * 2.0) + 0.5));
       bool vine = n.y < 0.6 && hash(vec2(c, floor(q.y / 48.0))) > 0.62 && (stem < 0.5 || (stem < 1.5 && hash(q) > 0.55));
-      if (vine) t.rgb = mix(t.rgb, (hash(q + 3.0) > 0.5 ? vec3(0.24, 0.46, 0.13) : vec3(0.15, 0.33, 0.10)), uMeadow);
-      else if (moss > 0.60) t.rgb = mix(t.rgb, vec3(0.44, 0.66, 0.20) * (0.35 + 0.95 * dim) * (hash(q) > 0.7 ? 0.82 : 1.0), uMeadow * (moss > 0.65 ? 1.0 : 0.55));
+      if (vine) t.rgb = mix(t.rgb, (hash(q + 3.0) > 0.5 ? vec3(0.24, 0.46, 0.13) : vec3(0.15, 0.33, 0.10)), uMeadow * (1.0 - 0.5 * snowed));
+      else if (moss > 0.60) t.rgb = mix(t.rgb, vec3(0.44, 0.66, 0.20) * (0.35 + 0.95 * dim) * (hash(q) > 0.7 ? 0.82 : 1.0), uMeadow * (1.0 - (n.y > 0.6 ? 1.0 : 0.8) * snowed) * (moss > 0.65 ? 1.0 : 0.55));
     }
   }
   if (uAir != 0.0) {
@@ -452,20 +763,22 @@ void main() {
       t.rgb = min(t.rgb * (1.0 + uFlash * vec3(0.20, 0.18, 0.34)), vec3(1));
     }
   }
-  if (uRealm > 0.5) {
+  for (int k = 0; k < 2; k++) {  // from one part of the dark world to the next the light of the last one goes while the other comes
+  float realm = k == 0 ? uRealm : uRealmOld, realmMix = k == 0 ? uRealmMix : uRealmOldMix;
+  if (realm > 0.5) {
     bool figure = mat > 1.5 && mat < 2.5;
     vec2 q = floor(vec2(world.x, world.z - tall) + 0.01);
-    float much = uRealmMix * (figure ? 0.5 : 1.0), grey = dot(t.rgb, vec3(0.30, 0.59, 0.11));
+    float much = realmMix * (figure ? 0.5 : 1.0), grey = dot(t.rgb, vec3(0.30, 0.59, 0.11));
     float far = floor(smoothstep(50.0, 220.0, length(world.xz - vec2(uLinkAt.x, uLinkAt.y + uLinkAt.z))) * 10.0 + 0.5) / 10.0;
-    if (uRealm > 3.5 && uRealm < 4.5 && (mat < 0.01 || (mat > 2.5 && mat < 3.5)) && n.y > 0.8) {  // deep water is plain to see. The rain darkens everything, so ask the map itself
+    if (realm > 3.5 && realm < 4.5 && (mat < 0.01 || (mat > 2.5 && mat < 3.5)) && n.y > 0.8) {  // deep water is plain to see. The rain darkens everything, so ask the map itself
       vec3 raw = texelFetch(uMap, ivec2(floor(uv)), 0).rgb;
-      if (raw.r < 0.02 && raw.g > 0.28 && raw.g < 0.355 && raw.b < 0.18) t.rgb *= mix(vec3(1), vec3(0.6, 0.62, 0.86), min(uRealmMix * 2.2, 1.0));
+      if (raw.r < 0.02 && raw.g > 0.28 && raw.g < 0.355 && raw.b < 0.18) t.rgb *= mix(vec3(1), vec3(0.6, 0.62, 0.86), min(realmMix * 2.2, 1.0));
     }
-    if (uRealm < 1.5) t.rgb = mix(t.rgb, mix(vec3(grey), t.rgb, 0.66) * vec3(0.74, 0.62, 0.86) * mix(1.0, 0.68, far), much);
-    else if (uRealm < 2.5) t.rgb = mix(t.rgb, mix(vec3(grey), t.rgb, 0.80) * vec3(0.92, 0.83, 0.74) * mix(1.0, 0.86, far), much);
-    else if (uRealm < 3.5) t.rgb = mix(t.rgb, t.rgb * vec3(0.96, 0.87, 0.84), much);
-    else if (uRealm < 4.5) t.rgb = mix(t.rgb, mix(vec3(grey), t.rgb, 0.80) * vec3(0.84, 0.92, 0.78) * mix(1.0, 0.80, far), much);
-    else if (uRealm < 5.5) {
+    if (realm < 1.5) t.rgb = mix(t.rgb, mix(vec3(grey), t.rgb, 0.66) * vec3(0.74, 0.62, 0.86) * mix(1.0, 0.68, far), much);
+    else if (realm < 2.5) t.rgb = mix(t.rgb, mix(vec3(grey), t.rgb, 0.80) * vec3(0.92, 0.83, 0.74) * mix(1.0, 0.86, far), much);
+    else if (realm < 3.5) t.rgb = mix(t.rgb, t.rgb * vec3(0.96, 0.87, 0.84), much);
+    else if (realm < 4.5) t.rgb = mix(t.rgb, mix(vec3(grey), t.rgb, 0.80) * vec3(0.84, 0.92, 0.78) * mix(1.0, 0.80, far), much);
+    else if (realm < 5.5) {
       if (!figure && mat < 0.01 && n.y > 0.9 && t.r > t.b + 0.04 && t.r > 0.2) {  // frost on the land, thick close to the palace
         float close = 1.0 - smoothstep(260.0, 620.0, distance(q, vec2(3264.0, 3520.0)));
         float f = 0.55 * noise(q / 26.0) + 0.30 * noise(q / 8.0) + 0.15 * hash(q) + 0.30 * close;
@@ -473,12 +786,13 @@ void main() {
       }
       t.rgb = mix(t.rgb, min(mix(vec3(grey), t.rgb, 0.80) * vec3(0.84, 0.94, 1.10), vec3(1)), much);
     } else t.rgb = mix(t.rgb, t.rgb * vec3(0.95, 0.90, 0.93), much);
-    if ((uRealm > 1.5 && uRealm < 3.5) || uRealm > 5.5) {  // slow, dark clouds
+    if ((realm > 1.5 && realm < 3.5) || realm > 5.5) {  // slow, dark clouds
       vec2 c = q + vec2(-uTime * 7.0, -uTime * 2.2);
       float cloud = 0.65 * noise(c / vec2(130.0, 90.0)) + 0.35 * noise(c / 40.0);
-      t.rgb *= 1.0 - uRealmMix * vec3(0.38, 0.42, 0.28) * floor(smoothstep(0.48, 0.66, cloud) * 4.0 + 0.5) / 4.0;
-      if (uRealm < 3.5) t.rgb = min(t.rgb * (1.0 + uFlash * vec3(0.18, 0.15, 0.34)), vec3(1));
+      t.rgb *= 1.0 - realmMix * vec3(0.38, 0.42, 0.28) * floor(smoothstep(0.48, 0.66, cloud) * 4.0 + 0.5) / 4.0;
+      if (realm < 3.5) t.rgb = min(t.rgb * (1.0 + uFlash * vec3(0.18, 0.15, 0.34)), vec3(1));
     }
+  }
   }
   if (uGloom > 0.0) {
     bool figure = mat > 1.5 && mat < 2.5;
@@ -494,12 +808,14 @@ void main() {
     bool figure = mat > 1.5 && mat < 2.1;
     lit_up = lamps(texelMiddle(figure), n, figure);
   }
+  vec3 falls = lit_up;  // the light of lamps, windows, weapons and magic
   vec3 glow = pow(t.rgb, vec3(2.2)) * lit_up;  // also of what the dark hides
   if (uKeys + uScorches + uWaves > 0 && !shines && !(mat > 0.01 && mat < 0.03) && !(mat > 0.1 && mat < 0.35)) {
     bool figure = mat > 1.5 && mat < 2.1;
     vec3 p = texelMiddle(figure), own = pow(t.rgb, vec3(2.2)), grey = vec3(dot(own, vec3(0.30, 0.59, 0.11)));
     vec3 k = uKeys > 0 ? keys(p, n, figure) : vec3(0);
     k = k / (1.0 + 0.48 * max(k.r, max(k.g, k.b)));
+    falls += k;
     glow += mix(own, grey, 0.45) * k * (figure ? 0.7 : 1.35) + 0.006 * k;
     if (figure && uKeys > 0) glow += k * rim() * 0.30;
     for (int i = 0; i < uWaves; i++) {
@@ -543,6 +859,12 @@ void main() {
     vec3 seen_by = mix(vec3(dot(t.rgb, vec3(0.30, 0.59, 0.11))), t.rgb, uDay.a) * uDay.rgb;
     t.rgb = min(mix(t.rgb, seen_by, shines ? 0.0 : mat > 1.5 && mat < 2.1 ? 0.75 : 1.0), vec3(1));  // figures stay a little easier to see
   }
+  if (snowy > 0.0) {
+    float strong = max(falls.r, max(falls.g, falls.b)), near = smoothstep(0.05, 0.45, strong);
+    vec3 flashes = uSparkle > 0.0 ? uSparkle * crystals(snowAt, 11.0, 1.0, 1.0) * vec3(1.0, 0.95, 0.86) : vec3(0);
+    if (near > 0.0) flashes = max(flashes, near * crystals(snowAt + 5.0, 8.0, 1.9, 0.55) * mix(vec3(1), falls / strong, 0.45));  // more of them where a light falls on it
+    glow += snowy * flashes * (uFilters > 0.5 ? 4.2 : 1.0) * clamp(max(t.r, max(t.g, t.b)) / 0.35, 0.0, 1.0);  // they go out with the picture
+  }
   if (uDots > 0 && n.y > 0.5 && (mat < 0.01 || (mat > 0.04 && mat < 0.1) || (mat > 0.9 && mat < 1.2) || (mat > 2.5 && mat < 3.5))) {
     // Close to a fire the shadow that falls away from it takes its place.
     float spot_dark = dots(texelMiddle(false)) * (1.0 - 0.60 * clamp(max(lit_up.r, max(lit_up.g, lit_up.b)) * 2.2 - 0.15, 0.0, 1.0));
@@ -565,10 +887,13 @@ void main() {
   float green = clamp((albedo.g - max(albedo.r, albedo.b)) * 3.0, 0.0, 1.0);
   if (uFilters > 0.5 && (mat < 1.5 || mat > 2.5)) albedo = mix(albedo, albedo * vec3(1.25, 0.72, 0.80), green);
   vec3 flat_n = n;
-  if ((mat > 0.005 && mat < 0.007) || (mat > 0.021 && mat < 0.023)) albedo *= 0.66;  // the back of a doorway
-  if ((mat > 0.007 && mat < 0.009) || (mat > 0.023 && mat < 0.025)) albedo *= 0.56;  // its sides
-  if (pool && !(mat > 1.5 && mat < 2.5) && n.y > 0.95) mirror = 1.0;
-  if (pool) {  // water moves and glints, with and without filters
+  if (uRoom > 0.5 && ((mat > 0.005 && mat < 0.007) || (mat > 0.021 && mat < 0.023))) albedo *= 0.66;  // the back of a doorway
+  if (uRoom > 0.5 && ((mat > 0.007 && mat < 0.009) || (mat > 0.023 && mat < 0.025))) albedo *= 0.56;  // its sides
+  if (pool && !ice && !(mat > 1.5 && mat < 2.5) && n.y > 0.95) mirror = 1.0;
+  if (ice) {
+    vec3 h = normalize(normalize(uEye - world) + uSunDir);
+    gloss = pow(max(dot(n, h), 0.0), 60.0) * 0.45 * mirror;
+  } else if (pool) {  // water moves and glints, with and without filters
     vec2 q = floor(surface);
     float a = noise(q / 7.0 + vec2(uTime * 0.7, uTime * 0.25)), b = noise(q / 4.0 - vec2(uTime * 0.4, -uTime * 0.5));
     float wave = a * b;
@@ -579,7 +904,13 @@ void main() {
     gloss = pow(max(dot(ripple, h), 0.0), 90.0) * 1.6 + smoothstep(0.42, 0.62, wave) * 0.35;
     gloss *= level;
     albedo *= 0.85 + 0.4 * a;
+    if (wet.x != 0.0) {
+      float high = floor(clamp(wet.x, -1.0, 1.2) * 5.0 + 0.5) / 5.0;
+      albedo *= 1.0 + (high > 0.0 ? 0.75 : 0.40) * high;
+      gloss += 0.32 * smoothstep(0.45, 1.0, high) * smoothstep(0.35, 0.65, b);
+    }
   }
+  if (mat > 1.5 && mat < 2.1) mirror = -1.0;  // figures get their reflection from kMirrorFigureVs
   if (uFilters < 0.5) {
     // Plain picture: flat ground in the sun has exactly the colours of the original,
     // slopes and shadows only get darker.
@@ -591,7 +922,7 @@ void main() {
     shade = mix(shade, max(shade, 0.85), clamp(max(lit_up.r, lit_up.b) * 1.5, 0.0, 1.0));  // close to a fire the other light hardly counts
     if (mat > 0.065 && mat < 0.075) albedo *= 0.3;  // a sheer drop
     color = vec4(((albedo + glint) * shade * ambient + glow) * inside, alpha);
-    aux = vec4(viewZ, mirror, mat > 0.9 && mat < 2.5 ? 1.0 : 0.0, 1);  // the third: something that stands there
+    aux = vec4(viewZ, ice ? 2.0 + mirror : mirror, mat > 0.9 && mat < 2.5 ? 1.0 : 0.0, 1);  // the third: something that stands there
     return;
   }
   float ndl = max(dot(n, uSunDir), 0.0);
@@ -603,7 +934,7 @@ void main() {
   if (mat > 0.065 && mat < 0.075) c *= 0.3;  // a sheer drop
   c = mix(c, uFog, uDark > 0.5 ? 0.0 : smoothstep(uFogStart, uFogEnd, viewZ) * 0.75);
   color = vec4(c * inside, alpha);
-  aux = vec4(viewZ, mirror, mat > 0.9 && mat < 2.5 ? 1.0 : 0.0, 1);  // the third: something that stands there
+  aux = vec4(viewZ, ice ? 2.0 + mirror : mirror, mat > 0.9 && mat < 2.5 ? 1.0 : 0.0, 1);  // the third: something that stands there
 }
 )";
 
@@ -659,6 +990,7 @@ void main() {
 )";
 // What stands behind water and puddles, mirrored in them: follows the ray through the finished picture.
 // Alpha: how sure it is, below zero where nothing reflects.
+// uAux.g: how much it reflects, 0 to 1 on water, 2 to 3 on ice.
 static const char kMirrorFs[] = R"(#version 330 core
 out vec4 o;
 uniform vec2 uSize; uniform float uPx; uniform sampler2D uTex, uAux; uniform mat4 uBack, uViewProj; uniform vec3 uEye, uFwd; uniform float uTime, uStanding;  // 1: only what stands is mirrored, not the walls
@@ -677,16 +1009,17 @@ void main() {
   vec4 b = uBack * vec4(uv * 2.0 - 1.0, 1, 1);
   vec3 dir = normalize(b.xyz / b.w - uEye), p = uEye + dir * (here.r / dot(dir, uFwd));
   vec2 q = floor(p.xz);
-  vec3 n = normalize(vec3((noise(q / vec2(9.0, 4.0) + vec2(uTime * 0.6, uTime * 0.9)) - 0.5) * 0.16, 1.0, 0.0));
+  bool calm = here.g > 1.5;  // ice lies still, water moves
+  vec3 n = normalize(vec3((noise(q / vec2(9.0, 4.0) + (calm ? vec2(0) : vec2(uTime * 0.6, uTime * 0.9))) - 0.5) * (calm ? 0.02 : 0.10), 1.0, 0.0));
   vec3 ray = reflect(dir, n);
-  const float kStep = 3.0;
-  for (int i = 1; i <= 44; i++) {
+  const float kStep = 1.5;  // finer than anything that stands there, or it would come and go while the view moves
+  for (int i = 1; i <= 88; i++) {
     float way = float(i) * kStep;
     vec3 at = seen(p + ray * way);
     if (any(lessThan(at.xy, vec2(0))) || any(greaterThan(at.xy, vec2(1)))) return;
     vec2 there = textureLod(uAux, at.xy, 0.0).rg;
     float past = at.z - there.r;
-    if (past < 0.3 || past > 9.0 || there.g > 0.01) continue;
+    if (past < 0.3 || past > 9.0 || there.g > 0.01 || there.g < -0.5) continue;
     if (uStanding > 0.5 && textureLod(uAux, at.xy, 0.0).b < 0.5) continue;  // steep walls only come out as smears
     float lo = way - kStep, hi = way;
     for (int k = 0; k < 4; k++) {
@@ -703,25 +1036,91 @@ void main() {
 )";
 // Blurs it, more along the height than across, and only with what lies on water itself.
 static const char kMirrorSoftFs[] = R"(#version 330 core
-out vec4 o; uniform sampler2D uTex;
+out vec4 o; uniform sampler2D uTex, uAux; uniform float uPx;
 void main() {
   ivec2 at = ivec2(gl_FragCoord.xy), most = textureSize(uTex, 0) - 1;
+  bool calm = texelFetch(uAux, min(ivec2(gl_FragCoord.xy * uPx), textureSize(uAux, 0) - 1), 0).g > 1.5;
   vec4 sum = vec4(0); float all = 0.0;
   for (int y = -4; y <= 4; y++) for (int x = -2; x <= 2; x++) {
     vec4 t = texelFetch(uTex, clamp(at + ivec2(x, y), ivec2(0), most), 0);
     if (t.a < 0.0) continue;
-    float w = exp(-float(x * x) / 2.0 - float(y * y) / 9.0);
+    float w = calm ? exp(-float(x * x) / 1.2 - float(y * y) / 4.0) : exp(-float(x * x) / 2.0 - float(y * y) / 9.0);
     sum += t * w, all += w;
   }
   o = all > 0.0 ? sum / all : vec4(0);
 }
 )";
-static const char kMirrorMixFs[] = R"(#version 330 core
-out vec4 o; uniform sampler2D uTex, uAux; uniform float uPx;
+// Figures stand upright and flat on the screen, a ray through the picture meets them only by chance. So they are
+// drawn once more, upside down from their feet on, in the light they have in the finished picture.
+static const char kMirrorFigureVs[] = R"(#version 330 core
+layout(location=0) in vec3 aPos; layout(location=1) in vec2 aUv; layout(location=2) in vec3 aNormal; layout(location=3) in float aMat;
+layout(location=4) in float aLean; layout(location=5) in vec4 aLimit;
+uniform float uPixel, uDeep;  // one of their pixels; how many of them lie between their feet and the end of what is drawn, twice: more where they stand in water
+out vec2 uv, there; out float high, ground; flat out vec4 limit;
 void main() {
-  float much = texelFetch(uAux, ivec2(gl_FragCoord.xy), 0).g * 0.5;
+  uv = aUv, there = aNormal.xy * 0.5 + 0.5, high = aLean, ground = aPos.y - aLean, limit = aLimit;
+  gl_Position = aMat > 1.5 && aMat < 2.1 ? vec4(aNormal.x, aNormal.y - (2.0 * aLean - uDeep) * uPixel, 0, 1) : vec4(2, 2, 2, 1);
+}
+)";
+static const char kMirrorFigureFs[] = R"(#version 330 core
+in vec2 uv, there; in float high, ground; flat in vec4 limit; out vec4 o;
+uniform sampler2D uTex, uAux, uSprites; uniform vec2 uSize; uniform float uPx, uTime, uStretch, uWater; uniform mat4 uBack; uniform vec3 uEye, uFwd;
+void main() {
+  vec2 at = min(gl_FragCoord.xy * uPx, uSize - 0.5) / uSize, here = textureLod(uAux, at, 0.0).rg;
+  if (here.g < 0.01 || high < 0.0 || (here.g > 0.9 && here.g < 1.5) != (uWater > 0.5)) discard;
+  vec4 b = uBack * vec4(at * 2.0 - 1.0, 1, 1);
+  vec3 dir = normalize(b.xyz / b.w - uEye), p = uEye + dir * (here.r / dot(dir, uFwd));
+  if (abs(p.y / uStretch - ground) > 10.0) discard;  // he stands on a cliff above the water
+  // On water every line moves to the side a little, ice lies still.
+  float wave = here.g > 1.5 ? 0.0 : floor(1.3 * sin(floor(p.z) * 0.9 + uTime * 2.4) * min(high / 8.0, 1.0) + 0.5);
+  ivec2 t = ivec2(floor(uv + vec2(wave, 0)));
+  if (float(t.x) < limit.x || float(t.x) >= limit.z || texelFetch(uSprites, t, 0).a < 0.5) discard;
+  float a = 1.0 - smoothstep(8.0, 44.0, high) * 0.65;
+  o = vec4(min(textureLod(uTex, there + vec2(wave * uPx / uSize.x, 0), 0.0).rgb, vec3(6)) * a, a);
+}
+)";
+// The breath of a figure in the same picture, a disc that hangs as far below its feet as it floats above them.
+static const char kMirrorBreathVs[] = R"(#version 330 core
+uniform mat4 uViewProj; uniform vec3 uFoot, uFrom, uPuff; uniform vec2 uPixel; uniform float uSink; out vec2 at; flat out vec2 middle;
+void main() {
+  vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0;
+  vec4 c = uViewProj * vec4(uFoot, 1), from = uViewProj * vec4(uFrom, 1);
+  vec2 off = (from.xy / from.w - c.xy / c.w) / uPixel;  // its height counts from uFrom, the mirror lies at the feet
+  middle = vec2(uPuff.x + floor(off.x + 0.5), -floor(uPuff.y + off.y + 2.0 * uSink + 0.5));
+  at = middle + vec2(0, 8.5) + q * (uPuff.z + 5.0);
+  gl_Position = vec4(c.xy / c.w + at * uPixel, 0, 1);
+}
+)";
+static const char kMirrorBreathFs[] = R"(#version 330 core
+in vec2 at; flat in vec2 middle; out vec4 o; uniform sampler2D uAux; uniform vec3 uFoot, uPuff, uTint, uEye, uFwd; uniform vec2 uSize; uniform float uPx, uDense, uStretch; uniform mat4 uBack;
+void main() {
+  vec2 uv = min(gl_FragCoord.xy * uPx, uSize - 0.5) / uSize, here = textureLod(uAux, uv, 0.0).rg;
+  if (here.g < 0.01) discard;
+  float deep = here.g > 0.9 && here.g < 1.5 ? 11.0 : 6.0;  // see uDeep in kMirrorFigureVs
+  float far = length(floor(at - (middle + vec2(0, deep))) + 0.5);
+  if (far > uPuff.z) discard;
+  vec4 b = uBack * vec4(uv * 2.0 - 1.0, 1, 1);
+  vec3 dir = normalize(b.xyz / b.w - uEye), p = uEye + dir * (here.r / dot(dir, uFwd));
+  if (abs(p.y - uFoot.y) > 10.0 * uStretch) discard;
+  float a = uDense * (uPuff.z > 2.5 && far <= uPuff.z - 1.0 ? 1.7 : 1.0);
+  o = vec4(vec3(0.9, 0.94, 0.99) * uTint * a, a);
+}
+)";
+static const char kMirrorMixFs[] = R"(#version 330 core
+out vec4 o; uniform sampler2D uTex, uAux; uniform float uPx; uniform vec2 uSize; uniform mat4 uBack, uViewProj; uniform vec3 uEye, uFwd;
+void main() {
+  vec2 here = texelFetch(uAux, ivec2(gl_FragCoord.xy), 0).rg;
+  float much = here.g > 1.5 ? (here.g - 2.0) * 0.72 : here.g * 0.5;
   if (much < 0.01) discard;
-  o = texelFetch(uTex, ivec2(gl_FragCoord.xy / uPx), 0) * much;
+  // Its pixels lie on the water like those of the drawing. A grid that belongs to the screen would crawl over it when the view moves.
+  vec4 b = uBack * vec4(gl_FragCoord.xy / uSize * 2.0 - 1.0, 1, 1);
+  vec3 dir = normalize(b.xyz / b.w - uEye), p = uEye + dir * (here.r / dot(dir, uFwd));
+  vec4 c = uViewProj * vec4(floor(p.x) + 0.5, p.y, floor(p.z) + 0.5, 1);
+  vec2 at = (c.xy / c.w * 0.5 + 0.5) * uSize / uPx - 0.5, f = fract(at);
+  ivec2 i = ivec2(floor(at)), most = textureSize(uTex, 0) - 1;
+  vec4 t[4];
+  for (int k = 0; k < 4; k++) t[k] = texelFetch(uTex, clamp(i + ivec2(k & 1, k >> 1), ivec2(0), most), 0);
+  o = mix(mix(t[0], t[1], f.x), mix(t[2], t[3], f.x), f.y) * much;
 }
 )";
 // Ambient occlusion from view depth
@@ -808,7 +1207,7 @@ void main() {
 static const char kFinalFs[] = R"(#version 330 core
 )" HD2D_REFINE_GLSL R"(
 in vec2 uv; out vec4 o;
-uniform sampler2D uTex, uBloom, uHud, uFlat, uSharp, uAo; uniform float uBrightness, uMix, uAspect, uHudOn, uHudTop, uFlatAspect, uFilters, uWhite, uExposure; uniform vec2 uSize; uniform vec4 uGlow; uniform vec3 uIris;
+uniform sampler2D uTex, uBloom, uHud, uFlat, uSharp, uAo; uniform float uBrightness, uMix, uAspect, uHudOn, uHudTop, uClockOn, uFlatAspect, uFilters, uWhite, uExposure; uniform vec2 uSize; uniform vec4 uGlow; uniform vec3 uIris;
 vec3 tone(vec3 x) { x *= 0.92; return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 void main() {
   vec3 c;
@@ -841,15 +1240,18 @@ void main() {
   // The counters go to the upper left corner and the hearts to the upper right one. Texts and the menu stay in the
   // middle. uHudTop: the row in which the counters begin, it moves when the menu opens.
   float row = h.y + 8.0 - uHudTop;
+  bool time = false;  // the clock stands right of the counters and has a place of its own in the picture, below the texts
   if (row >= 0.0 && row < 72.0) {
     float wide = floor(uSize.x / hs), left = floor(gl_FragCoord.x / hs), right = wide - 1.0 - left;
     if (left < wide * 0.5) h.x = left + 14.0 < 160.0 ? left + 14.0 : -1.0;
     else h.x = 247.0 - right >= 160.0 ? 247.0 - right : -1.0;
+    time = uClockOn > 0.5 && wide >= 290.0 && left + 14.0 >= 160.0 && left + 14.0 < 200.0;
     h.y += 8.0, part.x = fract(gl_FragCoord.x / hs);
+    if (time) h = vec2(left - 146.0, 240.0 + row);
   } else if (h.y + 0.5 > uHudTop && h.y < uHudTop + 72.0) h.x = -1.0;
-  if (uHudOn > 0.5 && h.x >= 0.0 && h.x < 256.0 && h.y >= 0.0 && h.y < 224.0) {
+  if (uHudOn > 0.5 && h.x >= 0.0 && h.x < 256.0 && ((h.y >= 0.0 && h.y < 224.0) || time)) {
     vec4 t;
-    if (uRefine > 0 && uHudTop < 999.0) t = refine(uHud, h + part, vec4(0, 0, 256, 224)), c = c * (1.0 - t.a) + t.rgb;
+    if (uRefine > 0 && uHudTop < 999.0) t = refine(uHud, h + part, time ? vec4(0, 240, 40, 312) : vec4(0, 0, 256, 224)), c = c * (1.0 - t.a) + t.rgb;
     else t = texelFetch(uHud, ivec2(h), 0), c = mix(c, t.rgb, t.a);
   }
   c *= uBrightness;

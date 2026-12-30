@@ -946,7 +946,7 @@ bool Ancilla_CheckTileCollision_targeted(int k, uint16 x, uint16 y) {  // 888a26
     tile_attr = GetTileAttribute(ancilla_floor[k], &x, y);
   }
 
-  ancilla_tile_attr[k] = tile_attr;
+  ancilla_tile_attr[k] = tile_attr = Hd2d_Frozen(tile_attr);
   if (tile_attr == 3 && ancilla_floor2[k])
     return 0;
 
@@ -1018,7 +1018,7 @@ bool Ancilla_CheckTileCollision_Class2_Inner(int k) {  // 888c43
     tile_attr = GetTileAttribute(ancilla_floor[k], &x, y);
   }
 
-  ancilla_tile_attr[k] = tile_attr;
+  ancilla_tile_attr[k] = tile_attr = Hd2d_Frozen(tile_attr);
   if (tile_attr == 3 && ancilla_floor2[k])
     return false;
 

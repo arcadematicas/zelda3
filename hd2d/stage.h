@@ -25,6 +25,8 @@ typedef struct Hd2dStage {
   int kind;
   bool shown[kHd2dLayers];    // Floors has only the first, the whole picture
   uint32_t px[kHd2dLayers][256 * 224];  // RGBA, 0 where nothing is drawn
+  bool over;                  // the title: parts of its writing cover the sword, so it sticks in the Z
+  uint32_t front[256 * 224];  // these parts
   float brightness;
   int num_gold;
   Hd2dGold gold[4];
@@ -32,6 +34,7 @@ typedef struct Hd2dStage {
   bool land;                  // behind the picture lies the land
   // The map of the world, 512 x 512 pixels, and what it shows there
   const uint16_t *map_vram, *cgram;
+  bool seasons;               // it is that of the light world, and the story has got beyond its first night
   float map_x, map_y, map_near;  // the middle of the view, and 0: all of it to 1: close
   int num_markers;
   Hd2dMarker markers[16];

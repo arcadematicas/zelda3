@@ -32,9 +32,11 @@ static void TakeLayer(const Ppu *p, int n, uint32_t *out, uint8_t *high) {
     }
 }
 
+static uint8_t g_rank[256 * 224];  // of the figure at this spot, 1 to 4
+
 static void TakeFigures(const Ppu *p, uint32_t *out, uint8_t *level) {
   static const uint8 kSizes[8][2] = { { 8, 16 }, { 8, 32 }, { 8, 64 }, { 16, 32 }, { 16, 64 }, { 32, 64 }, { 16, 32 }, { 16, 32 } };
-  memset(out, 0, 256 * 224 * 4);
+  memset(out, 0, 256 * 224 * 4), memset(g_rank, 0, sizeof(g_rank));
   for (int i = 127; i >= 0; i--) {
     const int high = p->oam[0x100 + (i >> 3)] >> ((i & 7) * 2) & 3, size = kSizes[p->objSize & 7][high >> 1];
     int x = (p->oam[i * 2] & 0xff) | (high & 1) << 8, y = p->oam[i * 2] >> 8;
@@ -52,12 +54,25 @@ static void TakeFigures(const Ppu *p, uint32_t *out, uint8_t *level) {
         const uint16_t a = p->vram[at & 0x7fff], b = p->vram[(at + 8) & 0x7fff];
         const int c = (a >> k & 1) | (a >> (k + 8) & 1) << 1 | (b >> k & 1) << 2 | (b >> (k + 8) & 1) << 3;
         if (!c) continue;
-        out[sy * 256 + sx] = Colour(p->cgram[128 + (t >> 9 & 7) * 16 + c]);
+        out[sy * 256 + sx] = Colour(p->cgram[128 + (t >> 9 & 7) * 16 + c]), g_rank[sy * 256 + sx] = 1 + (t >> 12 & 3);
         if (level) level[sy * 256 + sx] = t >> 12 & 3;
       }
   }
 }
 
+
+// The drawing marks tiles of the first layer that lie over all figures but those of the highest rank.
+static void TakeFront(const Ppu *p, const uint32_t *px, uint32_t *front) {
+  const BgLayer *l = &p->bgLayer[0];
+  for (int y = 0; y < 224; y++)
+    for (int x = 0; x < 256; x++) {
+      const int mx = x + l->hScroll, my = y + 1 + l->vScroll, i = y * 256 + x;
+      int map = l->tilemapAdr + ((my >> 3 & 31) << 5) + (mx >> 3 & 31);
+      if ((mx & 0x100) && l->tilemapWider) map += 0x400;
+      if ((my & 0x100) && l->tilemapHigher) map += l->tilemapWider ? 0x800 : 0x400;
+      front[i] = (p->vram[map & 0x7fff] & 0x2000) && g_rank[i] < 4 ? px[i] : 0;
+    }
+}
 
 static struct { uint8_t on, big, flags, ch; uint16_t x, y; } g_markers[16];
 
@@ -137,7 +152,7 @@ const Hd2dStage *Hd2dStage_Capture(void) {
   s.brightness = p->brightness / 15.0f;
   s.cgram = p->cgram, s.num_gold = s.num_markers = 0;
   if (map) {
-    s.map_vram = p->vram;
+    s.map_vram = p->vram, s.seasons = m == 14 && !(BYTE(overworld_screen_index) & 0x40) && sram_progress_indicator >= 2;
     if (m == 20) s.map_x = 256, s.map_y = 250, s.map_near = 1 - timer_for_mode7_zoom / 255.0f;
     else if (!overworld_map_flags) s.map_x = 256, s.map_y = 256, s.map_near = 0;
     else s.map_near = 0.62f, s.map_x = 256 + ((int16)(BG1HOFS_copy2 - 0x80)) / 2.5f, s.map_y = 200 + (int16)BG1VOFS_copy2;
@@ -152,6 +167,7 @@ const Hd2dStage *Hd2dStage_Capture(void) {
   for (int i = 0; i < 3; i++)
     if ((s.shown[i] = (p->screenEnabled[0] | p->screenEnabled[1]) >> i & 1)) TakeLayer(p, i, s.px[i], NULL);
   if ((s.shown[3] = p->screenEnabled[0] >> 4 & 1)) TakeFigures(p, s.px[3], NULL);
+  if ((s.over = s.kind == kHd2dStage_Title && s.shown[0] && s.shown[3])) TakeFront(p, s.px[0], s.front);
   if (s.kind == kHd2dStage_Menu && s.shown[0]) OpenWall(p, s.px[0]);
   if (m == 26) s.shown[1] = false;  // the land takes the place of the drawn sky
   s.names = m == 26;

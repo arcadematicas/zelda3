@@ -33,6 +33,8 @@ namespace hd2d {
 // Below 0 it is ground that sways in the wind, the more the further below: the leaves of bushes.
 constexpr float kMatGround = 0, kMatSouth = 0.02f, kMatHollow = 0.006f, kMatJamb = 0.008f, kMatHollowSouth = 0.022f, kMatJambSouth = 0.024f, kMatPlatform = 0.06f, kMatSheer = 0.07f, kMatLid = 0.15f, kMatSky = 0.25f, kMatAbyss = 0.3f, kMatObject = 1, kMatBlade = 1.25f, kMatFlame = 1.4f, kMatSprite = 2, kMatLoose = 2.25f, kMatCrown = 2.4f, kMatWater = 3, kMatLawn = 4;
 
+struct Spot { float x, y, z; };
+
 struct Vertex {
   float x, y, z;
   float u, v;       // map texture pixels
@@ -134,13 +136,24 @@ public:
   // Ground height at an overworld pixel position.
   int Abyss() const { return abyss_; }
   bool SandAt(float wx, float wy) const;        // the sand of the desert, where one leaves footprints
+  bool HighGrassAt(float wx, float wy) const;   // the blades that can be cut
+  bool GrassAt(const Hd2dScene &s, float wx, float wy, bool earth = false) const;  // open lawn, no bridge, stairs or paved way
   int DepthAt(float wx, float wy) const;        // around Death Mountain: 1 the sky, 2 the chasm, 0 the mountain itself
   float DepthEdge(float wx, float wy) const;    // 1 far inside of them, 0 on the mountain
+  static constexpr float kNothing = 1e9f;
+  bool Rung(float wx, float wy) const;      // stairs or a ladder of the overworld
+  float LowerAt(float wx, float wy) const;  // the floor below a bridge, kNothing where there is none
   float GroundAt(float wx, float wy, bool below = false) const;  // below: of the lower floor, if there is one under a bridge
   // Says how much of the height of these triangles is their own, above the ground below them.
   void KeepShape(Vertex *v, size_t count) const;
   bool UnderBridge(float wx, float wy) const;  // the lower floor goes on there below the upper one
   bool WaterAt(float wx, float wy) const;
+  void Freeze(bool on) { frozen_ = on; }  // from then on the shallow water is none any more
+  bool Shallows() const { return shallows_; }  // there is water that can freeze
+  bool PoolAt(float wx, float wy) const {  // the same inside of rooms
+    const int x = (int)std::floor((wx - x0_) / 8), y = (int)std::floor((wy - y0_) / 8);
+    return !room_ ? WaterAt(wx, wy) : !kind_.empty() && x >= 0 && y >= 0 && x < w_ && y < h_ && kind_[y * w_ + x] == kWater;
+  }
   bool FloorAt(float wx, float wy) const {  // inside: the floor of a room one sees
     const int x = (int)std::floor((wx - x0_) / 8), y = (int)std::floor((wy - y0_) / 8);
     return x >= 0 && y >= 0 && x < w_ && y < h_ && room_door_.size() > (size_t)I(x, y) && room_door_[I(x, y)] == 0;
@@ -161,6 +174,14 @@ public:
   enum { kSeen = 32 };
   void SeenFrom(float wx, float wy, uint8_t *cells) const;  // kSeen x kSeen cells around a place in a room: 255 where its light gets to, walls included
   enum Way { kNoDoor, kNorth, kSouth, kWest, kEast };  // on which side of the room a door is
+  // Who walks into an opening in a wall: where the lower edge of what is drawn above it is in the world.
+  // Under the hedges of the maze, which are lower than a figure: the height of their lower side, or kNothing.
+  float HedgeOver(float wx, float wy) const;
+  bool InLog(float wx, float wy) const;  // inside of any log
+  // In the log with a closed end, or already beyond it: the upper edge of its mouth.
+  bool LogOver(float wx, float wy, Spot *at) const;
+  bool LintelAt(const Hd2dScene &s, float wx, float wy, Spot *at, float *front = nullptr);  // front: how far he has to come forward so that the wall does not swallow him, 0 if it stands behind him
+
   Way DoorAt(float wx, float wy, float *edge) const;   // who is in it or already behind it; edge: where the room begins
 
   // Writes the ground heights and the kind of all cells, for checks.
@@ -168,6 +189,8 @@ public:
 
   int refused_ = 0;  // for checks: why it had to be built again
 private:
+  bool shallows_ = false, frozen_ = false;
+  std::vector<uint8_t> icy_;  // the cells that freeze
   enum Kind : uint8_t { kFlat, kWater, kCliff, kStairs, kFace, kWall, kTop, kRoof, kCanopy };
   struct Corners { float nw, ne, sw, se; };  // absolute heights of a cell's corners
 
@@ -219,6 +242,7 @@ private:
   enum { kNoFloor = 9999 };
   std::vector<float> room_under_;            // height of the lower floor below a bridge, else kNoFloor
   std::vector<float> room_high_, room_low_;  // height of the floor at the northern and southern edge of each cell
+  std::vector<uint8_t> room_step_;           // cells of steps between two floors
   std::vector<uint8_t> room_door_;           // 1: cells of doors, which lead through a wall, 3: of walls, 2: nothing one sees, 0: the room
 
   void Classify(const Hd2dScene &s);
@@ -275,6 +299,10 @@ private:
   struct BigTree { int x, y, u, v; TreeKind kind; };  // upper left cell of its drawing, may lie outside of the map; the same in the texture
   bool InWoods(int i) const { return from_[i] >= 0 && from_[i] % 512 < 128 && from_[i] / 512 < 128; }
   void EmitBigTree(const BigTree &t);
+public:
+  struct Treetop { float x, y, g, radius, low, high; };  // the trunk on the map, its ground, and the crown above it
+  bool TreeBefore(float x, float y, int dir, Treetop *out) const;  // the one that somebody at x, y runs into; dir: north, south, west, east
+private:
   void EmitOpenTree(const BigTree &t);
   // A tree of the special areas: a trunk with the bark of the hollow log and a round crown made of drawn tufts of leaves.
   struct Crown { float x, z, size, lift; };  // place on the map, radius, height of its ground
@@ -401,6 +429,7 @@ private:
   std::vector<std::pair<int, uint8_t>> props_;  // cells found by FindProps
   std::map<int, int> models_;     // which model stands at an upper left cell
   std::vector<int> plain_;        // cell whose upper left pixel is the colour of the ground below an object, or -1
+  std::map<int, Spot> lintels_;  // found so far: map pixel -> place, y is kNothing if it is not drawn on any wall
   std::vector<Vertex> verts_;
   int x0_ = 0, y0_ = 0;
 };

@@ -22,8 +22,22 @@ typedef struct Hd2dPrefs {
   int tube_old;     // with it: the picture is 4:3
   int tube_fine;    // with it: weaker spots and lines
   int angle;        // of the camera, in degrees more than the usual 41
+  int see_link;     // what stands before Link opens around him; else it simply hides him, as in the original
+  int figure;       // how Link looks in a new file, LinkFigures_Id: 0 as in the original
+  int figure_of[3];  // and in each of the three files
+  int tracks;       // footprints: 1 on sand, 2 on grass too
+  int lawn;         // the plain green ground is short grass: 1 a little, 2 dense
+  int sand;         // the paths and the desert have grains and small stones: 1 a little, 2 more
+  int clock;        // the time beside the counters: 1 that of the game, 2 the real one
+  int season;       // see clock.h: 0 none, 1 to 4 always this one, 5 that of the date, 6 one after the other
+  int year;         // how long a year is then, one of kYearMinutes
   int game_language;  // see language.h, -1: nothing chosen yet
   int effects_off;  // a bit for each part of the effects, see hd2d.h
+  // Showers, see weather.cpp
+  int weather, weather_often;   // often: 1 rare to 3, 4 always
+  int rain;         // 0 as the season wants it, 1 light, 2 usual, 3 heavy
+  int weather_dark; // 0 not at all, to 3
+  int weather_wind, lightning, thunder, rain_sound, puddles;
   int vsync;        // wait for the screen with each picture, so that none is torn
   int seamless;     // the overworld is one map, see seamless.h
   int wall_less;    // of the walls in the rooms of the height map, in degrees less than the usual 60
@@ -34,6 +48,8 @@ extern Hd2dPrefs g_hd2d_prefs;
 
 void Hd2dSettings_Load(void);    // after the configuration file, before the sound starts
 void Hd2dSettings_Save(void);
+int Hd2dSettings_Tracks(void);   // how many tracks of own music there are
+void Hd2dSettings_MusicAgain(void);  // before the sound starts: other music may be there now
 void Hd2dSettings_Ask(void);     // opens as soon as the picture is not black, or closes
 bool Hd2dSettings_Open(void);    // the game stands still
 // `key`: the SDL key, 0 for a controller. `cmd`: what it does in the game.

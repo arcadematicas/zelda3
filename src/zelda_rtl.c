@@ -12,7 +12,8 @@
 #include "spc_player.h"
 #include "util.h"
 #include "audio.h"
-#include "assets.h"
+#include "assets.h"
+#include "hd2d/figures.h"
 ZeldaEnv g_zenv;
 uint8 g_ram[131072];
 
@@ -401,6 +402,7 @@ static void LoadSnesState(SaveLoadFunc *func, void *ctx) {
 
   ZeldaRestoreMusicAfterLoad_Locked(false);
   ZeldaApuUnlock();
+  LinkFigures_Again();
   EmuSynchronizeWholeState();
 }
 
@@ -753,6 +755,7 @@ bool ZeldaRunFrame(int inputs) {
     g_emu_runframe(inputs, run_what);
   }
 
+  LinkFigures_Frame();
   ZeldaPushApuState();
 
   return is_replay;

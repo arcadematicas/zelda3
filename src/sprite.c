@@ -2054,7 +2054,7 @@ uint8 GetTileAttribute(uint8 floor, uint16 *x, uint16 y) {  // 86e87b
   } else {
     tiletype = Overworld_GetTileAttributeAtLocation(*x >>= 3, y);
   }
-  sprite_tiletype = tiletype;
+  sprite_tiletype = Hd2d_Frozen(tiletype);
   return tiletype;
 }
 

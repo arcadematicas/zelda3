@@ -1,3 +1,4 @@
+#include "hd2d/scene.h"
 #include "sprite_main.h"
 #include "sprite.h"
 #include "tagalong.h"
@@ -23976,6 +23977,7 @@ void Bee_DormantHive(int k) {  // 9edc68
   if (sprite_E[k])
     return;
   sprite_state[k] = 0;
+  if (Hd2d_TreesBare()) return;
   for (int i = 11; i >= 0; i--)
     SpawnBeeFromHive(k);
 }
@@ -25378,6 +25380,7 @@ void Sprite_AC_Apple(int k) {  // 9ef515
   }
   if (sprite_E[k] == 0) {
     sprite_state[k] = 0;
+    if (Hd2d_TreesBare()) return;
     int n = (GetRandomNumber() & 3) + 2;
     do {
       SpawnApple(k);

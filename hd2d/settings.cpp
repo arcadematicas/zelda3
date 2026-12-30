@@ -5,6 +5,8 @@
 #include <cstring>
 #include <SDL.h>
 #include "hd2d/clock.h"
+#include "hd2d/weather.h"
+#include "hd2d/figures.h"
 #include "hd2d/hd2d.h"
 #include "hd2d/language.h"
 #include "hd2d/notice.h"
@@ -18,7 +20,7 @@ extern "C" {
 #include "snes/ppu.h"
 }
 
-Hd2dPrefs g_hd2d_prefs = { 1, 1, 1, 1, 1, 1, 0, 128, 1, 100, 0, 0, 0, 0, {}, 0, 0, 0, 0, -1, 0, 1, 1 };
+Hd2dPrefs g_hd2d_prefs = { 1, 1, 1, 1, 1, 1, 0, 128, 1, 100, 0, 0, 0, 0, {}, 0, 0, 0, 0, 1, 0, {}, 1, 2, 1, 1, 5, 4, -1, 0, 1, 2, 0, 2, 1, 1, 1, 1, 1, 1, 1 };
 
 namespace {
 #if defined(__APPLE__) && !defined(TRY_BORDERLESS)
@@ -41,7 +43,12 @@ enum Item {
   kTube, kTubeShape, kTubeFine,
   kTv, kTune, kVolume = kTune + 5, kPlaces, kMusic,
   kToKeys, kItems, kRumble,
-  kGame, kLanguage, kItemCount
+  kGame, kLanguage,
+  // The clock, the year and the rain
+  kToTime, kToSky, kToWorld,
+  kSeason, kYear, kClock,
+  kSkyOn, kSkyOften, kSkyRain, kSkyDark, kSkyWind, kSkyLightning, kSkyThunder, kSkySound, kSkyPuddles, kSkyNow,
+  kLawn, kSand, kTracks, kFigure, kSeeLink, kItemCount
 };
 // [ \ ] stand for the three letters with dots. The second pair says in one line of at most 37 letters what it does.
 struct Entry { const char *name[2], *help[2]; };
@@ -88,26 +95,39 @@ const Entry kEntries[kItemCount] = {
   { { "LAUTST[RKE", "VOLUME" } }, { { "KLANG NACH ORT", "SOUND OF THE PLACE" } }, { { "EIGENE MUSIK", "OWN MUSIC" } },
   { { "TASTEN BELEGEN...", "KEYS..." } }, { { "ITEMWECHSEL MIT L/R", "SWITCH ITEMS WITH L/R" } }, { { "VIBRATION", "RUMBLE" } },
   { { "SPRACHE DES SPIELS", "LANGUAGE OF THE GAME" } }, { { "SPRACHE DIESES MEN]S", "LANGUAGE OF THIS MENU" } },
+  { { "UHR UND JAHRESZEITEN...", "CLOCK AND SEASONS..." } }, { { "WETTER...", "WEATHER..." } }, { { "BODEN, LINK...", "GROUND, LINK..." } },
+  { { "JAHRESZEIT", "SEASON" } }, { { "EIN JAHR DAUERT", "A YEAR TAKES" } }, { { "UHR ANZEIGEN", "SHOW THE TIME" } },
+  { { "REGENSCHAUER UND WIND", "SHOWERS AND WIND" } }, { { "WIE OFT", "HOW OFTEN" } }, { { "ST[RKE", "STRENGTH" } }, { { "DUNKLER HIMMEL", "DARK SKY" } }, { { "WIND UND LAUB", "WIND AND LEAVES" } },
+  { { "BLITZE", "LIGHTNING" } }, { { "DONNER", "THUNDER" } }, { { "REGENGER[USCH", "SOUND OF THE RAIN" } }, { { "PF]TZEN", "PUDDLES" } }, { { "JETZT REGNEN", "LET IT RAIN NOW" } },
+  { { "KURZES GRAS (3D)", "SHORT GRASS (3D)" }, { "HALME AUF DEN GR]NEN FL[CHEN", "BLADES ON THE GREEN GROUND" } },
+  { { "SANDWEGE (3D)", "SANDY PATHS (3D)" }, { "K\\RNER UND STEINCHEN", "GRAINS AND SMALL STONES" } },
+  { { "FUSSSPUREN", "FOOTPRINTS" }, { "SPUREN IM SAND ODER AUCH IM GRAS", "TRACKS IN THE SAND OR IN GRASS TOO" } },
+  { { "LINK-FIGUR", "LOOK OF LINK" }, { "GILT F]R DIESEN SPIELSTAND", "FOR THIS SAVED GAME" } },
+  { { "DURCHBLICK AUF LINK", "SEE LINK THROUGH THINGS" } },
 };
 // The pages. A low one shows three lines at the edge of the picture, so that what changes stays in view.
-enum Page { kMain, kGraphics, kCameraPage, kEffectsPage, kFiltersPage, kTubePage, kTvPage, kSoundPage, kControlPage, kLanguagePage, kKeyList, kPages };
+enum Page { kMain, kGraphics, kCameraPage, kEffectsPage, kFiltersPage, kTubePage, kTvPage, kSoundPage, kControlPage, kLanguagePage, kKeyList, kTimePage, kSkyPage, kWorldPage, kPages };
+const char *const kSeasonNames[4][2] = { { "FR]HLING", "SPRING" }, { "SOMMER", "SUMMER" }, { "HERBST", "AUTUMN" }, { "WINTER", "WINTER" } };
 struct PageOf { const char *title[2]; int parent; bool low; int count; int item[24]; };
 const PageOf kPage[kPages] = {
-  { { "EINSTELLUNGEN", "SETTINGS" }, -1, false, 6, { kToGraphics, kToSound, kToControls, kToLanguage, kDefaults, kQuit } },
-  { { "GRAFIK", "GRAPHICS" }, kMain, false, 9, { kView, kFull, kVsync, kSharp, kFps, kToCamera, kToEffects, kToFilters, kBack } },
-  { { "KAMERA", "CAMERA" }, kGraphics, false, 6, { kAngle, kWallAngle, kCamera, kSoft, kSeamless, kBack } },
-  { { "EFFEKTE", "EFFECTS" }, kGraphics, true, 22, { kAll, kGlow, kDay, kHour,
+  { { "EINSTELLUNGEN", "SETTINGS" }, -1, false, 10, { kToFilters, kToTime, kToSky, kToWorld, kToGraphics, kToSound, kToControls, kToLanguage, kDefaults, kQuit } },
+  { { "GRAFIK", "GRAPHICS" }, kMain, false, 8, { kView, kFull, kVsync, kSharp, kFps, kToCamera, kToEffects, kBack } },
+  { { "KAMERA", "CAMERA" }, kGraphics, false, 7, { kAngle, kWallAngle, kCamera, kSoft, kSeamless, kSeeLink, kBack } },
+  { { "EFFEKTE", "EFFECTS" }, kGraphics, true, 20, { kAll, kGlow,
       kHeadLight, kPart + kHd2dFx_Lamps, kPart + kHd2dFx_Mood, kPart + kHd2dFx_Beams,
       kHeadWeather, kPart + kHd2dFx_Fog, kPart + kHd2dFx_Weather, kPart + kHd2dFx_Water,
       kHeadWorld, kPart + kHd2dFx_Animals, kPart + kHd2dFx_Drift, kPart + kHd2dFx_Details,
       kHeadFight, kPart + kHd2dFx_Sword, kPart + kHd2dFx_Weapons, kPart + kHd2dFx_Magic, kAllParts, kBack } },
-  { { "BILDFILTER", "PICTURE FILTERS" }, kGraphics, true, 7, { kRefine, kScan, kGrey, kToTube, kToTv, kFilterReset, kBack } },
+  { { "BILDFILTER", "PICTURE FILTERS" }, kMain, true, 7, { kRefine, kScan, kGrey, kToTube, kToTv, kFilterReset, kBack } },
   { { "R\\HRE (CRT)", "TUBE (CRT)" }, kFiltersPage, true, 4, { kTube, kTubeShape, kTubeFine, kBack } },
   { { "TV-SIGNAL", "TV SIGNAL" }, kFiltersPage, true, 7, { kTv, kTune, kTune + 1, kTune + 2, kTune + 3, kTune + 4, kBack } },
   { { "TON", "SOUND" }, kMain, false, 4, { kVolume, kPlaces, kMusic, kBack } },
   { { "STEUERUNG", "CONTROLS" }, kMain, false, 4, { kToKeys, kItems, kRumble, kBack } },
   { { "SPRACHE", "LANGUAGE" }, kMain, false, 3, { kGame, kLanguage, kBack } },
   { { "TASTEN", "KEYS" }, kControlPage, false, 13, {} },
+  { { "UHR UND JAHRESZEITEN", "CLOCK AND SEASONS" }, kMain, false, 6, { kSeason, kYear, kDay, kHour, kClock, kBack } },
+  { { "WETTER", "WEATHER" }, kMain, false, 11, { kSkyOn, kSkyOften, kSkyRain, kSkyDark, kSkyWind, kSkyLightning, kSkyThunder, kSkySound, kSkyPuddles, kSkyNow, kBack } },
+  { { "BODEN, LINK", "GROUND, LINK" }, kMain, true, 5, { kFigure, kLawn, kSand, kTracks, kBack } },
 };
 int PageBehind(int item) {  // the page this entry opens, or -1
   switch (item) {
@@ -118,6 +138,9 @@ int PageBehind(int item) {  // the page this entry opens, or -1
   case kToCamera: return kCameraPage;
   case kToEffects: return kEffectsPage;
   case kToFilters: return kFiltersPage;
+  case kToTime: return kTimePage;
+  case kToSky: return kSkyPage;
+  case kToWorld: return kWorldPage;
   case kToTube: return kTubePage;
   case kToTv: return kTvPage;
   case kToKeys: return kKeyList;
@@ -128,6 +151,7 @@ bool Heading(int item) { return item >= kHeadLight && item <= kHeadFight; }
 // What shows in the picture at once: after a change only a narrow bar covers it for a moment.
 bool Live(int item) { return item == kView || item == kSharp || item == kToEffects || item == kAngle || item == kWallAngle; }
 const char *const kEffectKeys[kHd2dFx_Count] = { "fx_lamps", "fx_mood", "fx_beams", "fx_fog", "fx_weather", "fx_water", "fx_animals", "fx_drift", "fx_details", "fx_sword", "fx_weapons", "fx_magic" };  // in the file
+const char *const kSkyKeys[9] = { "showers", "showers_often", "rain", "rain_dark", "rain_wind", "lightning", "thunder", "rain_sound", "puddles" };
 const char *const kRefineNames[] = { nullptr, "INTERPOLATION", "BILINEAR", "2XSAI", "SUPER EAGLE", "SUPER 2XSAI", "HQ2X", "HQ3X", "HQ4X" };
 const char *const kTvNames[][2] = { { nullptr, nullptr }, { "COMPOSITE", "COMPOSITE" }, { "S-VIDEO", "S-VIDEO" }, { "RGB", "RGB" }, { "MONOCHROM", "MONOCHROME" } };
 const char *const kControls[13][2] = {
@@ -137,8 +161,23 @@ const char *const kControls[13][2] = {
 };
 const char *T(const char *de, const char *en) { return g_hd2d_prefs.german ? de : en; }
 
+void Capitals(const char *c, char *to, size_t size) {  // as the letters of the menu have them
+  size_t n = 0;
+  for (; *c && n + 1 < size; c++) {
+    unsigned char u = (unsigned char)*c;
+    if (u == 0xc3) {  // the three letters with dots
+      u = (unsigned char)*++c;
+      if (!u) break;
+      u = u == 0xa4 || u == 0x84 ? '[' : u == 0xb6 || u == 0x96 ? '\\' : u == 0xbc || u == 0x9c ? ']' : '?';
+    }
+    to[n++] = u >= 'a' && u <= 'z' ? u - 32 : u;
+  }
+  to[n] = 0;
+}
+
+int g_music = -1;
 int MusicFiles() {  // which kind of own music there is: 0 none
-  static int found = -1;
+  int &found = g_music;
   if (found >= 0) return found;
   found = 0;
   for (int i = 1; i < 128 && !found; i++)
@@ -170,6 +209,7 @@ const char *Needs(int item) {
   const Hd2dPrefs &p = g_hd2d_prefs;
   if (item >= kPart && item < kPart + kHd2dFx_Count && !Hd2d_IsOn(2)) return T("ERST ALLE EFFEKTE EINSCHALTEN", "TURN ON ALL EFFECTS FIRST");
   if ((item == kTubeShape || item == kTubeFine) && !p.tube) return T("ERST DIE R\\HRE EINSCHALTEN", "TURN ON THE TUBE FIRST");
+  if (item > kSkyOn && item <= kSkyNow && !p.weather) return "";
   if (item >= kTune && item < kTune + 5 && !p.tv) return T("ERST DAS TV-SIGNAL EINSCHALTEN", "TURN ON THE TV SIGNAL FIRST");
   return nullptr;
 }
@@ -202,7 +242,25 @@ void Change(int item, int by) {  // by 0: the main button
   case kSoft: flip(p.soft); break;
   case kSeamless: flip(p.seamless); break;
   case kGlow: Hd2d_Switch(1); break;
-  case kDay: hd2d::ClockSet(!hd2d::ClockOn()); break;
+  case kDay: hd2d::ClockSet((hd2d::ClockMode() + (by < 0 ? 2 : 1)) % 3); break;
+  case kSeason: step(p.season, hd2d::kSeasonChoices); break;
+  case kYear: if (p.season != hd2d::kSeason_Turns) return; step(p.year, 8); break;
+  case kClock: step(p.clock, 3); break;
+  case kSkyOn: flip(p.weather); break;
+  case kSkyOften: p.weather_often = (p.weather_often + (by < 0 ? 2 : 0)) % 4 + 1; break;
+  case kSkyRain: p.rain = (p.rain + (by < 0 ? 3 : 1)) % 4; break;
+  case kSkyDark: p.weather_dark = (p.weather_dark + (by < 0 ? 3 : 1)) % 4; break;
+  case kSkyWind: flip(p.weather_wind); break;
+  case kSkyLightning: flip(p.lightning); break;
+  case kSkyThunder: flip(p.thunder); break;
+  case kSkySound: flip(p.rain_sound); break;
+  case kSkyPuddles: flip(p.puddles); break;
+  case kSkyNow: hd2d::WeatherSwitch(); return;
+  case kLawn: step(p.lawn, 3); break;
+  case kSand: step(p.sand, 3); break;
+  case kTracks: step(p.tracks, 3); break;
+  case kSeeLink: flip(p.see_link); break;
+  case kFigure: { int &chosen = *LinkFigures_Chosen(), i = LinkFigures_Find(chosen); step(i, LinkFigures_Count()), chosen = LinkFigures_Id(i), LinkFigures_Use(i); break; }
   case kHour: hd2d::ClockSkip(by < 0 ? -1.0f : 1.0f); break;
   case kAllParts: if (by) return; p.effects_off = 0, SetPicture(2, true); break;
   case kRefine: step(p.refine, 9); break;
@@ -224,14 +282,23 @@ void Change(int item, int by) {  // by 0: the main button
     if (by) return;
     const int german = p.german, full = p.fullscreen, game = p.game_language;
     const bool music = p.own_music != 0;
-    p = Hd2dPrefs{ 1, 1, 1, 1, 1, 1, full, 128, german, 100, 0, 0, 0, 0, {}, 0, 0, 0, 0, game, 0, 1, 1 };
+    int figures[3];  // the other files keep theirs
+    memcpy(figures, p.figure_of, sizeof(figures));
+    p = Hd2dPrefs{ 1, 1, 1, 1, 1, 1, full, 128, german, 100, 0, 0, 0, 0, {}, 0, 0, 0, 0, 1, 0, {}, 1, 2, 1, 1, 5, 4, game, 0, 1, 2, 0, 2, 1, 1, 1, 1, 1, 1, 1 };
     if (!music) SwitchMusic();
-    SetPicture(0, true), SetPicture(1, false), SetPicture(2, true), SetPicture(3, false), hd2d::ClockSet(true), ApplyItems(), ResetControlKeys();
+    memcpy(p.figure_of, figures, sizeof(figures)), *LinkFigures_Chosen() = 0, LinkFigures_Use(0);
+    SetPicture(0, true), SetPicture(1, false), SetPicture(2, true), SetPicture(3, false), hd2d::ClockSet(1), ApplyItems(), ResetControlKeys();
     break;
   }
   default: return;
   }
   Hd2dSettings_Save();
+}
+// The figures are called like their files. Those that come with the game have German names.
+const char *FigureName(const char *file) {
+  static const char *const kOurs[][2] = { { "Link-blond", "Link blond" }, { "Link-dunkelblond", "Link dark blond" }, { "Link-rotblond", "Link strawberry blond" }, { "Link-rotbraun", "Link auburn" } };
+  if (!g_hd2d_prefs.german) for (auto &n : kOurs) if (!strcmp(file, n[0])) return n[1];
+  return file;
 }
 void ValueOf(int item, char *to, size_t size) {
   const Hd2dPrefs &p = g_hd2d_prefs;
@@ -260,7 +327,37 @@ void ValueOf(int item, char *to, size_t size) {
   case kSoft: text = p.soft ? on : off; break;
   case kSeamless: text = p.seamless ? on : off; break;
   case kGlow: text = Hd2d_IsOn(1) ? on : off; break;
-  case kDay: text = hd2d::ClockOn() ? on : off; break;
+  case kDay: text = hd2d::ClockMode() == 2 ? T("ECHTE UHRZEIT", "REAL TIME") : hd2d::ClockOn() ? on : off; break;
+  case kSeason: {
+    const int now = hd2d::SeasonNow(), de = p.german ? 0 : 1;
+    if (p.season >= hd2d::kSeason_Date && now >= 0) { snprintf(to, size, "%s: %s", p.season == hd2d::kSeason_Date ? T("NACH DATUM", "BY DATE") : T("IM WECHSEL", "IN TURN"), kSeasonNames[now][de]); return; }
+    text = p.season ? kSeasonNames[(p.season - 1) & 3][de] : off;
+    break;
+  }
+  case kYear:
+    if (p.season == hd2d::kSeason_Date) text = T("WIE IN ECHT", "AS IT REALLY DOES");
+    else if (p.season != hd2d::kSeason_Turns) text = "-";
+    else { const int m = hd2d::kYearMinutes[p.year]; snprintf(to, size, m == 60 ? T("1 STUNDE", "1 HOUR") : m > 60 ? T("%d STUNDEN", "%d HOURS") : T("%d MINUTEN", "%d MINUTES"), m > 60 ? m / 60 : m); return; }
+    break;
+  case kClock: text = p.clock == 1 ? hd2d::ClockOn() ? T("ZEIT IM SPIEL", "TIME IN THE GAME") : T("IMMER TAG", "ALWAYS DAY") : p.clock ? T("ECHTE UHRZEIT", "REAL TIME") : off; break;
+  case kSkyOn: text = p.weather ? on : off; break;
+  case kSkyOften: text = !p.weather ? "-" : p.weather_often == 1 ? T("SELTEN", "RARELY") : p.weather_often == 2 ? T("AB UND ZU", "NOW AND THEN") : p.weather_often == 3 ? T("OFT", "OFTEN") : T("DAUERREGEN", "ALL THE TIME"); break;
+  case kSkyRain: text = !p.weather ? "-" : p.rain == 1 ? T("LEICHT", "LIGHT") : p.rain == 2 ? T("NORMAL", "MEDIUM") : p.rain ? T("STARK", "HEAVY") : T("NACH JAHRESZEIT", "BY SEASON"); break;
+  case kSkyDark: text = !p.weather ? "-" : p.weather_dark == 1 ? T("WENIG", "A LITTLE") : p.weather_dark == 2 ? T("NORMAL", "MEDIUM") : p.weather_dark ? T("STARK", "VERY") : off; break;
+  case kSkyWind: text = !p.weather ? "-" : p.weather_wind ? on : off; break;
+  case kSkyLightning: text = !p.weather ? "-" : p.lightning ? on : off; break;
+  case kSkyThunder: text = !p.weather ? "-" : p.thunder ? on : off; break;
+  case kSkySound: text = !p.weather ? "-" : p.rain_sound ? on : off; break;
+  case kSkyPuddles: text = !p.weather ? "-" : p.puddles ? on : off; break;
+  case kSkyNow: text = !p.weather ? "-" : hd2d::WeatherWinter() ? T("NICHT IM WINTER", "NOT IN WINTER") : hd2d::WeatherRains() ? T("ES REGNET", "IT RAINS") : T("TROCKEN", "DRY"); break;
+  case kLawn: text = p.lawn == 1 ? T("DEZENT", "SUBTLE") : p.lawn ? T("DICHT", "DENSE") : off; break;
+  case kSand: text = p.sand == 1 ? T("DEZENT", "SUBTLE") : p.sand ? T("KR[FTIG", "STRONG") : off; break;
+  case kTracks: text = p.tracks == 1 ? T("NUR IM SAND", "ONLY IN SAND") : p.tracks ? T("SAND UND GRAS", "SAND AND GRASS") : off; break;
+  case kSeeLink: text = p.see_link ? on : off; break;
+  case kFigure:
+    if (const char *name = LinkFigures_Name(LinkFigures_Find(*LinkFigures_Chosen()))) { Capitals(FigureName(name), to, std::min(size, (size_t)22)); return; }
+    text = LinkFigures_Count() > 1 ? "ORIGINAL" : T("KEINE DATEIEN", "NO FILES");
+    break;
   case kHour: { const float h = hd2d::ClockHour(); snprintf(to, size, "%02d:%02d", (int)h % 24, (int)(h * 60) % 60); return; }
   case kRefine: text = p.refine ? kRefineNames[p.refine] : off; break;
   case kScan: text = p.scan == 1 ? "25%" : p.scan == 2 ? "50%" : p.scan ? T("VOLL", "FULL") : p.tube ? T("WIE R\\HRE", "LIKE THE TUBE") : off; break;
@@ -280,19 +377,7 @@ void ValueOf(int item, char *to, size_t size) {
   }
   snprintf(to, size, "%s", text);
 }
-void KeyText(int control, char *to, size_t size) {
-  size_t n = 0;
-  for (const char *c = SDL_GetKeyName(GetControlKey(control)); *c && n + 1 < size; c++) {
-    unsigned char u = (unsigned char)*c;
-    if (u == 0xc3) {  // the three letters with dots
-      u = (unsigned char)*++c;
-      if (!u) break;
-      u = u == 0xa4 || u == 0x84 ? '[' : u == 0xb6 || u == 0x96 ? '\\' : u == 0xbc || u == 0x9c ? ']' : '?';
-    }
-    to[n++] = u >= 'a' && u <= 'z' ? u - 32 : u;
-  }
-  to[n] = 0;
-}
+void KeyText(int control, char *to, size_t size) { Capitals(SDL_GetKeyName(GetControlKey(control)), to, size); }
 }  // namespace
 
 extern "C" void Hd2dSettings_Load(void) {
@@ -302,7 +387,7 @@ extern "C" void Hd2dSettings_Load(void) {
   SDL_Locale *l = SDL_GetPreferredLocales();
   p.german = l && l->language && !strcmp(l->language, "de");
   SDL_free(l);
-  if (getenv("HD2D_DEV")) { p.german = 1, p.vsync = 0; return; }  // checks have nothing to do with what the player chose
+  if (getenv("HD2D_DEV") && !getenv("KEEPSETTINGS")) { p.german = 1, p.vsync = 0; return; }  // checks have nothing to do with what the player chose
   if (FILE *f = fopen(kFile, "r")) {
     char name[32];
     int v;
@@ -321,6 +406,20 @@ extern "C" void Hd2dSettings_Load(void) {
       if (!strcmp(name, "tube_fine")) p.tube_fine = v != 0;
       if (!strcmp(name, "game_language")) p.game_language = v;
       if (!strcmp(name, "grey")) p.grey = v != 0;
+      if (!strcmp(name, "seelink")) p.see_link = v != 0;
+      if (!strcmp(name, "footprints")) p.tracks = std::min(std::max(v, 0), 2);
+      if (!strcmp(name, "season")) p.season = std::min(std::max(v, 0), hd2d::kSeasonChoices - 1);
+      if (!strcmp(name, "year")) p.year = std::min(std::max(v, 0), 7);
+      {
+        int *const sky[] = { &p.weather, &p.weather_often, &p.rain, &p.weather_dark, &p.weather_wind, &p.lightning, &p.thunder, &p.rain_sound, &p.puddles };
+        for (int i = 0; i < 9; i++) if (!strcmp(name, kSkyKeys[i])) *sky[i] = std::min(std::max(v, i == 1 ? 1 : 0), i == 1 ? 4 : i == 2 || i == 3 ? 3 : 1);
+      }
+      if (!strcmp(name, "clock")) p.clock = std::min(std::max(v, 0), 2);
+      if (!strcmp(name, "sandpaths")) p.sand = std::min(std::max(v, 0), 2);
+      if (!strcmp(name, "shortgrass")) p.lawn = std::min(std::max(v, 0), 2);
+      if (!strcmp(name, "figure")) p.figure_of[0] = p.figure_of[1] = p.figure_of[2] = v;  // from before every file had its own
+      if (!strcmp(name, "figure_new")) p.figure = v;
+      for (int i = 0; i < 3; i++) if (!strncmp(name, "figure_", 7) && name[7] == '1' + i && !name[8]) p.figure_of[i] = v;
       if (!strcmp(name, "vsync")) p.vsync = v != 0;
       if (!strcmp(name, "seamless")) p.seamless = v != 0;
       if (!strcmp(name, "angle")) p.angle = std::min(std::max(v, (int)kHd2dAngle_Least), (int)kHd2dAngle_Most) - kHd2dAngle_Usual;
@@ -339,21 +438,40 @@ extern "C" void Hd2dSettings_Load(void) {
   }
   Hd2d_NoNotice();
   ApplyItems();
-  if (!g_config.enable_msu && p.own_music) g_config.enable_msu = MusicFiles();
-  else if (!p.own_music) g_config.enable_msu = 0;
+  Hd2dSettings_MusicAgain();
+}
+
+extern "C" void Hd2dSettings_MusicAgain(void) {
+  g_music = -1;
+  if (!g_config.enable_msu && g_hd2d_prefs.own_music) g_config.enable_msu = MusicFiles();
+  else if (!g_hd2d_prefs.own_music) g_config.enable_msu = 0;
   if (MusicFiles()) g_config.audio_freq = MusicFiles() == kMsuEnabled_Opuz ? 48000 : 44100;  // these files only sound right with it
+}
+extern "C" int Hd2dSettings_Tracks(void) {
+  int many = 0;
+  for (int i = 1; i < 128; i++)
+    for (const char *end : { "pcm", "opuz" }) {
+      char name[600];
+      snprintf(name, sizeof(name), "%s%d.%s", g_config.msu_path ? g_config.msu_path : "msu/alttp_msu-", i, end);
+      if (FILE *f = fopen(name, "rb")) { fclose(f), many++; break; }
+    }
+  return many;
 }
 
 extern "C" void Hd2dSettings_Save(void) {
-  if (getenv("HD2D_DEV")) return;
+  if (getenv("HD2D_DEV") && !getenv("KEEPSETTINGS")) return;
   FILE *f = fopen(kFile, "w");
   if (!f) return;
   const Hd2dPrefs &p = g_hd2d_prefs;
   fprintf(f, "view %d\nfilters %d\neffects %d\nfps %d\n", Hd2d_IsOn(0), Hd2d_IsOn(1), Hd2d_IsOn(2), Hd2d_IsOn(3));
   fprintf(f, "camera %d\nsoft %d\nrumble %d\nplaces %d\nmusic %d\nitems %d\nfullscreen %d\ngerman %d\nvolume %d\nsharp %d\n", p.camera, p.soft, p.rumble, p.place_sound, p.own_music, p.item_switch, p.fullscreen, p.german, p.volume, p.sharp);
   fprintf(f, "refine %d\ntv %d\nscan %d\ngrey %d\ntube %d\ntube_old %d\ntube_fine %d\n", p.refine, p.tv, p.scan, p.grey, p.tube, p.tube_old, p.tube_fine);
+  fprintf(f, "footprints %d\nshortgrass %d\nsandpaths %d\nclock %d\nseason %d\nyear %d\n", p.tracks, p.lawn, p.sand, p.clock, p.season, p.year);
+  const int sky[] = { p.weather, p.weather_often, p.rain, p.weather_dark, p.weather_wind, p.lightning, p.thunder, p.rain_sound, p.puddles };
+  for (int i = 0; i < 9; i++) fprintf(f, "%s %d\n", kSkyKeys[i], sky[i]);
   fprintf(f, "angle %d\n", kHd2dAngle_Usual + p.angle);
   fprintf(f, "walls %d\n", kHd2dWall_Most - p.wall_less);
+  fprintf(f, "seelink %d\nfigure_new %d\nfigure_1 %d\nfigure_2 %d\nfigure_3 %d\n", p.see_link, p.figure, p.figure_of[0], p.figure_of[1], p.figure_of[2]);
   fprintf(f, "vsync %d\nseamless %d\n", p.vsync, p.seamless);
   for (int i = 0; i < kHd2dFx_Count; i++) if (p.effects_off >> i & 1) fprintf(f, "%s 0\n", kEffectKeys[i]);
   if (p.game_language >= 0) fprintf(f, "game_language %d\n", p.game_language);
@@ -453,7 +571,7 @@ extern "C" void Hd2dSettings_Draw(unsigned *pixels, int width, int height, int r
     return;
   }
   const bool keys = g_page == kKeyList;
-  const int rows = page.count, step = 10, w = 224, h = rows * step + 32, x0 = (width - w) / 2, y0 = (height - h) / 2;
+  const int rows = page.count, step = 10, w = 224, h = rows * step + 32, x0 = (width - w) / 2, y0 = g_page == kTimePage || g_page == kSkyPage ? height - h - 6 : (height - h) / 2;  // the seasons change behind it, Link stays in sight
   frame(x0, y0, w, h, 14);
   hd2d::Text(pixels, width, x0 + (w - (int)strlen(page.title[tongue]) * 6) / 2, y0 + 4, page.title[tongue], bright);
   for (int i = 0; i < rows; i++) {
