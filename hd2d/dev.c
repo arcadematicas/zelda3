@@ -27,6 +27,7 @@ extern int16 g_dsp_effects[534 * 2];
 #include "hd2d/hd2d.h"
 #include "hd2d/scene.h"
 #include "hd2d/seamless.h"
+#include "hd2d/teleport.h"
 #include "hd2d/stage.h"
 #include "src/config.h"
 #include <stdlib.h>
@@ -271,6 +272,7 @@ static int Render(int slot, int first, int frames, int every, int buttons, int w
     if (g_item) current_item_y = g_item, link_item_bow = 2, link_item_hammer = link_item_bug_net = link_item_hookshot = link_item_fire_rod = link_item_cane_somaria = 1;
     if (getenv("HOLD") && i % 3 == 0) link_x_coord = g_look_x, link_y_coord = g_look_y;
     if (getenv("BTN2")) buttons = strtol(getenv(i < 60 ? "BTN1" : "BTN2"), NULL, 0);  // first these buttons, then those
+    if (getenv("JUMP") && i && i % 40 == 0 && i / 40 <= atoi(getenv("JUMP"))) { char said[96]; Hd2dRooms_Step(1, said, sizeof(said)); puts(said); }
     if (getenv("WHAT")) for (int k = 0; k < 16; k++) if (sprite_type[k] == 0xec) sprite_C[k] = atoi(getenv("WHAT"));
     if (getenv("TORCH") && dung_want_lights_out)  // so many torches burn in a dark room
       dung_num_lit_torches = atoi(getenv("TORCH")), TS_copy = 0, overworld_fixed_color_plusminus = kLitTorchesColorPlus[dung_num_lit_torches & 3], COLDATA_copy0 = 0x20 | overworld_fixed_color_plusminus, COLDATA_copy1 = 0x40 | overworld_fixed_color_plusminus, COLDATA_copy2 = 0x80 | overworld_fixed_color_plusminus;
@@ -1236,8 +1238,8 @@ int Hd2dDev_Main(int argc, char **argv) {
   }
   if (!strcmp(mode, "walk") && argc == 11) {  // <slot> <entrance> <w> <h> <out> <x> <y> <buttons> <frames> <every>: the same, then walk
     g_enter = atoi(argv[2]), g_look_x = atoi(argv[6]), g_look_y = atoi(argv[7]);
-    g_pairs = true;
     if (getenv("WARP")) g_warp = strtol(getenv("WARP"), NULL, 16);
+    g_pairs = true;
     if (getenv("FILTERS")) Hd2d_ToggleFilters();
     return Render(atoi(argv[1]), 0, atoi(argv[9]), atoi(argv[10]), strtol(argv[8], NULL, 16), atoi(argv[3]), atoi(argv[4]), argv[5]);
   }

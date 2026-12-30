@@ -33,6 +33,7 @@
 #include "hd2d/dev.h"
 #include "hd2d/hd2d.h"
 #include "hd2d/drama.h"
+#include "hd2d/teleport.h"
 static SDL_GameController *g_gamepad;  // the last one that was plugged in
 
 static bool g_run_without_emu = 0;
@@ -779,6 +780,13 @@ static void HandleInput(int keyCode, int keyMod, bool pressed) {
   int j = FindCmdForSdlKey(keyCode, keyMod);
   if (pressed && Hd2dSettings_Open() && j != kKeys_Fullscreen) {
     SettingsKey(keyCode, j);
+    return;
+  }
+  // For finding faults: . and , jump to the next room of the dungeon and back. Only with HD2D_ROOMS=1.
+  if (pressed && (keyCode == SDLK_PERIOD || keyCode == SDLK_COMMA) && getenv("HD2D_ROOMS")) {
+    char title[96];
+    Hd2dRooms_Step(keyCode == SDLK_PERIOD ? 1 : -1, title, sizeof(title));
+    SDL_SetWindowTitle(g_window, title);
     return;
   }
   if (j != 0)

@@ -546,6 +546,10 @@ static void Unpack(uint16 *words, uint8 *attr, uint8 *low, bool crystal) {
       else if (attr[i] == 0) attr[i] = 1;  // the front of the upper floor is drawn over the lower one
     } else if (attr[i] != 0x20 && IsBlank(words[i])) words[i] = dung_bg1[i];  // steps between the layers
   }
+  // In the corner of an abyss the game marks a single cell of 8 pixels as floor or rail. It is too small to stand on,
+  // and what is drawn there is the corner of the wall going down.
+  for (int i = 64; i < 64 * 63; i++)
+    if (attr[i] != 0x20 && attr[i - 1] == 0x20 && attr[i + 1] == 0x20 && attr[i - 64] == 0x20 && attr[i + 64] == 0x20) attr[i] = 0x20;
 }
 
 // ---- A way without a door leads on into the next room. That room is shown as well, so that one does not look at

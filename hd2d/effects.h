@@ -156,14 +156,14 @@ public:
     glEnable(GL_BLEND), glDepthMask(GL_FALSE), glColorMaski(1, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
     sheet_->Use(), sheet_->Set("uViewProj", vp), sheet_->Set("uTime", time), sheet_->Set("uRect", rect_), sheet_->Set("uLink", link_), sheet_->Set("uTint", tint_);
     if (fog && hazy) {
-      const float ground = grove_ ? 0 : at.y / kStretch;
+      const float ground = grove_ ? 0 : at.y / g_stretch;
       const int layers = grove_ ? 2 : 3;
       for (int k = 0; k < layers; k++) {
         const float h = ground + (k == 0 ? (grove_ ? 2.2f : 7.0f) : k == 1 ? (grove_ ? 3.4f : 15.0f) : 27.0f), dim = 1 - 0.12f * k;
         const float c[4] = { 0.26f * dim, 0.39f * dim, 0.50f * dim, 0.13f + 0.29f * k };
         const float x0 = at.x - 420, x1 = at.x + 420, z0 = at.z - 420, z1 = at.z + 300;
         const float p[4][2] = { { x0, z0 }, { x0, z1 }, { x1, z1 }, { x1, z0 } };
-        for (int i : { 0, 1, 2, 0, 2, 3 }) Push(faces_, { p[i][0], h * kStretch, p[i][1] }, p[i][0], p[i][1] - h, c);
+        for (int i : { 0, 1, 2, 0, 2, 3 }) Push(faces_, { p[i][0], Up(h, 0), p[i][1] }, p[i][0], p[i][1] - h, c);
       }
       sheet_->Set("uKind", 0.0f), sheet_->Set("uStrength", strength_ * (grove_ ? 0.26f : 0.36f));
       glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA), Flush(faces_);
@@ -177,7 +177,7 @@ public:
       glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA), Flush(faces_), sheet_->Set("uRect", rect_);
     }
     if (hazy && mood_ == kHd2dMood_Village) {  // the haze of a warm morning
-      const float ground = at.y / kStretch;
+      const float ground = at.y / g_stretch;
       Layer(ground + 20, { 0.98f, 0.93f, 0.76f }, 0.17f), Layer(ground + 38, { 0.98f, 0.95f, 0.84f }, 0.47f);
       sheet_->Set("uKind", 0.0f), sheet_->Set("uStrength", strength_ * 0.11f);
       glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA), Flush(faces_);
@@ -195,13 +195,13 @@ public:
       Mist(0);
     }
     if (hazy && mood_ == kHd2dMood_Skull) {  // violet fog between the bones
-      const float ground = at.y / kStretch;
+      const float ground = at.y / g_stretch;
       Layer(ground + 6, { 0.17f, 0.085f, 0.25f }, 0.13f), Layer(ground + 14, { 0.145f, 0.075f, 0.22f }, 0.42f), Layer(ground + 26, { 0.125f, 0.065f, 0.19f }, 0.71f);
       sheet_->Set("uKind", 0.0f), sheet_->Set("uStrength", strength_ * 0.34f);
       glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA), Flush(faces_);
     }
     if (hazy && mood_ == kHd2dMood_Outcasts) {  // stale haze
-      const float ground = at.y / kStretch;
+      const float ground = at.y / g_stretch;
       Layer(ground + 12, { 0.30f, 0.23f, 0.15f }, 0.21f), Layer(ground + 30, { 0.26f, 0.21f, 0.16f }, 0.57f);
       sheet_->Set("uKind", 0.0f), sheet_->Set("uStrength", strength_ * 0.24f);
       glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA), Flush(faces_);
@@ -383,7 +383,7 @@ public:
       s.p = s.p + s.v * dt;
       if (s.kind != 1 && (s.kind < 4 || s.kind == 8 || s.kind == 9) && s.v.y < 0 && s.p.y < g + 1) s.p.y = g + 1, s.v = { s.v.x * 0.45f, -s.v.y * 0.35f, s.v.z * 0.45f };
       const float part = s.old / s.life, a = std::min((1 - part) * 2.5f, 1.0f);
-      const Vec3 at{ s.p.x, s.p.y * kStretch, s.p.z }, was{ s.p.x - s.v.x * 0.022f, (s.p.y - s.v.y * 0.022f) * kStretch, s.p.z - s.v.z * 0.022f };
+      const Vec3 at{ s.p.x, Up(g, s.p.y - g), s.p.z }, was{ s.p.x - s.v.x * 0.022f, Up(g, s.p.y - s.v.y * 0.022f - g), s.p.z - s.v.z * 0.022f };
       if (s.kind == 1) Ember(at, 1 - part, a);
       else if (s.kind == 12) { const float k = 1 + (glow_ - 1) * 0.25f; Box(light_, at, 0, 0, 2, 2, { s.colour.x * k, s.colour.y * k, s.colour.z * k }, 1 - part); }
       else if (s.kind == 11) Box(solid_, at, 0, 0, 2, 2, { 0.72f, 0.76f, 0.82f }, s.colour.x * (1 - part));
@@ -558,7 +558,7 @@ private:
   }
   Vec3 Spot(float x, float y, float h) const {
     const float g = terrain_->GroundAt(x, y);
-    return { x, (g + h) * kStretch, y + g };
+    return { x, Up(g, h), y + g };
   }
   float Edge(float x, float y) const { return std::min(std::min(x - rect_[0], rect_[2] - x), std::min(y - rect_[1], rect_[3] - y)); }
   // Fades at the edge of the area and a little close to Link.
@@ -576,7 +576,7 @@ private:
       even = even && std::fabs(terrain_->GroundAt(x + half * std::cos(k * 0.7854f), y + deep * std::sin(k * 0.7854f)) - g) < 1;
     const float c[4] = { 1.0f * light, 0.80f * light, 0.38f * light, half / 100 }, soft[4] = { c[0], c[1], c[2], -c[3] };
     // It stands on the front of the spot, so what is inside of it is lit as well.
-    const Vec3 low{ x, (g + 0.5f) * kStretch, y + g + deep }, up{ x - 78, (g + high) * kStretch, y + g + deep - 8 };
+    const Vec3 low{ x, Up(g, 0.5f), y + g + deep }, up{ x - 78, Up(g, high), y + g + deep - 8 };
     const float wide = half * 1.4f;
     for (int k : { 0, 1, 2, 0, 2, 3 }) {
       const float side = k == 1 || k == 2 ? wide : -wide;
@@ -584,7 +584,7 @@ private:
       p.x += side;
       Push(faces_, p, p.x - x, k > 1 ? high : 0, even ? c : soft);
       const float z = k > 1 ? -deep : deep;
-      if (even) Push(spots_, { x + (side > 0 ? half : -half), (g + 0.4f) * kStretch, y + g + z }, side > 0 ? half : -half, z, c);
+      if (even) Push(spots_, { x + (side > 0 ? half : -half), Up(g, 0.4f), y + g + z }, side > 0 ? half : -half, z, c);
     }
   }
 
@@ -661,7 +661,7 @@ private:
   void Layer(float h, const Tint &t, float own) {
     const float c[4] = { t.r, t.g, t.b, own }, x0 = at_.x - 420, x1 = at_.x + 420, z0 = at_.z - 420, z1 = at_.z + 300;
     const float p[4][2] = { { x0, z0 }, { x0, z1 }, { x1, z1 }, { x1, z0 } };
-    for (int i : { 0, 1, 2, 0, 2, 3 }) Push(faces_, { p[i][0], h * kStretch, p[i][1] }, p[i][0], p[i][1] - h, c);
+    for (int i : { 0, 1, 2, 0, 2, 3 }) Push(faces_, { p[i][0], Up(h, 0), p[i][1] }, p[i][0], p[i][1] - h, c);
   }
 
   // The windows and the door of the sanctuary shine, and it falls on the steps in front of them.
@@ -676,7 +676,7 @@ private:
       }
     };
     pool(x, foot + 20, 44, 0.75f * calm), pool(x, foot + 12, 24, 0.6f * calm), pool(x - 43, foot + 14, 18, 0.4f * calm), pool(x + 43, foot + 14, 18, 0.4f * calm);
-    auto face = [&](float px, float drawn) { return Vec3{ px, (g + foot - drawn) * kStretch, foot + g + 1 }; };
+    auto face = [&](float px, float drawn) { return Vec3{ px, Up(g, foot - drawn), foot + g + 1 }; };
     for (int side = -1; side < 2; side += 2) {
       const Vec3 p = face(x + 43 * side, 1024 + 73);
       Shine(light_, p, 20, warm, 0.42f * strength_ * calm), Disc(light_, p, 6, core, 0.30f * strength_ * calm);
@@ -771,7 +771,7 @@ private:
   void Clouds() {
     const float kStep = 16, dark = mood_ == kHd2dMood_DarkPeak;
     const int x0 = (int)std::floor((at_.x - 330) / kStep), x1 = (int)std::ceil((at_.x + 330) / kStep), kRows = 44;
-    const int y0 = (int)std::floor((at_.z - at_.y / kStretch - 420) / kStep);
+    const int y0 = (int)std::floor((at_.z - at_.y / g_stretch - 420) / kStep);
     struct Point { float h, edge; int kind; };
     std::vector<Point> grid((x1 - x0 + 1) * (kRows + 1));
     for (int y = 0; y <= kRows; y++)
@@ -851,7 +851,7 @@ private:
         return 0;
       };
       const float g = terrain_->GroundAt(x, y), a = strength_ * std::min(Edge(x, y) / 24, 1.0f);
-      const Vec3 p{ x, (g + 64 + 5 * std::sin(time_ * 0.6f + i)) * kStretch, y + g }, low = Nearer(Spot(x, y, 0.8f), 18);
+      const Vec3 p{ x, Up(g, 64 + 5 * std::sin(time_ * 0.6f + i)), y + g }, low = Nearer(Spot(x, y, 0.8f), 18);
       const bool ground = !terrain_->DepthAt(x, y);
       for (int py = -12; py < 13; py++)
         for (int px = -16; px < 17; px++) {
@@ -924,7 +924,7 @@ private:
       Place(i + 2300, turn, &x, &y);
       if (!terrain_->DepthAt(x, y) && i % 5) continue;
       const float g = terrain_->GroundAt(x, y), a = strength_ * std::min(std::max(Edge(x, y) / 24, 0.0f), 1.0f) * std::min(part * 8, 1.0f) * std::min((1 - part) * 3, 1.0f) * (0.7f + 0.3f * std::sin(time_ * 11 + own));
-      Ember({ x + 11 * std::sin(old * 1.1f + own) + 6 * old, (g + 3 + 19 * old) * kStretch, y + g + 4 * std::sin(old * 0.9f + own) }, 1 - part, a);
+      Ember({ x + 11 * std::sin(old * 1.1f + own) + 6 * old, Up(g, 3 + 19 * old), y + g + 4 * std::sin(old * 0.9f + own) }, 1 - part, a);
     }
   }
 
@@ -941,7 +941,7 @@ private:
         bool found = false;
         for (int k = 0; k < 8 && !found; k++) {
           x = 1560 + 2500 * Noise(n + 2600, k * 2), y = 40 + 960 * Noise(n + 2600, k * 2 + 1);
-          if (std::fabs(x - at_.x) > 330 || std::fabs(y + at_.y / kStretch - at_.z) > 330) { found = true; continue; }  // out of sight anyway
+          if (std::fabs(x - at_.x) > 330 || std::fabs(y + at_.y / g_stretch - at_.z) > 330) { found = true; continue; }  // out of sight anyway
           float top;
           const float g = terrain_->GroundAt(x, y);
           found = !terrain_->DepthAt(x, y) && g > -100;
@@ -952,7 +952,7 @@ private:
         }
         if (!found) continue;
       }
-      if (Edge(x, y) < 0 || std::fabs(x - at_.x) > 330 || std::fabs(y + at_.y / kStretch - at_.z) > 330) continue;
+      if (Edge(x, y) < 0 || std::fabs(x - at_.x) > 330 || std::fabs(y + at_.y / g_stretch - at_.z) > 330) continue;
       const float beat = 0.75f + 0.25f * std::sin(time_ * 1.7f + n * 2.1f), a = strength_ * beat;
       const Vec3 g = Spot(x, y, 0.7f);
       Shine(light_, Nearer(g, 20), stump ? 15 : 11, { 0.85f, 0.22f, 0.03f }, 0.42f * a);
@@ -982,7 +982,7 @@ private:
   // A violet spell lies over the tower: its light on the ground and sparks that go around it.
   void DarkTower() {
     const float cx = 2304, cy = 120;
-    if (std::fabs(cx - at_.x) > 520 || cy + 420 < at_.z - at_.y / kStretch - 200) return;
+    if (std::fabs(cx - at_.x) > 520 || cy + 420 < at_.z - at_.y / g_stretch - 200) return;
     const float base = terrain_->GroundAt(cx, 215), calm = 0.8f + 0.2f * std::sin(time_ * 1.1f);
     const Tint ring{ 0.50f, 0.10f, 0.90f }, core{ 0.90f * glow_, 0.62f * glow_, 1.0f * glow_ };
     for (int i = 0; i < 64; i++) {
@@ -1012,7 +1012,7 @@ private:
         const float kLife = 0.9f, t = time_ / kLife + Noise(i, 311);
         const uint32_t turn = (uint32_t)std::floor(t);
         const float part = t - turn, up = 52 * Noise(i, turn + 313);
-        const Vec3 p{ cx + 74 * (Noise(i, turn + 312) - 0.5f) * (1 + 0.5f * part), (g + (i & 1 ? up * (1 - part * part) : up + 10 * part)) * kStretch, foot + g + 6 + 10 * part };
+        const Vec3 p{ cx + 74 * (Noise(i, turn + 312) - 0.5f) * (1 + 0.5f * part), Up(g, (i & 1 ? up * (1 - part * part) : up + 10 * part)), foot + g + 6 + 10 * part };
         const int r = i & 1 ? 1 + i % 3 : 5 + (int)(9 * part);
         const float light = i & 1 ? 0.10f + 0.10f * Noise(i, 314) : 0.30f + 0.12f * Noise(i, 314), a = strength_ * much * (i & 1 ? 1.0f : 0.85f * (1 - part));
         if (i & 1) Box(solid_, p, -r, -r, r, r, { light * glow_, light * 0.85f * glow_, light * 0.55f * glow_ }, a);
@@ -1024,7 +1024,7 @@ private:
     }
     for (int side = -1; side < 2 && opened < 0.5f; side += 2) {  // the eyes
       const float drawn = 331;
-      const Vec3 p{ cx + side * 16.0f, (g + foot - drawn) * kStretch, foot + g + 3 };
+      const Vec3 p{ cx + side * 16.0f, Up(g, foot - drawn), foot + g + 3 };
       Shine(light_, p, 13, { 0.95f, 0.16f, 0.02f }, 0.75f * strength_ * beat);
       Box(light_, p, -2, -1, 2, 1, { 1.0f * glow_, 0.55f * glow_, 0.12f * glow_ }, strength_ * beat);
     }
@@ -1048,7 +1048,7 @@ private:
     const uint32_t turn = (uint32_t)std::floor(time_ / 11);
     for (int n = 0; n < 6; n++) {
       float x = at_.x + 460 * (Noise(turn, 311 + n) - 0.5f);
-      const float y = at_.z - at_.y / kStretch - 40 - 210 * Noise(turn, 331 + n);
+      const float y = at_.z - at_.y / g_stretch - 40 - 210 * Noise(turn, 331 + n);
       if (y > 512 || Edge(x, y) < 0 || terrain_->DepthAt(x, y) != 1 || terrain_->DepthEdge(x, y) < 0.8f) continue;
       const Vec3 g = Spot(x, y, 6);
       int u = 0, v = 62;
@@ -1259,7 +1259,7 @@ private:
       const float part = !leaps ? 0 : f.state == 1 ? std::min(now / kJump, 1.0f) : 1 - std::min(now / kJump, 1.0f);
       const float x = f.x + (f.wx - f.x) * part, y = f.y + (f.wy - f.y) * part;
       const float g = terrain_->GroundAt(f.x, f.y) * (1 - part) + terrain_->GroundAt(f.wx, f.wy) * part;
-      const Vec3 p{ x, (g + 3 + 15 * std::sin(part * 3.1416f)) * kStretch, y + g };
+      const Vec3 p{ x, Up(g, 3 + 15 * std::sin(part * 3.1416f)), y + g };
       const Vec3 q = Nearer(p, 3);
       if (!leaps) Box(solid_, Nearer(Spot(f.x, f.y, 0.5f), 1.5f), -5, -1, 6, 1, { 0.02f, 0.05f, 0.02f }, 0.35f * a);
       const bool croaks = !leaps && std::fmod(time_ * 0.31f + i * 0.37f, 1.0f) < 0.22f && (int)(time_ * 7) % 2;
@@ -1326,7 +1326,7 @@ private:
       Place(i + 2600, turn, &x, &y);
       x += 190 * (part - 0.5f);
       const float g = terrain_->GroundAt(x, y), own = 6.28f * Noise(i, turn + 433), high = 1.5f + 9 * Noise(i, turn + 434), a = strength_ * std::min(std::max(Edge(x, y) / 24, 0.0f), 1.0f) * std::min(strong, 1.0f) * std::sin(part * 3.1416f) * 0.55f;
-      for (int k = 0; k < 8; k++) Box(solid_, { x - 6 * k, (g + high + 1.8f * std::sin((x - 6 * k) * 0.05f + own)) * kStretch, y + g }, -6, 0, 0, 1 + (k < 3 && i % 3 == 0), pale, a * (1 - k / 8.0f));
+      for (int k = 0; k < 8; k++) Box(solid_, { x - 6 * k, Up(g, high + 1.8f * std::sin((x - 6 * k) * 0.05f + own)), y + g }, -6, 0, 0, 1 + (k < 3 && i % 3 == 0), pale, a * (1 - k / 8.0f));
     }
     for (int i = 0; i < 90; i++) {  // and single grains
       const float kLife = 1.5f, t = time_ / kLife + Noise(i, 441);
@@ -1386,13 +1386,13 @@ private:
     const float sx = devil_x_, sy = devil_y_, g = terrain_->GroundAt(sx, sy);
     const float way = turn & 1 ? 1.0f : -1.0f, x = sx + way * 10 * old + 6 * std::sin(now * 1.3f), y = sy + 9 * std::sin(now * 0.9f);
     const float a = strength_ * std::min(std::min(now, kLife - now) * 0.8f, 1.0f);
-    for (int k = 0; k < 9; k++) Disc(solid_, { x + 8 * std::sin(now * 5 + k * 2.1f), (g + 1 + 2.0f * (k % 3)) * kStretch, y + g + 5 * std::cos(now * 5 + k * 2.1f) }, 4 + k % 3, { 0.78f, 0.68f, 0.40f }, 0.22f * a);
+    for (int k = 0; k < 9; k++) Disc(solid_, { x + 8 * std::sin(now * 5 + k * 2.1f), Up(g, 1 + 2.0f * (k % 3)), y + g + 5 * std::cos(now * 5 + k * 2.1f) }, 4 + k % 3, { 0.78f, 0.68f, 0.40f }, 0.22f * a);
     for (int k = 0; k < 260; k++) {
       const float rise = std::fmod(now * (0.35f + 0.25f * Noise(k, 463)) + Noise(k, 464), 1.0f), h = 56 * rise, r = (2 + 11 * rise * rise + 2.5f * rise) * (0.8f + 0.4f * Noise(k, 465));
       const float angle = now * (9.5f - 4 * rise) + 6.28f * Noise(k, 466), lean = 4 * rise * std::sin(now * 2.1f + rise * 3);
       const float back = std::sin(angle);
       const Tint c = back < 0 ? Tint{ 0.66f, 0.56f, 0.31f } : Tint{ 0.90f, 0.81f, 0.52f };
-      Box(solid_, { x + lean + r * std::cos(angle), (g + 1 + h) * kStretch, y + g + 0.6f * r * back }, -1, 0, 2 + k % 2, 1 + (k % 3 == 0), c, a * std::min((1 - rise) * 3, 1.0f) * 0.92f);
+      Box(solid_, { x + lean + r * std::cos(angle), Up(g, 1 + h), y + g + 0.6f * r * back }, -1, 0, 2 + k % 2, 1 + (k % 3 == 0), c, a * std::min((1 - rise) * 3, 1.0f) * 0.92f);
     }
   }
 
@@ -1414,7 +1414,7 @@ private:
     const float x = weed_x_ + 46 * (now - kLife / 2), y = weed_y_ + 3 * std::sin(now * 1.1f), g = terrain_->GroundAt(x, y), a = strength_ * std::min(std::max(Edge(x, y) / 16, 0.0f), 1.0f) * std::min(std::min(now, kLife - now) * 2, 1.0f);
     const float hop = 9 * std::fabs(std::sin(now * 3.1f)) * (0.5f + 0.5f * std::sin(now * 0.9f)), spin = now * 6.5f;
     Box(solid_, Spot(x, y, 0.6f), -6, -1, 6, 1, { 0.12f, 0.09f, 0.03f }, 0.4f * a);
-    const Vec3 p{ x, (g + 7 + hop) * kStretch, y + g + 1 };
+    const Vec3 p{ x, Up(g, 7 + hop), y + g + 1 };
     for (int py = -7; py < 7; py++)
       for (int px = -7; px < 7; px++) {
         const float u = px + 0.5f, v = py + 0.5f, r = std::sqrt(u * u + v * v), w = std::atan2(v, u) + spin;
@@ -1628,7 +1628,7 @@ if (Edge(px, py) < 10 || terrain_->TopAt(px, py, &top) || terrain_->TopAt(px, py
         const float x = 512 + (back ? -1 : 1) * (1000 * (part - 0.5f) - 21 * k), y = 1700 + 640 * Noise(i, turn + 662) + 13 * (k % 2) + 5 * k, a = strength_ * std::min(std::max(Edge(x, y) / 24, 0.0f), 1.0f);
         const float g = terrain_->GroundAt(x, y);
         Box(solid_, Spot(x, y, 0.6f), -4, 0, 4, 1, { 0.04f, 0.03f, 0.02f }, 0.28f * a);
-        draw({ x, (g + 88 + 4 * std::sin(time_ * 1.6f + k * 2)) * kStretch, y + g }, true, back, std::sin(time_ * 1.3f + k) > 0.6f ? 1 : (int)(time_ * 8 + k * 0.7f) & 1, a);
+        draw({ x, Up(g, 88 + 4 * std::sin(time_ * 1.6f + k * 2)), y + g }, true, back, std::sin(time_ * 1.3f + k) > 0.6f ? 1 : (int)(time_ * 8 + k * 0.7f) & 1, a);
       }
     }
   }
@@ -1661,7 +1661,7 @@ if (Edge(px, py) < 10 || terrain_->TopAt(px, py, &top) || terrain_->TopAt(px, py
     float x = 0, y = 0;
     bool found = false;
     for (int k = 0; k < 30 && !found; k++) {
-      x = at_.x + 300 * (Noise(bolts_, 681 + k * 2) - 0.5f), y = at_.z - at_.y / kStretch - 130 + 210 * Noise(bolts_, 682 + k * 2);
+      x = at_.x + 300 * (Noise(bolts_, 681 + k * 2) - 0.5f), y = at_.z - at_.y / g_stretch - 130 + 210 * Noise(bolts_, 682 + k * 2);
       const float dx = x - link_.x, dy = y - link_y_;
       found = dx * dx + dy * dy > 80 * 80 && Edge(x, y) > 12 && terrain_->WaterAt(x, y);
     }
@@ -1814,7 +1814,7 @@ if (Edge(px, py) < 10 || terrain_->TopAt(px, py, &top) || terrain_->TopAt(px, py
         const float x = 1264 + (back ? -1 : 1) * (620 * (part - 0.5f) - 17 * k), y = 2700 + 230 * Noise(i, turn + 194) + 11 * k + 26 * std::sin(part * 4 + i);
         const float a = strength_ * std::min(std::max(Edge(x, y) / 24, 0.0f), 1.0f);
         const float g = terrain_->GroundAt(x, y);
-        const Vec3 p{ x, (g + 78 + 4 * std::sin(time_ * 2 + k * 2 + i)) * kStretch, y + g };
+        const Vec3 p{ x, Up(g, 78 + 4 * std::sin(time_ * 2 + k * 2 + i)), y + g };
         Box(solid_, Spot(x, y, 0.6f), -3, 0, 3, 1, { 0.02f, 0.08f, 0.03f }, 0.25f * a);
         const bool glides = std::sin(time_ * 1.6f + k + i * 2) > 0.6f;
         draw(p, i + k * (i & 2), true, back, glides ? 1 : (int)(time_ * 11 + k * 0.7f) & 1, a);
@@ -1833,7 +1833,7 @@ if (Edge(px, py) < 10 || terrain_->TopAt(px, py, &top) || terrain_->TopAt(px, py
       const uint32_t turn = (uint32_t)std::floor(t);
       const float part = t - turn, angle = 6.28f * Noise(i, turn + 201) + 2.2f * part, r = 5 + 38 * part;
       const float g = terrain_->GroundAt(cx, cy + 12), y = cy + 0.6f * r * std::sin(angle);
-      const Vec3 p{ cx + r * std::cos(angle), (g + 14 + 58 * part + 2.5f * std::sin(time_ * 2.6f + i * 2)) * kStretch, y + g };
+      const Vec3 p{ cx + r * std::cos(angle), Up(g, 14 + 58 * part + 2.5f * std::sin(time_ * 2.6f + i * 2)), y + g };
       const float a = strength_ * std::min(part * 7, 1.0f) * std::min((1 - part) * 2.5f, 1.0f);
       const Tint c = kTints[(turn + i) & 3];
       Shine(light_, p, 9, c, 0.28f * a);

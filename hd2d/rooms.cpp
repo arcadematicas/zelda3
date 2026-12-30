@@ -6,6 +6,8 @@
 #include "hd2d/terrain.h"
 
 #include <algorithm>
+#include <map>
+#include <set>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -19,8 +21,10 @@ const float kLeanOut = 0.4f;    // of the walls at the sides
 const float kBorder = 9;        // height of the southern border
 const uint16_t kSkyWord = 0x18c9;
 
+constexpr float kStairsOwn = 1e-4f;  // marks the steps of a flight, too little to change its height
 bool WallType(uint8_t a) { return a == 0x01 || a == 0x04 || (a >= 0x18 && a <= 0x1b); }
 bool Ledge(uint8_t a) { return a >= 0x28 && a <= 0x2f; }
+bool Track(uint8_t a) { return a >= 0xb0 && a <= 0xbe; }  // the rails a platform rides on, over the abyss
 bool Passage(uint8_t a) { return (a >= 0x80 && a <= 0xbf) || a >= 0xf0 || (a >= 0x30 && a <= 0x39) || a == 0x5e || a == 0x5f; }
 bool Slope(uint8_t a) { return a >= 0x10 && a <= 0x13; }
 bool Steps(uint8_t a) { return a == 0x1d || a == 0x1e || a == 0x1f || a == 0x22 || (a >= 0x3d && a <= 0x3f); }
@@ -75,7 +79,7 @@ void RoomPlan::Make(const uint16_t *words, const uint8_t *attr, const uint8_t *l
   for (int i = 0; i < kN * kN; i++) {
     const int x = i % kN, y = i / kN;
     const uint8_t a = at(x, y);
-    kind[i] = a == kHd2dAttr_Rock ? kOut : a == 1 && word(x, y) == word(out_x + (x & 3), out_y + (y & 1)) ? kOut : WallType(a) || Ledge(a) ? kWall : Passage(a) ? kDoor : Thing(a) ? kThing : Steps(a) ? kSteps : Slope(a) ? kSlope : kFloor;
+    kind[i] = a == kHd2dAttr_Rock ? kOut : a == 1 && word(x, y) == word(out_x + (x & 3), out_y + (y & 1)) ? kOut : WallType(a) || Ledge(a) ? kWall : Track(a) ? kFloor : Passage(a) ? kDoor : Thing(a) ? kThing : Steps(a) ? kSteps : Slope(a) ? kSlope : kFloor;
   }
   // The two balconies of Agahnim: around them is the open sky, which counts as floor.
   int sky_cells = 0;
@@ -175,8 +179,13 @@ void RoomPlan::Make(const uint16_t *words, const uint8_t *attr, const uint8_t *l
     while (in(x - left, y) && kind[i - left] == kThing) left++;
     while (in(x + right, y) && kind[i + right] == kThing) right++;
     if ((!in(x - left, y) || kind[i - left] != kFloor) && (!in(x + right, y) || kind[i + right] != kFloor)) continue;
-    if (wide < 5 && rows < 5 && in(x + wide, y + rows) && kind[i + wide] == kThing && kind[i + rows * kN] == kThing)
+    if (wide < 5 && rows < 5 && in(x + wide, y + rows) && kind[i + wide] == kThing && kind[i + rows * kN] == kThing) {
+      // A statue is plain stone inside. A block with anything else in it is a piece of wall beside pots or pillars.
+      bool stone = true;
+      for (int k = 0; k < wide * rows; k++) stone &= at(x + k % wide, y + k / wide) == 0x01;
+      if (stone)
       for (int k = 0; k < wide * rows; k++) inner.push_back(i + k % wide + k / wide * kN);
+    }
   }
   for (int i : inner) kind[i] = kThing;
   // Windows, shelves and the like in a wall.
@@ -300,18 +309,70 @@ void RoomPlan::Make(const uint16_t *words, const uint8_t *attr, const uint8_t *l
   areas = 0;
   auto open = [&](int i) { return kind[i] == kFloor || kind[i] == kSlope; };
   std::vector<int> queue;
+  // A railed pit with a ledge in the walls around it is a shaft of its own, also where a gap in the rail lets one fall in
+  // from the floor beside it. Counted with that floor, it would be as high up as that.
+  auto pit = [&](int i) { return open(i) && at(i % kN, i / kN) == 0x20; };
+  std::vector<uint8_t> shaft(kN * kN, 0), seen(kN * kN, 0);
   for (int i = 0; i < kN * kN; i++) {
-    if (!open(i) || area[i] >= 0) continue;
-    queue.assign(1, i), area[i] = areas;
-    for (size_t q = 0; q < queue.size(); q++) {
-      const int x = queue[q] % kN, y = queue[q] / kN;
+    if (!pit(i) || seen[i]) continue;
+    queue.assign(1, i), seen[i] = 1;
+    bool walled = false, door = false;  // a door in the wall would be torn where the wall goes down below it
+    int open_edge = 0, rail_edge = 0;  // where it borders on floor, and on a rail or the like
+    for (size_t q = 0; q < queue.size(); q++)
       for (int k = 0; k < 4; k++) {
-        const int nx = x + (k == 0) - (k == 1), ny = y + (k == 2) - (k == 3);
-        if (in(nx, ny) && open(ny * kN + nx) && low[ny * kN + nx] == low[i] && area[ny * kN + nx] < 0) area[ny * kN + nx] = areas, queue.push_back(ny * kN + nx);
+        const int dx = (k == 0) - (k == 1), dy = (k == 2) - (k == 3), x = queue[q] % kN, y = queue[q] / kN;
+        const int nx = x + dx, ny = y + dy;
+        if (!in(nx, ny)) continue;
+        if (pit(ny * kN + nx)) {
+          if (!seen[ny * kN + nx]) seen[ny * kN + nx] = 1, queue.push_back(ny * kN + nx);
+          continue;
+        }
+        open_edge += open(ny * kN + nx), rail_edge += kind[ny * kN + nx] == kThing;
+        for (int n = 1; n <= 3 && in(x + n * dx, y + n * dy) && kind[(y + n * dy) * kN + x + n * dx] == kWall; n++) walled |= Ledge(at(x + n * dx, y + n * dy));
+        if (in(nx, ny) && kind[ny * kN + nx] == kWall)
+          for (int way = -1; way <= 1; way += 2)  // along this wall, a little beyond the pit's end too
+            for (int n = 1; n <= 4; n++) {
+              const int cx = nx + way * n * (dy != 0), cy = ny + way * n * (dx != 0);
+              if (!in(cx, cy) || (kind[cy * kN + cx] != kWall && kind[cy * kN + cx] != kDoor)) break;
+              door |= kind[cy * kN + cx] == kDoor;
+            }
       }
-    }
-    areas++;
+    if (walled && !door && open_edge <= 8 && open_edge < rail_edge)  // a gap in the rail, not an open edge
+      for (int c : queue) shaft[c] = 1;
   }
+  // Single steps within a room: walking north they go up (1d) or down (3d). Each is a pair of the cells above and
+  // below them, the higher one first.
+  std::vector<std::pair<int, int>> flights;
+  for (int i = kN; i < kN * kN; i++) {
+    if (kind[i] != kSteps || kind[i - kN] == kSteps) continue;
+    int end = i, way = 0;
+    for (; end < kN * kN && kind[end] == kSteps; end += kN) {
+      const int a = at(end % kN, end / kN);
+      if (a == 0x1d || a == 0x3d) way = a;
+    }
+    if (way && end < kN * kN && open(i - kN) && open(end)) flights.push_back(way == 0x1d ? std::make_pair(i - kN, end) : std::make_pair(end, i - kN));
+  }
+  // Where both ends of such steps are one floor, only because the pits around count as floor, the pits are taken out.
+  bool apart = false;
+  auto flood = [&] {
+    area.assign(kN * kN, -1);
+    areas = 0;
+    for (int i = 0; i < kN * kN; i++) {
+      if (!open(i) || area[i] >= 0) continue;
+      queue.assign(1, i), area[i] = areas;
+      for (size_t q = 0; q < queue.size(); q++) {
+        const int x = queue[q] % kN, y = queue[q] / kN;
+        for (int k = 0; k < 4; k++) {
+          const int nx = x + (k == 0) - (k == 1), ny = y + (k == 2) - (k == 3);
+          if (in(nx, ny) && open(ny * kN + nx) && low[ny * kN + nx] == low[i] && shaft[ny * kN + nx] == shaft[i] && (!apart || pit(ny * kN + nx) == pit(i)) && area[ny * kN + nx] < 0) area[ny * kN + nx] = areas, queue.push_back(ny * kN + nx);
+        }
+      }
+      areas++;
+    }
+  };
+  flood();
+  for (const auto &f : flights) apart |= area[f.first] == area[f.second];
+  if (apart) flood();
   // A floor behind a ledge of n cells lies n cells lower.
   std::vector<std::vector<int>> votes(areas, std::vector<int>(8, 0));
   std::vector<std::vector<int>> firm(votes);  // the same without the edges of an abyss
@@ -457,6 +518,17 @@ void RoomPlan::Make(const uint16_t *words, const uint8_t *attr, const uint8_t *l
     if (sunken(p.first) && !sunken(p.second)) upper[p.first] = 1;
   for (const auto &p : beside)  // a bridge with rails across it
     if (sunken(p.first) && !sunken(p.second) && size_of[p.second] > 16) upper[p.first] = 1;
+  // Part of a sunken floor that a rail fences off lies as low as the rest of it.
+  for (int i = 0; i < kN * kN; i++) {
+    if (area[i] < 0 || !sunken(area[i]) || upper[area[i]]) continue;
+    if (std::any_of(stairs.begin(), stairs.end(), [&](const auto &p) { return p.first == area[i]; })) continue;  // steps lead up to it
+    for (int k = 0; k < 4; k++) {
+      const int dx = (k == 0) - (k == 1), dy = (k == 2) - (k == 3), x = i % kN + 2 * dx, y = i / kN + 2 * dy;
+      if (!in(x, y) || kind[i + dy * kN + dx] != kThing || at(x - dx, y - dy) != 0x02) continue;
+      const int other = area[y * kN + x];
+      if (other >= 0 && other != area[i] && sunken(other) && upper[other] && ledge[other] == ledge[area[i]]) upper[area[i]] = 1;
+    }
+  }
   for (int i = 0; i < areas; i++)
     if (sunken(i) && upper[i]) drop[i] = ledge[i];
   // All of a cave can lie behind such a ledge, with nothing above it. Then its floor is the lower one too.
@@ -551,6 +623,13 @@ void RoomPlan::Make(const uint16_t *words, const uint8_t *attr, const uint8_t *l
   // A bit of floor behind furniture lies as low as the floor in front of it.
   for (const auto &p : beside)
     if (size[p.first] <= 16 && size[p.second] > 16 && drop[p.first] < drop[p.second]) drop[p.first] = drop[p.second], ledge[p.first] = ledge[p.second], bank[p.first] = bank[p.second];
+  if (apart) {  // then the steps alone say which floor is higher: all are up, save those at the foot of steps
+    for (int i = 0; i < areas; i++) drop[i] = 0;
+    for (const auto &f : flights) drop[area[f.second]] = 3;
+    for (int i = 0; i < kN * kN; i++)
+      if (area[i] >= 0 && pit(i)) drop[area[i]] = 3;
+    if (getenv("PLAN")) for (const auto &f : flights) fprintf(stderr, "flight up %d,%d (%d) down %d,%d (%d)\n", f.first % kN, f.first / kN, area[f.first], f.second % kN, f.second / kN, area[f.second]);
+  }
 }
 
 int RoomPlan::GroupAt(int x, int y, int far) const {
@@ -611,6 +690,20 @@ void Terrain::BuildRoom(const Hd2dScene &s) {
       verts_.insert(verts_.end(), rows[layer][y].begin(), rows[layer][y].end());
       row_start_[layer + 1].push_back((int)verts_.size());
     }
+  }
+  // Floor and walls may be drawn higher than built, see the wall angle in the settings. Things keep their shape.
+  for (size_t i = 0; i + 2 < verts_.size(); i += 3) {
+    const float m = verts_[i].material;
+    if (verts_[i].own == 0 && (m < 0 || (m >= kMatObject && m < kMatSprite))) KeepShape(&verts_[i], 3);
+  }
+}
+
+// One ground for each triangle, or a rail at the edge of a bridge would be torn down to the floor below: the higher one.
+void Terrain::KeepShape(Vertex *v, size_t count) const {
+  for (size_t i = 0; i + 2 < count; i += 3) {
+    float under = -1e9f;
+    for (size_t k = i; k < i + 3; k++) under = std::max(under, GroundAt(v[k].x, v[k].z - GroundAt(v[k].x, v[k].z)));
+    for (size_t k = i; k < i + 3; k++) v[k].own = v[k].y - under;
   }
 }
 
@@ -859,7 +952,7 @@ void Terrain::PressTubs(std::vector<Vertex> *out, const Vertex *begin, const Ver
             if ((da > 0.001f && db < -0.001f) || (da < -0.001f && db > 0.001f)) {
               Vertex c = a;
               const float f = da / (da - db);
-              for (float Vertex::*m : { &Vertex::x, &Vertex::y, &Vertex::z, &Vertex::u, &Vertex::v, &Vertex::nx, &Vertex::ny, &Vertex::nz }) c.*m += (b.*m - a.*m) * f;
+              for (float Vertex::*m : { &Vertex::x, &Vertex::y, &Vertex::z, &Vertex::u, &Vertex::v, &Vertex::nx, &Vertex::ny, &Vertex::nz, &Vertex::own }) c.*m += (b.*m - a.*m) * f;
               half[0].push_back(c), half[1].push_back(c);
             }
           }
@@ -1535,11 +1628,20 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
       if (attr_[cell(x + dx * d, y + dy * d)] >= 0xf0) return false;
     return true;
   };
+  // Where doorways and flights of steps are built. The height map also shows the parts of a room that Link is not in,
+  // and what is built there has to be there as well.
+  const bool all_parts = Hd2dHeightMap() && s.indoors;
+  bool every = false;  // first the part that Link is in, then the others
+  auto built = [&](int x, int y) { return every ? in(x, y) && area[y * N + x] >= 0 : is_in(x, y); };
   auto steps = [&](int x, int y) { const int a = in(x, y) ? attr_[cell(x, y)] : 0; return (a >= 0x30 && a <= 0x3f) || a == 0x5e || a == 0x5f; };
-  for (int way = 0; way < 3; way++) {  // north, west, east: the wall in the south is seen from behind
-    const int dx = way == 1 ? -1 : way == 2, dy = way == 0 ? -1 : 0, ax = dy ? 1 : 0, ay = dx ? 1 : 0;
+  // North, west, east, south. Without the height map the wall in the south is only seen from behind and stays whole.
+  // A doorway between two parts is seen from both of them, and only one hollow can be pressed there: the first one.
+  for (int pass = 0; pass < (all_parts ? 2 : 1); pass++)
+  for (int way = 0; way < (all_parts ? 4 : 3); way++) {
+    every = pass == 1;
+    const int dx = way == 1 ? -1 : way == 2, dy = way == 0 ? -1 : way == 3, ax = dy ? 1 : 0, ay = dx ? 1 : 0;
     auto mouth = [&](int x, int y) {  // the first cell of a doorway, seen from the floor before it
-      return in(x, y) && in(x - dx, y - dy) && is_in(x - dx, y - dy) && !plan.blank[(y - dy) * N + x - dx] && kind(x - dx, y - dy) != RoomPlan::kDoor && (attr_[cell(x, y)] != 0 || steps(x + dx, y + dy)) && open_door(x, y, dx, dy);
+      return in(x, y) && in(x - dx, y - dy) && built(x - dx, y - dy) && !plan.blank[(y - dy) * N + x - dx] && kind(x - dx, y - dy) != RoomPlan::kDoor && (attr_[cell(x, y)] != 0 || steps(x + dx, y + dy)) && open_door(x, y, dx, dy);
     };
     for (int y = 0; y < N; y++)
       for (int x = 0; x < N; x++) {
@@ -1552,7 +1654,7 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
         if (open_floor(x - ax, y - ay) || open_floor(x + ax * n, y + ay * n)) continue;
         // Before a door there is room to walk up to it, not only the other side of a doorway.
         bool before = true;
-        for (int d = 1; d <= 3; d++) before &= in(x - dx * d, y - dy * d) && is_in(x - dx * d, y - dy * d) && kind(x - dx * d, y - dy * d) != RoomPlan::kWall && kind(x - dx * d, y - dy * d) != RoomPlan::kOut;
+        for (int d = 1; d <= 3; d++) before &= in(x - dx * d, y - dy * d) && built(x - dx * d, y - dy * d) && kind(x - dx * d, y - dy * d) != RoomPlan::kWall && kind(x - dx * d, y - dy * d) != RoomPlan::kOut;
         if (!before) continue;
         // A flight of stairs that only ends under a gable is no doorway, its steps are built by themselves.
         const int first = attr_[cell(x, y)];
@@ -1568,14 +1670,22 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
       const int back = dx && y >= 0 ? s.words[cell(x + 2 * dx, y)] & 0x3ff : 0;
       const float lintel = back == 0xb3 ? 20 : 16;
       AddTub(way == 1 ? X + kCell : X, way == 0 ? Y + kCell : Y, L, (float)dx, (float)dy, stairs, tile == 0x9d || tile == 0xb6 || tile == 0xb9, lintel);
+      if (pass == 1 || way == 3) {  // (the frames of two doors side by side may touch, their openings never do)
+        const Tub &t = tubs_.back();
+        bool taken = false;
+        for (size_t k = 0; k + 1 < tubs_.size(); k++)
+          taken |= t.u0 + 8 < tubs_[k].u1 - 8 && tubs_[k].u0 + 8 < t.u1 - 8 && t.v0 + 4 < tubs_[k].v1 - 4 && tubs_[k].v0 + 4 < t.v1 - 4;
+        if (taken) tubs_.pop_back();
+      }
       }
   }
   // The straight two-tile stair has three rows on the wall and a fourth painted
   // on the landing. Fold that last row up into the bottom step as well. It is told
   // by its drawing: whether its rails count as steps or as furniture differs from
   // room to room. Water stairs and ladders end in other tiles.
+  every = all_parts;
   auto flight = [&](int x, int y) {
-    if (x < 1 || x + 2 >= N || y + 3 >= N || !inside[y * N + x]) return false;
+    if (x < 1 || x + 2 >= N || y + 3 >= N || !built(x, y)) return false;
     for (int r = 0; r < 4; r++)
       for (int c = 0; c < 2; c++)
         if ((s.words[cell(x + c, y + r)] & 0xc3ff) != 0x004e + r * 16 + c * 0x4000) return false;
@@ -1583,6 +1693,7 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
   };
   auto draw_flight = [&](float x, float y, float top, bool reversed) {
     const float z = y + top, run = reversed ? 56 : 12, drop = 24;
+    const size_t first = verts_.size();
     const int dir = reversed ? -1 : 1;
     auto strip = [&](float left, float width, float h, float end, float d, float back, float v, float last) {
       const float len = std::hypot(h - end, d - back);
@@ -1614,11 +1725,15 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
         verts_.insert(verts_.end(), {edge(0, 0), edge(drop - 3, run + 1), edge(0, 3)});
       }
     }
+    for (size_t i = first; i < verts_.size(); i++) verts_[i].own = kStairsOwn;  // the height map keeps them, they grow with the walls
   };
   // Bridges: where the lower floor goes on below the upper one. There is no slope there but a thin edge, and below it one sees through.
   std::vector<uint8_t> hollow(N * N, 0), cut_slope(N * N, 0);  // cut_slope: beside its edge the slope is lower than the upper floor
   std::vector<float> bottom(N * N, 0);
   std::vector<int> bottom_cell(N * N, 0);  // where in the texture its drawing is
+  std::vector<uint8_t> span(N * N, 0);       // all cells of a bridge, its rails and its masonry too
+  std::vector<float> span_high(N * N, 0), span_low(N * N, 0);
+  std::vector<int> span_cell(N * N, 0);      // where the drawing of the floor below them is
   {
     std::vector<uint8_t> seen(N * N, 0);
     std::unordered_map<int, int> known;
@@ -1639,9 +1754,7 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
       }
       if (getenv("PLAN")) fprintf(stderr, "bridge at %d,%d: %d cells, floor %g below %g\n", i % N, i / N, (int)piece.size(), low, high);
       if (low > 0 || high < low + 2 * kCell) continue;
-      for (int c : piece) {
-        room_under_[cell(c % N, c / N)] = low;
-        if (!inside[c] || (!flank[c] && north[c] < low + 2 * kCell)) continue;
+      auto spare = [&](int c) {  // a place in the texture for the drawing of the floor below this cell
         auto it = known.find(room.under[c]);
         if (it == known.end()) {
           const int used = (int)known.size() % w_;
@@ -1650,7 +1763,26 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
           spare_[at] = { room.under[c], 0, SpareCell::kWhole };
           it = known.insert({ room.under[c], w_ * h_ + at }).first;
         }
-        hollow[c] = 1, bottom[c] = low, bottom_cell[c] = it->second;
+        return it->second;
+      };
+      for (int c : piece) span[c] = 1, span_high[c] = high, span_low[c] = low, span_cell[c] = spare(c);
+      // In the rows where the way goes on over solid ground, the game has tiles below that are never seen. The floor there
+      // gets the drawing from two cells further in.
+      for (int k = 0; k < 4; k++) {
+        const int dx = (k == 0) - (k == 1), dy = (k == 2) - (k == 3);
+        auto past = [&](int c) { const int x = c % N + dx, y = c / N + dy; return in(x, y) && !room.under[y * N + x]; };
+        bool goes_on = false;
+        for (int c : piece) goes_on |= past(c) && inside[c + dy * N + dx] && plan.kind[c] != RoomPlan::kWall && north[c + dy * N + dx] == high;
+        if (!goes_on) continue;
+        for (int c : piece) {
+          const int x = c % N - 2 * dx, y = c / N - 2 * dy;
+          if (past(c) && in(x, y) && room.under[y * N + x]) span_cell[c] = spare(y * N + x);
+        }
+      }
+      for (int c : piece) {
+        room_under_[cell(c % N, c / N)] = low;
+        if (!inside[c] || (!flank[c] && north[c] < low + 2 * kCell)) continue;
+        hollow[c] = 1, bottom[c] = low, bottom_cell[c] = span_cell[c];
       }
     }
     // Where its open side ends, the slope beside it does not turn towards it: the wall there runs on straight until it meets the edge of the bridge.
@@ -2342,7 +2474,7 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
       const float X = x * kCell, Y = y * kCell;
       if (flight(x, y)) draw_flight(X, Y, north[i], false);
       // South-facing layer stairs use the same four rows flipped vertically.
-      if (inside[i] && x + 1 < N && y + 3 < N && (s.words[cell(x, y)] & 0x83ff) == 0x807e) {
+      if (built(x, y) && x + 1 < N && y + 3 < N && (s.words[cell(x, y)] & 0x83ff) == 0x807e) {
         bool mirrored = true;
         for (int r = 0; r < 4; r++)
           for (int c = 0; c < 2; c++)
@@ -2810,20 +2942,53 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
   verts_.insert(verts_.end(), ring_rows[N].begin(), ring_rows[N].end());
   while ((int)row_start_[1].size() <= h_) row_start_[1].push_back((int)verts_.size());
 
-  // Trial (HD2D_MAP=1): floor and walls of a room as one height map that lies on the drawing. Every pixel only
+  // Floor and walls of a room as one height map that lies on the drawing. Every pixel only
   // gets a height and is moved there along the way the game draws height, (x, h, y + h), so no picture can end up
   // on the wrong surface. The height is that of the floor, and in a wall it rises by one for each pixel away from
   // the floor: a wall is as high as it is drawn.
-  if (getenv("HD2D_MAP")) {
+  if (Hd2dHeightMap()) {
     const int kStep = 2, G = N * 8 / kStep + 1, per = 8 / kStep;
+    // A doorway reaches one row into the room: two posts with the way between them, in one line with the wall around.
+    // It is part of the wall. Counted as floor, the wall next to it would start to rise too late and bend around it.
+    std::vector<uint8_t> frame(N * N, 0);
+    for (int y = 0; y < N; y++)
+      for (int x = 0; x < N; x++)
+        for (int down = 0; down < 2; down++) {  // the line runs along a row, or down a column
+          const int dx = !down, dy = down;
+          auto kind = [&](int k) { return in(x + k * dx, y + k * dy) ? plan.kind[(y + k * dy) * N + x + k * dx] : (int)RoomPlan::kOut; };
+          auto open = [&](int k) { return kind(k) != RoomPlan::kWall && kind(k) != RoomPlan::kOut && kind(k) != RoomPlan::kDoor; };
+          if (kind(0) != RoomPlan::kThing || open(-1)) continue;
+          int n = 1;
+          while (n < 5 && open(n)) n++;
+          if (n < 3 || n > 4 || kind(n - 1) != RoomPlan::kThing) continue;
+          bool door = false;
+          for (int k = 1; k < n - 1; k++)
+            for (int side = -1; side <= 1; side += 2) {
+              const int tx = x + k * dx + side * dy, ty = y + k * dy + side * dx;
+              door |= in(tx, ty) && plan.kind[ty * N + tx] == RoomPlan::kDoor;
+            }
+          if (door)
+            for (int k = 0; k < n; k++) frame[(y + k * dy) * N + x + k * dx] = 1;
+        }
+    // The end of a pillar that runs into a wall stands between wall cells only: it is part of that wall, not floor.
+    for (int y = 1; y < N; y++)
+      for (int x = 1, n; x < N - 1; x += n) {
+        for (n = 0; x + n < N - 1 && plan.kind[y * N + x + n] == RoomPlan::kThing && attr_[cell(x + n, y)] == 0x27 && plan.kind[(y - 1) * N + x + n] == RoomPlan::kWall;) n++;
+        if (n && n <= 2 && plan.kind[y * N + x - 1] == RoomPlan::kWall && plan.kind[y * N + x + n] == RoomPlan::kWall)
+          for (int k = 0; k < n; k++) frame[y * N + x + k] = 1;
+        if (!n) n = 1;
+      }
     auto is_floor = [&](int x, int y) {
-      if (!is_in(x, y)) return false;
+      if (!in(x, y) || area[y * N + x] < 0) return false;
       const int k = plan.kind[y * N + x];
+      if (frame[y * N + x]) return false;
       return k != RoomPlan::kWall && k != RoomPlan::kDoor && k != RoomPlan::kOut && k != RoomPlan::kSlope;
     };
     auto outside = [&](int x, int y) { return !in(x, y) || plan.kind[y * N + x] == RoomPlan::kOut; };
-    std::vector<float> high(G * G, 1e9f), most(G * G, 0);
-    std::vector<uint8_t> source(G * G, 0), solid(G * G, 0), slant(G * G, 0);  // solid: a wall or a floor touches this point
+    auto pit = [&](int x, int y) { return is_floor(x, y) && attr_[cell(x, y)] == 0x20; };
+    std::vector<float> high(G * G, 1e9f), most(G * G, 0), from(G * G, 0);  // from: the floor it is counted from
+    std::vector<uint8_t> source(G * G, 0), solid(G * G, 0);  // solid: a wall or a floor touches this point
+    std::vector<uint32_t> slant(G * G, 0);  // the levels which have a diagonal wall near this point
     // A diagonal wall is a staircase of cells for the game, but drawn as a straight line: each of its steps is half floor.
     auto step = [&](int x, int y, int sx, int sy) {
       if (!in(x, y) || (plan.kind[y * N + x] != RoomPlan::kWall && plan.kind[y * N + x] != RoomPlan::kSlope)) return false;
@@ -2847,24 +3012,27 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
           if (!is_floor(cx, cy)) continue;
           const int c = cy * N + cx;
           const float h = north[c] + (south[c] - north[c]) * std::min(std::max((py - cy * 8) / 8.0f, 0.0f), 1.0f);
-          if (h < high[at]) high[at] = h, most[at] = std::max(h, 0.0f) + lid_h_, source[at] = 1;
+          if (h < high[at]) high[at] = h, from[at] = h, most[at] = std::max(h, 0.0f) + lid_h_, source[at] = 1;
         }
         for (int k = 0; k < 4; k++) {
           const int cx = (px - (k & 1)) >> 3, cy = (py - (k >> 1)) >> 3;
           int sx, sy;
           if (!half(cx, cy, &sx, &sy) || sx * (px - cx * 8 - 4) + sy * (py - cy * 8 - 4) < 0) continue;
           const float h = north[cy * N + cx + sx];
-          if (h < high[at] || (h == high[at] && !source[at])) high[at] = h, most[at] = std::max(h, 0.0f) + lid_h_, source[at] = 1;
+          if (h < high[at] || (h == high[at] && !source[at])) high[at] = h, from[at] = h, most[at] = std::max(h, 0.0f) + lid_h_, source[at] = 1;
         }
         if (source[at]) push(at);
       }
     // Near a diagonal wall the drawn height counts straight up and across, not the nearest way, or it would be half.
+    // Only for the floor the wall stands on: a straight corner of another floor close by keeps its own shape.
+    auto level = [&](float h) { return 1u << (((int)std::floor(h / 8 + 0.5f) + 16) & 31); };
     for (int y = 0; y < N; y++)
       for (int x = 0; x < N; x++) {
         int sx, sy;
         if (!half(x, y, &sx, &sy)) continue;
-        for (int j = std::max((y - 4) * per, 0); j <= std::min((y + 5) * per, G - 1); j++)
-          for (int i = std::max((x - 4) * per, 0); i <= std::min((x + 5) * per, G - 1); i++) slant[j * G + i] = 1;
+        const uint32_t bit = level(north[y * N + x + sx]);
+        for (int j = std::max((y - 6) * per, 0); j <= std::min((y + 7) * per, G - 1); j++)
+          for (int i = std::max((x - 6) * per, 0); i <= std::min((x + 7) * per, G - 1); i++) slant[j * G + i] |= bit;  // to the outer edge of its ends
       }
     while (!heap.empty()) {
       std::pop_heap(heap.begin(), heap.end());
@@ -2875,8 +3043,8 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
       for (int k = 0; k < 9; k++) {
         const int i = at % G + k % 3 - 1, j = at / G + k / 3 - 1, to = j * G + i;
         if (i < 0 || j < 0 || i >= G || j >= G || source[to] || !solid[to]) continue;
-        const float next = std::min(h + (slant[to] && k % 2 == 0 ? 2 * kStep : kStep), most[at]);  // k even: a diagonal step
-        if (next < high[to]) high[to] = next, most[to] = most[at], push(to);
+        const float next = std::min(h + ((slant[to] & level(from[at])) && k % 2 == 0 ? 2 * kStep : kStep), most[at]);  // k even: a diagonal step
+        if (next < high[to]) high[to] = next, most[to] = most[at], from[to] = from[at], push(to);
       }
     }
     // Beyond the walls it stays as high as their outer edge.
@@ -2895,6 +3063,320 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
       for (const auto &m : more) high[m.first] = m.second;
     }
     for (float &h : high) if (h > 1e8f) h = lid_h_;
+    // An abyss goes down from its edges as a wall goes up from the floor: what is drawn below the edge of a bridge or
+    // at the foot of a wall is more of that wall.
+    {
+      std::vector<int> depth(G * G, 0), queue;
+      for (int at = 0; at < G * G; at++) {
+        const int px = at % G * kStep, py = at / G * kStep;
+        bool deep = true;
+        for (int k = 0; k < 4; k++) {
+          const int cx = (px - (k & 1)) >> 3, cy = (py - (k >> 1)) >> 3;
+          deep &= pit(cx, cy);
+        }
+        if (deep) { depth[at] = -1; continue; }
+        bool face = false;
+        for (int k = 0; k < 4; k++) {
+          const int cx = (px - (k & 1)) >> 3, cy = (py - (k >> 1)) >> 3;
+          if (!in(cx, cy)) continue;
+          face |= plan.kind[cy * N + cx] == RoomPlan::kWall;
+          face |= is_floor(cx, cy) && !pit(cx, cy) && (pit(cx, cy + 1) && (py & 7) == 0 && (py >> 3) == cy + 1);
+        }
+        if (face) queue.push_back(at);
+      }
+      for (size_t q = 0; q < queue.size(); q++) {
+        const int at = queue[q];
+        for (int k = 0; k < 9; k++) {
+          const int i = at % G + k % 3 - 1, j = at / G + k / 3 - 1, to = j * G + i;
+          if (i < 0 || j < 0 || i >= G || j >= G || depth[to] >= 0) continue;
+          depth[to] = depth[at] + kStep, queue.push_back(to);
+          // counted from the edge, at most as far as a wall is high
+          high[to] = depth[to] <= lid_h_ ? high[at] - kStep : high[at];
+        }
+      }
+      for (int at = 0; at < G * G; at++)
+        if (depth[at] < 0) high[at] -= lid_h_;  // nothing leads there: as deep as it gets
+    }
+    // The points of these cells, both edges included, get the height `of` gives for their pixel row.
+    auto flat = [&](int x, int y, auto of) {
+      for (int j = y * per; j <= (y + 1) * per; j++)
+        for (int i = x * per; i <= (x + 1) * per; i++) high[j * G + i] = of(j * kStep);
+    };
+    // A ledge to jump from, with the abyss beside it: one even face from the floor above to the floor below. By the
+    // distance to the floors alone the abyss would pull its sides down and bend it.
+    auto ledge = [&](int x, int y) { return in(x, y) && (attr_[cell(x, y)] == 0x28 || attr_[cell(x, y)] == 0x29); };
+    for (int y = 0; y < N; y++)
+      for (int x = 0, n; x < N; x += n) {
+        for (n = 0; ledge(x + n, y);) n++;
+        if (!n) { n = 1; continue; }
+        std::vector<std::pair<int, int>> ends(n, { -1, -1 });
+        bool open = false;
+        for (int k = 0; k < n; k++) {
+          int above = y - 1, below = y + 1;
+          while (above > y - 5 && in(x + k, above) && !is_floor(x + k, above)) above--;
+          while (below < y + 5 && in(x + k, below) && !is_floor(x + k, below)) below++;
+          if (!is_floor(x + k, above) || !is_floor(x + k, below) || pit(x + k, above) || pit(x + k, below)) continue;
+          ends[k] = { above, below };
+          for (int row = above + 1; row < below; row++) open |= pit(x - 1, row) || pit(x + n, row);
+        }
+        for (int k = 0; k < n && open; k++) {
+          const int above = ends[k].first, below = ends[k].second;
+          if (above < 0) continue;
+          const float top = south[above * N + x + k], foot = north[below * N + x + k], y0 = (above + 1) * 8.0f, y1 = below * 8.0f;
+          for (int row = above + 1; row < below; row++)
+            flat(x + k, row, [&](int py) { return top + (foot - top) * std::min(std::max((py - y0) / std::max(y1 - y0, 1.0f), 0.0f), 1.0f); });
+        }
+      }
+    // A hole in the floor has a rim all around. The southern one is drawn in the hole's own cells: it stays level with
+    // the floor. Sunk with the rest of the hole it would disappear behind the floor in front of it.
+    auto drawn = [&](int x, int y) {
+      const int word = s.words[cell(x, y)];
+      int count = 0;
+      for (int py = 0; py < 8; py++) {
+        const int at = s.bg_tile_addr + (word & 0x3ff) * 16 + (word & 0x8000 ? 7 - py : py);
+        const int low = s.vram[at & 0x7fff], up = s.vram[(at + 8) & 0x7fff];
+        for (int k = 0; k < 8; k++) {
+          const int c = (low >> k & 1) | (low >> (k + 8) & 1) << 1 | (up >> k & 1) << 2 | (up >> (k + 8) & 1) << 3;
+          count += c && s.cgram[(word >> 10 & 7) * 16 + c];
+        }
+      }
+      return count >= 8;
+    };
+    for (int y = 0; y + 1 < N; y++)
+      for (int x = 0; x < N; x++)
+        if (pit(x, y) && is_floor(x, y + 1) && !pit(x, y + 1) && drawn(x, y)) {
+          const float h = north[(y + 1) * N + x];
+          flat(x, y, [&](int) { return h; });
+        }
+    // A view into the depth is painted into some pits: walls and floors of a storey below, seen from above, far higher
+    // than any wall. It is one picture: from its top edge to the ledge south of it, it lies on one even slope. With the
+    // slope ending where an ordinary wall does, its straight lines would bend there.
+    {
+      std::vector<std::pair<int, int>> view(N, { -1, -1 });  // of each column: the top row and the ledge row
+      for (int x = 0; x < N; x++)
+        for (int y = N - 2; y >= 0; y--) {
+          if (!pit(x, y) || pit(x, y + 1) || is_floor(x, y + 1) || !drawn(x, y)) continue;
+          int top = y, foot = y + 1;
+          while (pit(x, top - 1) && drawn(x, top - 1)) top--;
+          while (foot < y + 5 && in(x, foot) && (attr_[cell(x, foot)] < 0x28 || attr_[cell(x, foot)] > 0x2f)) foot++;
+          if (y - top < 5 || foot >= y + 5 || !in(x, foot)) continue;
+          view[x] = { top, foot };
+          break;
+        }
+      std::set<uint16_t> ways;  // the tiles of the floors at the upper level
+      for (int y = 0; y < N; y++)
+        for (int x = 0; x < N; x++)
+          if (area[y * N + x] >= 0 && plan.drop[area[y * N + x]] == 0 && plan.kind[y * N + x] == RoomPlan::kFloor && !pit(x, y)) ways.insert(s.words[cell(x, y)]);
+      for (int x = 0, n; x < N; x += n) {
+        for (n = 1; x + n < N && view[x].second >= 0 && view[x + n].second == view[x].second;) n++;
+        if (view[x].second < 0 || n < 4) continue;
+        int top = view[x].first;
+        for (int k = 1; k < n; k++) top = std::min(top, view[x + k].first);
+        // Walkways painted into it, of the same tiles as the floor up here, are as high as that floor. Their walls go down
+        // from them to all sides, one pixel for one, to the floor of the storey below.
+        std::vector<std::pair<int, int>> walk;
+        for (int cy = top; cy < view[x].second; cy++)
+          for (int cx = x; cx < x + n; cx++)
+            if (drawn(cx, cy) && ways.count(s.words[cell(cx, cy)])) walk.push_back({ cx, cy });
+        if (walk.size() >= 16) {
+          const float deep = -3.0f * kCell;  // as far down as the other floor of the room
+          const int rim = view[x].second * per;
+          for (int j = top * per; j < rim; j++)
+            for (int i = x * per; i <= (x + n) * per; i++) {
+              float h = deep;
+              for (const auto &c : walk) {
+                const int away = std::max({ c.first * per - i, i - (c.first + 1) * per, c.second * per - j, j - (c.second + 1) * per, 0 });
+                h = std::max(h, -(float)(away * kStep));
+              }
+              high[j * G + i] = std::max(h, high[rim * G + i] - (rim - j) * kStep);
+            }
+          continue;
+        }
+        const int j0 = top * per, j1 = view[x].second * per;
+        for (int i = x * per; i <= (x + n) * per; i++) {
+          const float h0 = high[j0 * G + i], h1 = high[j1 * G + i];
+          for (int j = j0 + 1; j < j1; j++) high[j * G + i] = h0 + (h1 - h0) * (j - j0) / (j1 - j0);
+        }
+      }
+    }
+    // The rails lie flat over the abyss, all of one net as high as the floor it starts from.
+    {
+      auto track = [&](int x, int y) { return in(x, y) && Track(attr_[cell(x, y)]); };
+      std::vector<uint8_t> seen(N * N, 0);
+      std::vector<std::pair<int, float>> set;  // grid points and their height
+      for (int c = 0; c < N * N; c++) {
+        if (seen[c] || !track(c % N, c / N)) continue;
+        std::vector<int> net(1, c);
+        std::map<float, int> found;  // the heights of the floor beside it
+        seen[c] = 1;
+        for (size_t q = 0; q < net.size(); q++)
+          for (int k = 0; k < 4; k++) {
+            const int x = net[q] % N + (k == 0) - (k == 1), y = net[q] / N + (k == 2) - (k == 3);
+            if (track(x, y)) {
+              if (!seen[y * N + x]) seen[y * N + x] = 1, net.push_back(y * N + x);
+            } else if (in(x, y) && plan.kind[y * N + x] == RoomPlan::kFloor && !pit(x, y)) {
+              found[north[y * N + x]]++;
+            }
+          }
+        float h = 0;
+        int most = 0;
+        for (const auto &f : found)
+          if (f.second > most) h = f.first, most = f.second;
+        // Its drawing reaches a little into the abyss beside it.
+        for (int t : net)
+          for (int j = (t / N) * per - 2; j <= (t / N + 1) * per + 2; j++)
+            for (int i = (t % N) * per - 2; i <= (t % N + 1) * per + 2; i++) {
+              if (i < 0 || j < 0 || i >= G || j >= G) continue;
+              const int x = std::min(i / per, N - 1), y = std::min(j / per, N - 1);
+              if (track(x, y) || pit(x, y)) set.push_back({ j * G + i, h });
+            }
+      }
+      for (const auto &p : set) high[p.first] = p.second;
+    }
+    // The masonry at the sides of a bridge. It goes on over the walls below both its ends, which there have not yet risen
+    // up to the way: ending with the floor below, it would leave a hole.
+    std::vector<uint8_t> masonry(N * N, 0);  // the way from such a cell to the rail, 1 to 4
+    for (int c = 0; c < N * N; c++) {
+      if (!span[c] || plan.kind[c] != RoomPlan::kWall) continue;
+      for (int k = 0; k < 4; k++) {
+        const int x = c % N + (k == 0) - (k == 1), y = c / N + (k == 2) - (k == 3);
+        if (in(x, y) && span[y * N + x] && plan.kind[y * N + x] != RoomPlan::kWall) masonry[c] = k + 1;
+      }
+    }
+    for (int c = 0; c < N * N; c++) {
+      if (!span[c] || !masonry[c]) continue;
+      const int k = masonry[c] - 1, rx = (k == 0) - (k == 1), ry = (k == 2) - (k == 3);  // to the rail
+      for (int way = -1; way <= 1; way += 2)  // along the bridge
+        for (int n = 1; n < N; n++) {
+          const int x = c % N + way * n * (ry != 0), y = c / N + way * n * (rx != 0), j = y * N + x;
+          if (!in(x, y) || span[j] || plan.kind[j] != RoomPlan::kWall || attr_[cell(x, y)] != attr_[cell(c % N, c / N)]) break;
+          if (!in(x + rx, y + ry) || north[(y + ry) * N + x + rx] != span_high[c]) break;
+          masonry[j] = k + 1, span_high[j] = span_high[c];
+        }
+    }
+    std::vector<std::vector<Vertex>> cell(N * N);
+    for (int y = 0; y < N; y++)
+      for (int x = 0; x < N; x++) {
+        if (plan.kind[y * N + x] == RoomPlan::kOut) continue;
+        // A door is drawn deeper than the wall it is in, to hide whoever goes through. With no lid around it, that part
+        // would stick out into the dark: there is no wall on either side of it.
+        if (plan.kind[y * N + x] == RoomPlan::kDoor) {
+          auto walled = [&](int dx, int dy) {  // one of both ways along this line ends at something that is drawn
+            for (int d = -1; d <= 1; d += 2) {
+              int tx = x, ty = y;
+              while (in(tx, ty) && plan.kind[ty * N + tx] == RoomPlan::kDoor) tx += d * dx, ty += d * dy;
+              if (!outside(tx, ty)) return true;
+            }
+            return false;
+          };
+          if (!walled(1, 0) || !walled(0, 1)) continue;
+        }
+        const bool below = plan.kind[y * N + x] == RoomPlan::kThing && is_in(x, y) && is_floor(x, y);  // there the floor is kept
+        for (int sy = 0; sy < per; sy++)
+          for (int sx = 0; sx < per; sx++) {
+            const int i = x * per + sx, j = y * per + sy;
+            auto corner = [&](int dx, int dy) {
+              const float px = (i + dx) * (float)kStep, py = (j + dy) * (float)kStep;
+              const float h = span[y * N + x] ? span_low[y * N + x] : high[(j + dy) * G + i + dx];  // below a bridge the lower floor goes on
+              return point(px, h, py + h, px, py, 0, 1, 0);
+            };
+            Vertex q[4] = { corner(0, 0), corner(0, 1), corner(1, 1), corner(1, 0) };
+            // The drawing shows the walls in the south from the front as well. Lying on it they lean outward.
+            if (below) continue;
+            // Cut along the more even diagonal: across the edge of a slanted wall it would come out in teeth.
+            const int turned = std::fabs(q[1].y - q[3].y) < std::fabs(q[0].y - q[2].y);
+            for (int t = 0; t < 2; t++) {
+              Vertex tri[3] = { q[turned], q[turned + (t ? 2 : 1)], q[(turned + (t ? 3 : 2)) & 3] };
+              const float h0 = tri[0].y, h1 = tri[1].y, h2 = tri[2].y;
+              const float au = tri[1].u - tri[0].u, av = tri[1].v - tri[0].v, bu = tri[2].u - tri[0].u, bv = tri[2].v - tri[0].v, det = au * bv - bu * av;
+              const float hx = ((h1 - h0) * bv - (h2 - h0) * av) / det, hy = (au * (h2 - h0) - bu * (h1 - h0)) / det;
+              const float len = std::sqrt(hx * hx + (1 + hy) * (1 + hy) + hy * hy);
+              // A sheer drop has nothing drawn on it, only the edge of the floor pulled down. It lies in shadow.
+              const bool sheer = std::max({ h0, h1, h2 }) - std::min({ h0, h1, h2 }) >= 3 * kStep;
+              for (Vertex &v : tri) {
+                if (sheer) v.material = kMatSheer;
+                if (len > 1e-3f) v.nx = -hx / len, v.ny = (1 + hy) / len, v.nz = -hy / len;
+                cell[y * N + x].push_back(v);
+              }
+            }
+          }
+        const int c = y * N + x;
+        const int side = masonry[c] - 1;  // of a cell of masonry: the way to the rail
+        if (!span[c] && side < 0) continue;
+        if (span[c]) {
+          // The floor below is drawn elsewhere in the texture.
+          const float du = (span_cell[c] % w_ - mx - x) * kCell, dv = (span_cell[c] / w_ - my - y) * kCell;
+          const float su = span_cell[c] % w_ * kCell, sv = span_cell[c] / w_ * kCell;  // its place, behind the drawing of the map
+          for (Vertex &v : cell[c]) v.u += du, v.v += dv, v.u0 = su, v.v0 = sv, v.u1 = su + kCell, v.v1 = sv + kCell;
+        }
+        // Its way and its rails are flat. The masonry at their sides goes down as far as the bridge is thick, one pixel for
+        // one, and ends there.
+        if (side < 0 && plan.kind[c] == RoomPlan::kWall) continue;
+        auto top = [&](int dx, int dy) {
+          const bool outer = side == 0 ? !dx : side == 1 ? dx : side == 2 ? !dy : side == 3 && dy;
+          const float px = (x + dx) * kCell, py = (y + dy) * kCell, h = span_high[c] - (outer ? kCell : 0);
+          return point(px, h, py + h, px, py, 0, 1, 0);
+        };
+        const Vertex deck[4] = { top(0, 0), top(0, 1), top(1, 1), top(1, 0) };
+        for (int k : { 0, 1, 2, 0, 2, 3 }) cell[c].push_back(deck[k]);
+        if (!span[c]) continue;
+        // Where the way goes on over solid ground, what is below the bridge ends in a wall.
+        for (int k = 0; k < 4; k++) {
+          const int nx = x + (k == 0) - (k == 1), ny = y + (k == 2) - (k == 3);
+          if (!in(nx, ny) || span[ny * N + nx] || plan.kind[c] == RoomPlan::kWall || north[ny * N + nx] != span_high[c]) continue;
+          const float ax = (x + (k == 0)) * kCell, ay = (y + (k == 2)) * kCell, bx = ax + (k > 1 ? kCell : 0), by = ay + (k < 2 ? kCell : 0);
+          auto end = [&](float px, float py, float h) {
+            Vertex v = point(px, h, py + span_high[c], px, py, k == 1 ? 1.0f : k == 0 ? -1.0f : 0, 0, k == 3 ? 1.0f : k == 2 ? -1.0f : 0);
+            v.material = kMatSheer;
+            return v;
+          };
+          const Vertex q[4] = { end(ax, ay, span_high[c]), end(ax, ay, span_low[c]), end(bx, by, span_low[c]), end(bx, by, span_high[c]) };
+          for (int e : { 0, 1, 2, 0, 2, 3 }) cell[c].push_back(q[e]);
+        }
+      }
+    // Only what hangs together with a floor is drawn: a piece of wall on its own would float in the dark.
+    std::vector<uint8_t> hangs(N * N, 0);
+    std::vector<int> open;
+    for (int c = 0; c < N * N; c++)
+      if (is_floor(c % N, c / N)) hangs[c] = 1, open.push_back(c);
+    while (!open.empty()) {
+      const int c = open.back();
+      open.pop_back();
+      for (int k = 0; k < 4; k++) {
+        const int x = c % N + (k == 0) - (k == 1), y = c / N + (k == 2) - (k == 3);
+        if (in(x, y) && !hangs[y * N + x] && !cell[y * N + x].empty()) hangs[y * N + x] = 1, open.push_back(y * N + x);
+      }
+    }
+    // The ceiling: all that no floor hangs together with, with the pattern that the game draws there. It lies on the same
+    // height map and so goes on from the upper edges of the walls. Past the room it goes on as far as one can see, unless
+    // another room is being shown beside it.
+    std::vector<std::vector<Vertex>> ceiling(h_);
+    if (around_ >= 0 && !open_sky_) {
+      const float au = (around_ % w_) * kCell, av = (around_ / w_) * kCell;
+      const int more = s.num_rooms == 1 ? 48 : 0;
+      auto top = [&](int px, int py) { return high[std::min(std::max(py / kStep, 0), G - 1) * G + std::min(std::max(px / kStep, 0), G - 1)]; };
+      for (int y = -more; y < N + more; y++)
+        for (int x = -more; x < N + more; x++) {
+          if (in(x, y) && hangs[y * N + x]) continue;
+          // As large pieces as the height map is even there.
+          bool even = true;
+          for (int j = 0; j <= per && even; j++)
+            for (int i = 0; i <= per && even; i++) even = top((x * per + i) * kStep, (y * per + j) * kStep) == top(x * 8, y * 8);
+          const int size = even ? 8 : kStep;
+          std::vector<Vertex> &row = ceiling[std::min(std::max(y + my, 0), h_ - 1)];
+          for (int py = 0; py < 8; py += size)
+            for (int px = 0; px < 8; px += size) {
+              auto at = [&](int dx, int dy) {
+                const int X = x * 8 + px + dx, Y = y * 8 + py + dy;
+                const float h = top(X, Y), u = au + ((x + mx) * 8 & 31) + px + dx, v = av + ((y + my) * 8 & 15) + py + dy;
+                return Vertex{ x0_ + mx * kCell + X, h, y0_ + my * kCell + Y + h, u, v, 0, 1, 0, kMatGround, 0, au, av, au + 32, av + 16 };
+              };
+              const Vertex q[4] = { at(0, 0), at(0, size), at(size, size), at(size, 0) };
+              const int turned = std::fabs(q[1].y - q[3].y) < std::fabs(q[0].y - q[2].y);  // as on the walls
+              for (int k : { 0, 1, 2, 0, 2, 3 }) row.push_back(q[(k + turned) & 3]);
+            }
+        }
+    }
     const std::vector<Vertex> old(verts_);
     const std::vector<int> old_rows(row_start_[1]);
     verts_.clear();
@@ -2905,40 +3387,21 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
         // The floor below things keeps its patched picture, all other ground and walls are replaced.
         const Vertex &a = old[k], &b = old[k + 1], &c = old[k + 2];
         const int cx = (int)std::floor((a.x + b.x + c.x) / 3 - x0_) / 8 - mx, cy = (int)std::floor((a.z + b.z + c.z - a.y - b.y - c.y) / 3 - y0_) / 8 - my;
-        const bool below_thing = in(cx, cy) && plan.kind[cy * N + cx] == RoomPlan::kThing && a.ny > 0.99f && b.ny > 0.99f && c.ny > 0.99f;
-        const bool southern = a.material == kMatSouth || a.material == kMatHollowSouth || a.material == kMatJambSouth;
-        if (a.material >= 0.14f || below_thing || southern) verts_.insert(verts_.end(), old.begin() + k, old.begin() + k + 3);
-      }
-      if (y < 0 || y >= N) continue;
-      for (int x = 0; x < N; x++) {
-        if (plan.kind[y * N + x] == RoomPlan::kOut) continue;
-        const bool below = plan.kind[y * N + x] == RoomPlan::kThing && is_floor(x, y);  // there the floor is kept
-        for (int sy = 0; sy < per; sy++)
-          for (int sx = 0; sx < per; sx++) {
-            const int i = x * per + sx, j = y * per + sy;
-            auto corner = [&](int dx, int dy) {
-              const float px = (i + dx) * (float)kStep, py = (j + dy) * (float)kStep, h = high[(j + dy) * G + i + dx];
-              return point(px, h, py + h, px, py, 0, 1, 0);
-            };
-            Vertex q[4] = { corner(0, 0), corner(0, 1), corner(1, 1), corner(1, 0) };
-            // The walls in the south are seen from behind. Lying on the drawing they would be flat ramps: they stay as before.
-            const bool southern = plan.kind[y * N + x] != RoomPlan::kSteps && (q[1].y - q[0].y > 0.6f || q[2].y - q[3].y > 0.6f);
-            bool inner = false;  // a floor lies further south: the wall up to it belongs to the room
-            for (int d = 1; d < 6 && southern && !inner; d++) inner = is_floor(x, y + d);
-            if (below || (southern && !inner)) continue;
-            for (int t = 0; t < 2; t++) {
-              Vertex tri[3] = { q[0], t ? q[2] : q[1], t ? q[3] : q[2] };
-              const float h0 = tri[0].y, h1 = tri[1].y, h2 = tri[2].y;
-              const float hx = t ? (h2 - h0) / kStep : (h2 - h1) / kStep, hy = t ? (h1 - h2) / kStep : (h1 - h0) / kStep;
-              const float len = std::sqrt(hx * hx + (1 + hy) * (1 + hy) + hy * hy);
-              for (Vertex &v : tri) {
-                if (len > 1e-3f) v.nx = -hx / len, v.ny = (1 + hy) / len, v.nz = -hy / len;
-                if (southern) v.material = kMatSouth;  // seen from behind, it never hides figures
-                verts_.push_back(v);
-              }
-            }
+        const bool below_thing = in(cx, cy) && !frame[cy * N + cx] && inside[cy * N + cx] && plan.kind[cy * N + cx] == RoomPlan::kThing && a.ny > 0.99f && b.ny > 0.99f && c.ny > 0.99f;
+        const bool stairs = a.own > 0 && a.own < 2 * kStairsOwn;  // whole flights of steps, with their sides
+        if ((a.material >= 0.14f && a.material != kMatWater) || below_thing || stairs)  // water lies on the height map as well, see below
+          for (int e = 0; e < 3; e++) {
+            verts_.push_back(old[k + e]);
           }
       }
+      verts_.insert(verts_.end(), ceiling[row].begin(), ceiling[row].end());
+      if (y < 0 || y >= N) continue;
+      for (int x = 0; x < N; x++)
+        if (hangs[y * N + x])
+          for (Vertex v : cell[y * N + x]) {
+            if (kind_[(y + my) * w_ + x + mx] == kWater && v.material == kMatGround) v.material = kMatWater;
+            verts_.push_back(v);
+          }
     }
     row_start_[1][h_] = (int)verts_.size();
   }
@@ -3206,7 +3669,15 @@ void Terrain::EmitThings(const Hd2dScene &s, const Hd2dRoom &room, const RoomPla
   if (room.num_mouths) BuildPipes(room);
   row_start_[2].clear();
   size_t next = 0;
+  // Where each thing stands. Guessed from its place, one at the foot of a wall would be taken to stand on top of it.
+  std::vector<std::pair<size_t, float>> stands;  // from which vertex on, and the floor there
+  auto keep = [&]() {
+    if (!stands.empty())
+      for (size_t i = stands.back().first; i < verts_.size(); i++) verts_[i].own = verts_[i].y - stands.back().second + 0.001f;  // never zero: that would be guessed again
+    stands.clear();
+  };
   for (int y = -my; y < h_ - my; y++) {
+    keep();
     row_start_[2].push_back((int)verts_.size());
     verts_.insert(verts_.end(), pipes_[y + my].begin(), pipes_[y + my].end());
     for (int k = 0; k < room.num_bars; k++) {
@@ -3215,6 +3686,10 @@ void Terrain::EmitThings(const Hd2dScene &s, const Hd2dRoom &room, const RoomPla
     }
     for (; next < items.size() && items[next].y0 <= y; next++) {
       const Item &t = items[next];
+      keep();
+      const int under = !t.form ? (t.cells.empty() ? t.y0 * N + t.x0 : *std::max_element(t.cells.begin(), t.cells.end()))
+                                : (t.form == kBarrel ? t.like + 2 : t.form == kTorch || t.form == kPedestal || (t.form >= kFigure && t.form <= kSkullBowl) ? t.y0 + 3 : t.y0) * N + t.x0;
+      stands.push_back({ verts_.size(), level[under] });
       if (t.form) {
         const float g = level[(t.form == kBarrel ? t.like + 2 : t.form == kTorch || t.form == kPedestal || (t.form >= kFigure && t.form <= kSkullBowl) ? t.y0 + 3 : t.y0) * N + t.x0];
         if (getenv("FURN")) fprintf(stderr, "FURN %d %d,%d %dx%d\n", t.form, t.x0, t.y0, t.x1 - t.x0, t.y1 - t.y0);
@@ -3306,6 +3781,7 @@ void Terrain::EmitThings(const Hd2dScene &s, const Hd2dRoom &room, const RoomPla
       }
     }
   }
+  keep();
   row_start_[2].push_back((int)verts_.size());
 }
 

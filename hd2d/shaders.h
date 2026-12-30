@@ -5,8 +5,9 @@ namespace hd2d {
 #define HD2D_KEYS_GLSL \
   "\n" \
   "uniform int uKeys; uniform vec4 uKey[4]; uniform vec3 uKeyColour[4]; uniform mat4 uKeyMat[4]; uniform sampler2DArrayShadow uKeyShadow;\n" \
+  "uniform float uStretch;  // how much higher than drawn the world stands\n" \
   "float keySeen(int i, vec3 p) {\n" \
-  "  vec4 q = uKeyMat[i] * vec4(p.x, p.y * 1.22, p.z, 1);\n" \
+  "  vec4 q = uKeyMat[i] * vec4(p.x, p.y * uStretch, p.z, 1);\n" \
   "  if (q.w < 4.0) return -1.0;  // as high as the light itself, nobody knows\n" \
   "  vec3 s = q.xyz / q.w * 0.5 + 0.5;\n" \
   "  if (any(lessThan(s.xy, vec2(0))) || any(greaterThan(s.xy, vec2(1)))) return -1.0;\n" \
@@ -19,10 +20,10 @@ namespace hd2d {
   "float grain() { return fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))); }\n" \
   "bool otherGround() { return uShare > 0.0 ? grain() >= uShare : grain() < -uShare; }\n"
 static const char kShadowVs[] = R"(#version 330 core
-layout(location=0) in vec3 aPlace; layout(location=1) in vec2 aUv; layout(location=3) in float aMat; layout(location=4) in float aLean;
-uniform mat4 uLight; uniform float uStretch, uLevel;
+layout(location=0) in vec3 aPlace; layout(location=1) in vec2 aUv; layout(location=3) in float aMat; layout(location=4) in float aLean; layout(location=6) in float aOwn;
+uniform mat4 uLight; uniform float uRise, uStretch, uLevel;
 out vec2 uv, spot; flat out float mat, card;
-void main() { vec3 aPos = aPlace + vec3(0, uLevel, uLevel); spot = vec2(aPos.x, aPos.z - aPos.y); uv = aUv; mat = aMat < -4.0 ? 1.0 : aMat; card = aLean < 0.0 ? 1.0 : 0.0; gl_Position = uLight * vec4(aPos.x, aPos.y * uStretch, aPos.z, 1);
+void main() { vec3 aPos = aPlace + vec3(0, uLevel, uLevel); spot = vec2(aPos.x, aPos.z - aPos.y); uv = aUv; mat = aMat < -4.0 ? 1.0 : aMat; card = aLean < 0.0 ? 1.0 : 0.0; gl_Position = uLight * vec4(aPos.x, aPos.y * uStretch - aOwn * (uStretch - uStretch / uRise), aPos.z, 1);
   if ((aMat > 1.2 && aMat < 1.3) || (aMat > 1.35 && aMat < 1.45)) gl_Position = vec4(2, 2, 2, 1); }  // the shadows of single blades would only flicker
 )";
 static const char kShadowFs[] = R"(#version 330 core
@@ -44,13 +45,15 @@ void main() {
 
 static const char kSceneVs[] = R"(#version 330 core
 layout(location=0) in vec3 aPlace; layout(location=1) in vec2 aUv; layout(location=2) in vec3 aNormal; layout(location=3) in float aMat;
-layout(location=4) in float aLean; layout(location=5) in vec4 aLimit;
-uniform mat4 uViewProj, uLight, uView; uniform float uStretch, uLean, uTall, uSouth, uRoom, uNudge, uLevel; uniform vec3 uEye, uSunDir;
+layout(location=4) in float aLean; layout(location=5) in vec4 aLimit; layout(location=6) in float aOwn;
+out float tall;  // its height as drawn, without any stretching
+uniform mat4 uViewProj, uLight, uView; uniform float uRise, uStretch, uLean, uTall, uSouth, uRoom, uNudge, uLevel; uniform vec3 uEye, uSunDir;
 uniform float uTime; uniform vec3 uLinkAt;
 flat out vec4 limit; flat out float card; out vec3 world; out vec2 uv, spot; out vec3 normal; flat out float mat; out vec4 lightPos; out float viewZ;
 void main() {
   vec3 aPos = aPlace + vec3(0, uLevel, uLevel);
-  world = vec3(aPos.x, aPos.y * uStretch, aPos.z);
+  world = vec3(aPos.x, aPos.y * uStretch - aOwn * (uStretch - uStretch / uRise), aPos.z);
+  tall = aPos.y;
   uv = aUv; mat = aMat < -4.0 ? 1.1 : max(aMat, 0.0);  // below -4: leaves painted on a surface, with holes
   vec3 still = world;
   if (aMat < 0.0) {  // a bush: its foot stays where it is, the leaves follow the same wind as the grass
@@ -73,14 +76,14 @@ void main() {
     world.y += aNormal.x * 0.9 * sin(uTime * 9.0 + own * 1.3);
   }
   spot = vec2(aPos.x, aPos.z - aPos.y);  // the point of the map that is drawn here
-  normal = blade || flame ? vec3(0, 1, 0) : vec3(aNormal.x, aNormal.y / uStretch, aNormal.z);
+  normal = blade || flame ? vec3(0, 1, 0) : vec3(aNormal.x, aNormal.y / (aOwn == 0.0 ? uStretch : uStretch / uRise), aNormal.z);
   lightPos = uLight * vec4((aMat < 0.0 ? still : world) + normal / max(length(normal), 1e-6) * 0.8, 1);
   if (aMat < -4.0) lightPos = uLight * vec4(still + uSunDir * 16.0, 1);  // or it would lie in its own shadow, all but its edge
   viewZ = -(uView * vec4(world, 1)).z;
   gl_Position = uViewProj * vec4(world, 1);
   // Cards lean back to face the camera, but keep the depth they have when
   // standing upright. So heads never sink into the wall behind them.
-  float lean = max(aLean, 0.0) * uStretch;
+  float lean = max(aLean, 0.0) * uStretch / uRise;  // cards are no higher for steeper walls
   // Seen from high above they are as large as before, so their depth has to be that of something higher.
   vec4 stand = uViewProj * vec4(world.x, world.y + lean * (uTall - 1.0), world.z, 1);
   float depth = stand.z / stand.w, len = sqrt(1.0 + uLean * uLean);
@@ -104,11 +107,11 @@ void main() {
 )";
 static const char kSceneFs[] = R"(#version 330 core
 )" HD2D_REFINE_GLSL HD2D_SHARE_GLSL R"(
-uniform vec3 uFlat; uniform float uPlain; in vec3 world; in vec2 uv, spot; in vec3 normal; flat in float mat; flat in vec4 limit; flat in float card; in vec4 lightPos; in float viewZ;
+uniform vec3 uFlat; uniform float uPlain; in float tall; in vec3 world; in vec2 uv, spot; in vec3 normal; flat in float mat; flat in vec4 limit; flat in float card; in vec4 lightPos; in float viewZ;
 layout(location=0) out vec4 color; layout(location=1) out vec4 aux;
 uniform sampler2D uMap, uSprites; uniform sampler2DShadow uShadow;
 uniform vec3 uSunDir, uSunColor, uSkyColor, uBounceColor, uGrass, uEye, uFog;
-uniform float uTime, uFogStart, uFogEnd, uFilters, uGlass, uWallTop;
+uniform float uTime, uFogStart, uFogEnd, uFilters, uGlass, uWallTop, uRise;
 uniform vec3 uWindow;  // around Link on the screen: middle and size
 uniform vec3 uLinkAt;  // his feet: x, height, y on the map
 uniform float uBelow, uWet;  // 1: he is under a bridge, it also hides him where it lies north of his feet
@@ -132,7 +135,7 @@ uniform int uDots; uniform vec4 uDot[24];  // inside: the round shadows below th
 uniform vec4 uCast[12]; uniform float uCastTop;  // figures: feet (x, height, z); their outlines lie from that row of uSprites on, 4 x 3 of them
 )" HD2D_KEYS_GLSL R"(
 uniform int uKeyCasts[4]; uniform vec4 uWave[4], uScorch[12]; uniform int uScorches, uWaves; uniform vec3 uWaveColour[4]; uniform vec4 uBurnt;  // rings of light that run outwards, ground that still glows
-uniform sampler2D uCover; uniform vec2 uCoverAt; uniform float uCoverMix, uCoverFigures, uCoverBehind, uRain, uCoverShare; uniform vec3 uCoverFixed, uNight;  // leaf shadows, fog, rain
+uniform sampler2D uCover; uniform vec2 uCoverAt; uniform float uCoverMix, uCoverFigures, uCoverBehind, uRain, uCoverShare; uniform vec3 uCoverFixed, uNight; uniform vec4 uCoverBox;  // leaf shadows, fog, rain
 
 vec2 uvX, uvY; vec3 lightX, lightY, worldX, worldY;  // taken before anything is discarded: afterwards they are wrong at the edges of holes
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -216,7 +219,7 @@ vec3 texelMiddle(bool figure) {
   vec2 a = uvX, b = uvY, d = floor(uv) + 0.5 - uv;
   float det = abs(mat - 1.1) < 0.01 ? 0.0 : a.x * b.y - a.y * b.x;  // leaves: next to their holes the neighbours are not to be trusted
   if (!figure && abs(det) > 1e-7) p += clamp(worldX * (d.x * b.y - d.y * b.x) / det + worldY * (a.x * d.y - a.y * d.x) / det, vec3(-3), vec3(3));
-  return vec3(p.x, p.y / 1.22, p.z);
+  return vec3(p.x, tall + (p.y - world.y) / uStretch, p.z);
 }
 float dots(vec3 p) {
   float dark = 0.0;
@@ -322,11 +325,17 @@ void main() {
     // The flat camera: the walls take what is drawn at this very place of the map, not what their shape was given.
     if (uFlat.z > 0.5 && mat < 0.12 && n.y < 0.99) seen = spot - uFlat.xy, within = vec4(0, 0, textureSize(uMap, 0));
     if (uAir > 0.5 && mat < 0.01) {  // the air over the hot sand shimmers, the more the further away: whole pixels move
-      float far = smoothstep(50.0, 190.0, uLinkAt.y + uLinkAt.z - world.z), row = floor(world.z - world.y / 1.22);
+      float far = smoothstep(50.0, 190.0, uLinkAt.y + uLinkAt.z - world.z), row = floor(world.z - tall);
       seen.x += floor(0.5 + far * 1.5 * sin(row * 0.42 + uTime * 4.2) * sin(row * 0.13 - uTime * 1.7));
     }
+    // A slanted wall of a room (it rises to both sides alike): its lines are drawn as stairs of pixels, which the
+    // height would pull out into teeth. So the colour goes by how far across the wall a place is, and they stay straight.
+    if (uRise > 1.001 && mat < 0.01 && abs(normal.x) > 0.3 && abs(abs(normal.x) - abs(normal.z)) < 0.02) {
+      float way = normal.x * normal.z > 0.0 ? 1.0 : -1.0, x = floor(seen.x);
+      seen = vec2(x, way * (floor(seen.x + way * seen.y) - x)) + 0.5;
+    }
     t = mat > 3.5 ? vec4(0) : pixelArtIn(uMap, seen, (abs(uvX) + abs(uvY)), within);
-    if (uPlain > 0.5 && mat > 0.12 && mat < 0.27) t = vec4(0, 0, 0, 1);  // trial: the pattern around the rooms is off
+    if (uPlain > 0.5 && mat > 0.12 && mat < 0.27) discard;  // trial: the lid around the rooms is not drawn
     if (uFloorMoves > 0.5) {  // what looks like the floor at this place slides along
       ivec2 here = ivec2(floor(uv)), from = ivec2(uFloor.xy);
       vec4 slid = pixelArtIn(uMap, uFloor.xy + mod(uv + uFloor.zw - uFloor.xy, 32.0), (abs(uvX) + abs(uvY)), vec4(uFloor.xy - 8.0, uFloor.xy + 40.0));
@@ -345,7 +354,8 @@ void main() {
       vec3 grass = uFilters > 0.5 ? uGrass * v * (1.0 + 0.16 * blade) : uGrass;
       if (uCoverBehind > 0.5 && t.a < 0.99) {
         vec4 below = texelFetch(uCover, ivec2(floor(spot + 0.01) + uCoverAt) & 511, 0);
-        grass = min(uGrass + (below.a > 0.5 ? below.rgb : uCoverFixed), vec3(1));
+        bool own = all(greaterThanEqual(spot, uCoverBox.xy)) && all(lessThan(spot, uCoverBox.zw));
+        grass = min(uGrass + (own && below.a > 0.5 ? below.rgb : uCoverFixed), vec3(1));
         if (spot.y < uFarSky.w) t = vec4(t.rgb / max(t.a, 0.01), 1);  // the edge of the pyramid, the rest was left out above
       }
       t.rgb = t.rgb + grass * (1.0 - t.a);
@@ -354,7 +364,7 @@ void main() {
   // Over the southern walls the pattern fades in smoothly from their upper edge downwards. Around Link both are nearly gone.
   float alpha = uFront > 1.5 && uFront < 2.5 ? mix(1.0, mix(0.1, 1.0, away), uReveal) : 1.0;
   if (mat > 0.01 && mat < 0.03) {  // solid at its foot, at its upper edge only a fifth is left
-    float high = clamp((floor(world.y / 1.22 + 0.01) + 0.5) / max(uWallTop, 1.0), 0.0, 1.0);
+    float high = clamp((floor(tall + 0.01) + 0.5) / max(uWallTop, 1.0), 0.0, 1.0);
     alpha = min(uGlass, mix(1.0, 0.2, high)) * mix(0.1, 1.0, away);
   }
   if (mat > 0.14 && mat < 0.16) {
@@ -375,7 +385,7 @@ void main() {
   bool lid = mat > 0.14 && mat < 0.16;  // water and fog are inside of the room
   float mirror = 0.0;  // how much this place reflects, see kMirrorFs
   if (uWet > 0.0 && mat < 0.01 && n.y > 0.98) {  // the rain leaves puddles, in whole pixels of the ground
-    vec2 q = floor(vec2(world.x, world.z - world.y / 1.22) + 0.01);
+    vec2 q = floor(vec2(world.x, world.z - tall) + 0.01);
     vec2 bent = q + 16.0 * vec2(noise(q / 13.0 + 3.0), noise(q / 13.0 + 57.0));  // no straight edges
     float deep = 0.80 * noise(bent / vec2(31.0, 19.0) + 11.0) + 0.20 * noise(q / 7.0) - (1.0 - 0.33 * uWet);
     if (deep > 0.0) {  // the grey sky lies in them, lightest at the edge that faces away
@@ -406,7 +416,7 @@ void main() {
   if (uMeadow > 0.0 && (mat < 1.5 || mat > 2.5)) {
     bool lies = mat < 0.01 && n.y > 0.9;
     if (t.g > t.r + 0.10 && t.g > t.b + 0.10 && (lies || (mat > 1.2 && mat < 1.3))) {
-      vec2 q = floor(vec2(world.x, world.z - world.y / 1.22) + 0.01);
+      vec2 q = floor(vec2(world.x, world.z - tall) + 0.01);
       float wave = noise(vec2(q.x * 0.020 - uTime * 0.95, q.y * 0.034 - uTime * 0.22)) * 0.72 + noise(q * vec2(0.075, 0.11) - vec2(uTime * 1.9, 0.0)) * 0.28;
       float crest = floor(smoothstep(0.50, 0.74, wave) * 3.0 + 0.5) / 3.0, blade = step(0.45, hash(floor(q / vec2(1.0, 2.0))));
       t.rgb = min(t.rgb * (1.0 + uMeadow * (0.10 + 0.16 * blade) * crest * vec3(1.35, 1.0, 0.7)), vec3(1));
@@ -425,7 +435,7 @@ void main() {
     if (uAir < 0.0) t.rgb = mix(t.rgb, mix(vec3(dot(t.rgb, vec3(0.30, 0.59, 0.11))), t.rgb, 0.74) * vec3(0.88, 0.95, 0.80), much);
     else {
       if (mat < 0.01 && n.y > 0.9 && t.r > 0.45 && t.g > 0.40 && t.r - t.b > 0.18) {  // veils of sand run over the ground
-        vec2 q = floor(vec2(world.x, world.z - world.y / 1.22) + 0.01);
+        vec2 q = floor(vec2(world.x, world.z - tall) + 0.01);
         float bend = 9.0 * noise(q / 47.0), veil = noise(vec2(q.x * 0.021 - uTime * 1.5, (q.y + bend) * 0.17)) * 0.62 + noise(vec2(q.x * 0.06 - uTime * 3.4, (q.y + bend) * 0.43)) * 0.38;
         float a = floor(smoothstep(0.55, 0.80, veil) * 3.0 + 0.5) / 3.0;
         t.rgb = mix(t.rgb, vec3(0.86, 0.77, 0.47), a * (0.16 + 0.50 * uGust) * uAir);
@@ -435,7 +445,7 @@ void main() {
   }
   if (uPeak != 0.0) {
     bool figure = mat > 1.5 && mat < 2.5;
-    vec2 q = floor(vec2(world.x, world.z - world.y / 1.22) + 0.01);
+    vec2 q = floor(vec2(world.x, world.z - tall) + 0.01);
     if (uPeak > 0.0) {
       float cloud = 0.65 * noise((q + vec2(-uTime * 13.0, -uTime * 4.0)) / vec2(120.0, 84.0)) + 0.35 * noise((q + vec2(-uTime * 13.0, -uTime * 4.0)) / 38.0);
       t.rgb *= 1.0 - uPeak * vec3(0.34, 0.29, 0.20) * floor(smoothstep(0.50, 0.66, cloud) * 4.0 + 0.5) / 4.0;
@@ -446,7 +456,7 @@ void main() {
   }
   if (uRealm > 0.5) {
     bool figure = mat > 1.5 && mat < 2.5;
-    vec2 q = floor(vec2(world.x, world.z - world.y / 1.22) + 0.01);
+    vec2 q = floor(vec2(world.x, world.z - tall) + 0.01);
     float much = uRealmMix * (figure ? 0.5 : 1.0), grey = dot(t.rgb, vec3(0.30, 0.59, 0.11));
     float far = floor(smoothstep(50.0, 220.0, length(world.xz - vec2(uLinkAt.x, uLinkAt.y + uLinkAt.z))) * 10.0 + 0.5) / 10.0;
     if (uRealm > 3.5 && uRealm < 4.5 && (mat < 0.01 || (mat > 2.5 && mat < 3.5)) && n.y > 0.8) {  // deep water is plain to see. The rain darkens everything, so ask the map itself
@@ -499,7 +509,7 @@ void main() {
       glow += (mix(own, grey, 0.6) * 2.2 + 0.10) * uWaveColour[i] * uWave[i].w * floor(band * 6.0 + 0.5) / 6.0;
     }
     if (uScorches > 0 && mat < 0.01 && n.y > 0.7 && all(greaterThan(p.xz, uBurnt.xy)) && all(lessThan(p.xz, uBurnt.zw))) {  // burnt ground: glowing cracks that cool down
-      vec2 q = floor(vec2(world.x, world.z - world.y / 1.22) + 0.01);
+      vec2 q = floor(vec2(world.x, world.z - tall) + 0.01);
       float heat = 0.0, burnt = 0.0, frost = 0.0;
       for (int i = 0; i < uScorches; i++) {
         float in_it = 1.0 - length((p.xz - uScorch[i].xy) * vec2(1.0, 1.15)) / uScorch[i].z;
@@ -520,7 +530,7 @@ void main() {
     }
   }
   if (uPanes > 0 && uEvening > 0.0 && (mat < 0.5 || (mat > 0.9 && mat < 1.2))) {
-    vec3 p = vec3(world.x, world.y / 1.22, world.z);
+    vec3 p = vec3(world.x, tall, world.z);
     bool dark = max(t.r, max(t.g, t.b)) < 0.36;
     for (int k = 0; k < uPanes; k++) {
       vec3 d = abs(p - uPane[k].xyz);
@@ -550,7 +560,7 @@ void main() {
   vec3 albedo = pow(t.rgb, vec3(2.2));
   if (mat > 1.35 && mat < 1.45) {  // fire shines by itself
     color = vec4(pow(fire, vec3(2.2)) * (uFilters > 0.5 ? vec3(2.4, 1.9, 1.3) : vec3(1)) * inside, alpha);
-    aux = vec4(viewZ, 0, 0, 1);
+    aux = vec4(viewZ, 0, 1, 1);
     return;
   }
   // Pull the neon greens of the SNES palette towards moss.
@@ -581,8 +591,9 @@ void main() {
     // The glints go out with the picture when the game fades it, and in dark rooms.
     vec3 glint = pool ? gloss * vec3(1.0, 0.97, 0.90) * pow(clamp(max(t.r, max(t.g, t.b)) / 0.45, 0.0, 1.0), 2.5) : vec3(0);
     shade = mix(shade, max(shade, 0.85), clamp(max(lit_up.r, lit_up.b) * 1.5, 0.0, 1.0));  // close to a fire the other light hardly counts
+    if (mat > 0.065 && mat < 0.075) albedo *= 0.3;  // a sheer drop
     color = vec4(((albedo + glint) * shade * ambient + glow) * inside, alpha);
-    aux = vec4(viewZ, mirror, 0, 1);
+    aux = vec4(viewZ, mirror, mat > 0.9 && mat < 2.5 ? 1.0 : 0.0, 1);  // the third: something that stands there
     return;
   }
   float ndl = max(dot(n, uSunDir), 0.0);
@@ -591,9 +602,10 @@ void main() {
   vec3 light = uSunColor * ndl * s + mix(uBounceColor, uSkyColor, n.y * 0.5 + 0.5);
   if (lamplit || (mat > 2.06 && mat < 2.1)) light = vec3(1.25);
   vec3 c = albedo * light * ambient + glow * 1.15 + gloss * uSunColor * (0.3 + 0.7 * s);
+  if (mat > 0.065 && mat < 0.075) c *= 0.3;  // a sheer drop
   c = mix(c, uFog, uDark > 0.5 ? 0.0 : smoothstep(uFogStart, uFogEnd, viewZ) * 0.75);
   color = vec4(c * inside, alpha);
-  aux = vec4(viewZ, mirror, 0, 1);
+  aux = vec4(viewZ, mirror, mat > 0.9 && mat < 2.5 ? 1.0 : 0.0, 1);  // the third: something that stands there
 }
 )";
 
@@ -624,13 +636,13 @@ float noise(vec2 p) {
 void main() {
   vec4 b = uBack * vec4(uv * 2.0 - 1.0, 1, 1);
   vec3 dir = normalize(b.xyz / b.w - uEye), sum = vec3(0);
-  float from = (uEye.y - (uBase + 100.0) * 1.22) / max(-dir.y, 0.05), to = min(texture(uAux, uv).r / dot(dir, uFwd), from + 420.0);
+  float from = (uEye.y - (uBase + 100.0) * uStretch) / max(-dir.y, 0.05), to = min(texture(uAux, uv).r / dot(dir, uFwd), from + 420.0);
   if (to <= from) discard;
   const int kSteps = 24;
   float wide = (to - from) / float(kSteps);
   for (int s = 0; s < kSteps; s++) {
     vec3 p = uEye + dir * (from + (float(s) + 0.5) * wide);
-    p.y /= 1.22;
+    p.y /= uStretch;
     float up = max(p.y - uBase, 0.0), thick = exp(-up / 40.0) * (0.35 + 1.1 * noise(p.xz / 27.0 + vec2(uTime * 0.5, up * 0.05 - uTime * 0.3)));
     for (int i = 0; i < uKeys; i++) {
       vec3 d = uKey[i].xyz - p;
@@ -651,7 +663,7 @@ void main() {
 // Alpha: how sure it is, below zero where nothing reflects.
 static const char kMirrorFs[] = R"(#version 330 core
 out vec4 o;
-uniform vec2 uSize; uniform float uPx; uniform sampler2D uTex, uAux; uniform mat4 uBack, uViewProj; uniform vec3 uEye, uFwd; uniform float uTime;
+uniform vec2 uSize; uniform float uPx; uniform sampler2D uTex, uAux; uniform mat4 uBack, uViewProj; uniform vec3 uEye, uFwd; uniform float uTime, uStanding;  // 1: only what stands is mirrored, not the walls
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3 - 2 * f);
@@ -677,6 +689,7 @@ void main() {
     vec2 there = textureLod(uAux, at.xy, 0.0).rg;
     float past = at.z - there.r;
     if (past < 0.3 || past > 9.0 || there.g > 0.01) continue;
+    if (uStanding > 0.5 && textureLod(uAux, at.xy, 0.0).b < 0.5) continue;  // steep walls only come out as smears
     float lo = way - kStep, hi = way;
     for (int k = 0; k < 4; k++) {
       float mid = (lo + hi) * 0.5; vec3 m = seen(p + ray * mid);

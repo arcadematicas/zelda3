@@ -80,6 +80,11 @@ const float kSideDoor = 16;            // the same for one in a wall at the side
 const float kSouthDoor = 0;            // and how far one sees him in one of the southern wall
 const float kDoorTop = 16 * 1.22f, kDoorFront = 4;  // the lintel of a door in a northern wall: how high, and how far it stands out
 const float kStretch = 1.22f;          // heights are exaggerated a little, the camera foreshortens them
+// In a room of the height map the player may stand the walls up steeper than their drawn 45 degrees: all heights of the
+// world grow with it, the figures stay as they are. Set for each picture.
+float g_stretch = kStretch;
+// Where something is that stands so high above ground of that height, both as drawn.
+inline float Up(float ground, float own) { return ground * g_stretch + own * kStretch; }
 // Upright cards turn towards the camera, all but this angle. They are as high in the picture then whatever its pitch is.
 const float kUpright = 0.45f * kUsualPitch;
 float CardLean() { return std::tan(g_pitch - kUpright); }
@@ -258,7 +263,7 @@ public:
         if (s.falls && !look) colours = shore_pal_[ShoreTile(s, t)];
         DrawCell(x, y, t, live ? chars_ : look->chars, colours);
         // Only half of the outermost tile of a diagonal wall is wall. The rest is marked for the shader, which leaves it out.
-        if (s.indoors && (t & 0x3ff) == 0x80)
+        if (s.indoors && (t & 0x3ff) == 0x80 && !Hd2dHeightMap())
           for (int k = 0; k < 64; k++) {
             const int px = t & 0x4000 ? 7 - (k & 7) : k & 7, py = t & 0x8000 ? 7 - (k >> 3) : k >> 3;
             uint32_t &p = pixels_[(y * 8 + (k >> 3)) * w_ * 8 + x * 8 + (k & 7)];
@@ -621,7 +626,8 @@ void Renderer::SetupMesh(GLuint vao, GLuint vbo) {
   glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, st, (void *)offsetof(Vertex, material));
   glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, st, (void *)offsetof(Vertex, lean));
   glVertexAttribPointer(5, 4, GL_FLOAT, GL_FALSE, st, (void *)offsetof(Vertex, u0));
-  for (int i = 0; i < 6; i++) glEnableVertexAttribArray(i);
+  glVertexAttribPointer(6, 1, GL_FLOAT, GL_FALSE, st, (void *)offsetof(Vertex, own));
+  for (int i = 0; i < 7; i++) glEnableVertexAttribArray(i);
 }
 
 void Renderer::Init() {
@@ -877,7 +883,7 @@ void Renderer::UploadSprites(const Hd2dScene &s, const Mat4 &vp, int width, int 
     a.lean = d.lean = p.base_y - p.y, b.lean = c.lean = p.base_y - p.y - p.size;
     // Place on the screen: the spot on the ground is seen by the camera, from there
     // on the figure is drawn as in the original.
-    float fg = ground(p, p.foot_y), wx = p.foot_x, wy = fg * kStretch, wz = p.foot_y + fg;
+    float fg = ground(p, p.foot_y), wx = p.foot_x, wy = fg * g_stretch, wz = p.foot_y + fg;
     float w = vp.m[3] * wx + vp.m[7] * wy + vp.m[11] * wz + vp.m[15];
     if (w < 40 && vp.m[15] != 1) continue;  // behind the camera; the flat one has 1 everywhere
     float sx = (vp.m[0] * wx + vp.m[4] * wy + vp.m[8] * wz + vp.m[12]) / w * 0.5f + 0.5f;
@@ -896,7 +902,7 @@ void Renderer::UploadSprites(const Hd2dScene &s, const Mat4 &vp, int width, int 
     }
     const float cz = z + front - near[i];
     auto depth = [&](float y, float back) {
-      const float cy = (front - y) * kStretch, bz = cz - back;
+      const float cy = (front - y) * kStretch + ground(p, p.base_y) * (g_stretch - kStretch), bz = cz - back;
       return (vp.m[2] * wx + vp.m[6] * cy + vp.m[10] * bz + vp.m[14]) / (vp.m[3] * wx + vp.m[7] * cy + vp.m[11] * bz + vp.m[15]);
     };
     // Bridges are lower than most heads. Who walks below one leans back in depth, so that it hides all of him.
@@ -919,17 +925,17 @@ void Renderer::UploadSprites(const Hd2dScene &s, const Mat4 &vp, int width, int 
       const int side = way == Terrain::kWest ? 1 : -1;
       std::pair<float, float> from, to;
       if (across) {
-        float g = terrain_.GroundAt(edge + side * 4, p.base_y - 6), h = (g + kSideDoor) * kStretch, x = edge - side * kSideDoor * 0.4f;
+        float g = terrain_.GroundAt(edge + side * 4, p.base_y - 6), h = Up(g, kSideDoor), x = edge - side * kSideDoor * 0.4f;
         // Up from a lower floor the frame is painted on the slope, 16 pixels out: one disappears only below it there.
         const float frame = terrain_.GroundAt(edge - side * kSideDoor, p.base_y - 6);
-        if (frame > g + 4) x = edge - side * kSideDoor, g = frame, h = frame * kStretch;
+        if (frame > g + 4) x = edge - side * kSideDoor, g = frame, h = frame * g_stretch;
         from = seen(x, h, p.base_y - 30 + g), to = seen(x, h, p.base_y + 18 + g);
       } else if (way == Terrain::kNorth) {
         const float g = terrain_.GroundAt(p.foot_x, edge + 4);
-        from = seen(p.foot_x, g * kStretch + kDoorTop, edge + g + kDoorFront);
+        from = seen(p.foot_x, g * g_stretch + kDoorTop, edge + g + kDoorFront);
       } else {
         const float g = terrain_.GroundAt(p.foot_x, edge - 4);
-        from = seen(p.foot_x, g * kStretch, edge + kSouthDoor + g);
+        from = seen(p.foot_x, g * g_stretch, edge + kSouthDoor + g);
       }
       auto within = [&](const Vertex &q) {  // how far it is on the side of the room
         if (!across) return way == Terrain::kNorth ? from.second - q.ny : q.ny - from.second;
@@ -965,14 +971,14 @@ void Renderer::UploadSprites(const Hd2dScene &s, const Mat4 &vp, int width, int 
     t.height *= InTheAir();
     if (t.ball) {
       const float kRadius = 15, g = terrain_.GroundAt(t.x, t.y);
-      Vec3 c{ t.x, (g + t.height) * kStretch + kRadius, t.y + g };
+      Vec3 c{ t.x, Up(g, t.height) + kRadius, t.y + g };
       // Against a wall it comes towards the camera until nothing of the rock is inside of it.
       // In the picture it stays where it is.
       std::vector<Vec3> rock;
       for (float dy = -48; dy <= 48; dy += 4) {
         for (float dx = -16; dx <= 16; dx += 4) {
           const float h = terrain_.GroundAt(t.x + dx, t.y + dy);
-          rock.push_back({ t.x + dx, h * kStretch, t.y + dy + h });
+          rock.push_back({ t.x + dx, h * g_stretch, t.y + dy + h });
         }
       }
       auto inside = [&] {
@@ -981,7 +987,7 @@ void Renderer::UploadSprites(const Hd2dScene &s, const Mat4 &vp, int width, int 
         return false;
       };
       for (int n = 0; n < 48 && inside(); n++) c = c + Vec3{ 0, std::sin(g_pitch), std::cos(g_pitch) };
-      AppendBall(v, c.x, c.y / kStretch, c.z, kRadius, kStretch, g_pitch, (float)(i % 8 * 32), (float)(stones_y + i / 8 * 32), kMatLoose);
+      AppendBall(v, c.x, g + (c.y - g * g_stretch) / kStretch, c.z, kRadius, kStretch, g_pitch, (float)(i % 8 * 32), (float)(stones_y + i / 8 * 32), kMatLoose);
       continue;
     }
     if (t.bumper) {
@@ -1036,7 +1042,7 @@ void Renderer::UploadSprites(const Hd2dScene &s, const Mat4 &vp, int width, int 
     else AppendStone(v, t.size, t.x - t.size * 4, t.y - t.height - t.size * 4, (float)(i % 8 * 32), (float)(stones_y + i / 8 * 32), kMatLoose, g,
                 [g](float, float) { return g; });
     // Figures are not seen in perspective. What Link holds has to stay right above him, not beside him.
-    auto clip = [&](int row, float y) { return vp.m[row] * t.x + vp.m[row + 4] * y * kStretch + vp.m[row + 8] * (t.y + g - t.height) + vp.m[row + 12]; };
+    auto clip = [&](int row, float y) { return vp.m[row] * t.x + vp.m[row + 4] * Up(g, y - g) + vp.m[row + 8] * (t.y + g - t.height) + vp.m[row + 12]; };
     const float shift = (clip(0, g - t.height) / clip(3, g - t.height) * clip(3, g) - clip(0, g)) / vp.m[0];
     for (size_t k = first; k < v.size(); k++) v[k].x += shift, v[k].lean = -1 - t.cover;
   }
@@ -1057,6 +1063,8 @@ void Renderer::UploadSprites(const Hd2dScene &s, const Mat4 &vp, int width, int 
   v.insert(v.end(), ghosts.begin(), ghosts.end());
   if (!cloak.empty()) link_first_.push_back((GLint)v.size()), link_count_.push_back((GLsizei)cloak.size());
   v.insert(v.end(), cloak.begin(), cloak.end()), cloak_count_ = (int)cloak.size();
+  if (g_stretch != kStretch)  // what is loose keeps its own height, on the floor below it
+    terrain_.KeepShape(v.data(), v.size());
   glBufferData(GL_ARRAY_BUFFER, v.size() * sizeof(Vertex), v.data(), GL_STREAM_DRAW);
   spr_count_ = (int)v.size(), ghosts_ = ghost_count;
 }
@@ -1476,7 +1484,8 @@ void Renderer::DrawKeyShadows() {
   shadow_sh_->Use(), shadow_sh_->Set("uDotted", 1.0f);  // the figures have their own shadows, see unshaded()
   for (int i = 0; i < kHd2dKeys; i++) {
     if (!key_[i].live) continue;
-    const Vec3 from{ key_at_[i][0], key_at_[i][1] * kStretch, key_at_[i][2] };
+    const float under = terrain_.GroundAt(key_at_[i][0], key_at_[i][2] - key_at_[i][1]);
+    const Vec3 from{ key_at_[i][0], Up(under, key_at_[i][1] - under), key_at_[i][2] };
     key_mat_[i] = Mul(Perspective(12.0f, 1, 4, 900, 0, 0), LookAt(from, from + Vec3{ 0, -1, 0 }, { 0, 0, -1 }));
     glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, key_tex_, 0, i), glClear(GL_DEPTH_BUFFER_BIT);
     shadow_sh_->Set("uLight", key_mat_[i]);
@@ -1514,7 +1523,7 @@ void Renderer::DrawMirror(const Mat4 &vp, const Vec3 &eye, const Vec3 &fwd, floa
   const int w = (rw + px - 1) / px, h = (rh + px - 1) / px;
   mirror_.Resize(w, h, GL_RGBA16F), mirror_soft_.Resize(w, h, GL_RGBA16F);
   glDisable(GL_BLEND), glDisable(GL_DEPTH_TEST), glBindVertexArray(empty_vao_);
-  mirror_sh_->Use(), mirror_sh_->Set("uTex", 0), mirror_sh_->Set("uAux", 1), mirror_sh_->Set("uBack", Inverse(vp)), mirror_sh_->Set("uViewProj", vp);
+  mirror_sh_->Use(), mirror_sh_->Set("uStanding", Hd2dHeightMap() && terrain_.indoors() ? 1.0f : 0.0f), mirror_sh_->Set("uTex", 0), mirror_sh_->Set("uAux", 1), mirror_sh_->Set("uBack", Inverse(vp)), mirror_sh_->Set("uViewProj", vp);
   mirror_sh_->Set("uEye", eye), mirror_sh_->Set("uFwd", fwd), mirror_sh_->Set("uSize", (float)rw, (float)rh), mirror_sh_->Set("uPx", (float)px), mirror_sh_->Set("uTime", std::fmod(time, 1000.0f));
   BindTex(1, scene_aux_), BindTex(0, scene_color_), Pass(mirror_);
   mirror_soft_sh_->Use(), mirror_soft_sh_->Set("uTex", 0), BindTex(0, mirror_.tex), Pass(mirror_soft_);
@@ -1534,7 +1543,7 @@ void Renderer::DrawSmoke(const Mat4 &vp, const Vec3 &eye, const Vec3 &fwd, float
   const float none[4] = {};
   glDisable(GL_BLEND), glDisable(GL_DEPTH_TEST), glBindVertexArray(empty_vao_);
   smoke_.Bind(), glClearBufferfv(GL_COLOR, 0, none);
-  smoke_sh_->Use(), smoke_sh_->Set("uAux", 0), smoke_sh_->Set("uBack", Inverse(vp)), smoke_sh_->Set("uEye", eye), smoke_sh_->Set("uFwd", fwd);
+  smoke_sh_->Use(), smoke_sh_->Set("uStretch", g_stretch), smoke_sh_->Set("uAux", 0), smoke_sh_->Set("uBack", Inverse(vp)), smoke_sh_->Set("uEye", eye), smoke_sh_->Set("uFwd", fwd);
   smoke_sh_->Set("uBase", ground), smoke_sh_->Set("uTime", std::fmod(time, 1000.0f)), smoke_sh_->Set("uThick", haze_ * (spell_kind_ == kHd2dSpell_Fire ? 0.0013f : 0.0011f));
   SetKeys(*smoke_sh_), BindTex(0, scene_aux_), glDrawArrays(GL_TRIANGLES, 0, 3);
   glBindFramebuffer(GL_FRAMEBUFFER, scene_fbo_), glViewport(0, 0, smoke_.w * px, smoke_.h * px);
@@ -1569,7 +1578,7 @@ void Renderer::DrawCloak(const Shader &then) {
 }
 
 void Renderer::DrawGeometry(const Shader &sh) {
-  sh.Set("uMap", 0), sh.Set("uSprites", 1), sh.Set("uStretch", kStretch);
+  sh.Set("uMap", 0), sh.Set("uSprites", 1), sh.Set("uStretch", g_stretch), sh.Set("uRise", g_stretch / kStretch);
   BindTex(1, sprite_tex_), BindTex(0, ground_.map.tex());
   glBindVertexArray(ground_.vao);
   // Only the map rows around the camera; rows further up and down are never on screen.
@@ -1726,11 +1735,11 @@ void Renderer::DrawRain(const Mat4 &vp, const Vec3 &at, float time, int rw, int 
     const uint32_t turn = (uint32_t)std::floor(t);
     const float now = (t - turn) * period;
     if (now > fall + kSplash) continue;
-    const float left = at.x - kWide / 2, top = at.z - at.y / kStretch - 330;  // the ground may lie high or low, and the lowest drops land below the picture
+    const float left = at.x - kWide / 2, top = at.z - at.y / g_stretch - 330;  // the ground may lie high or low, and the lowest drops land below the picture
     float x = noise(i, turn * 2 + 11) * kWide, y = noise(i, turn * 2 + 12) * kLong;
     x += std::ceil((left - x) / kWide) * kWide, y += std::ceil((top - y) / kLong) * kLong;  // the same place while the camera moves
     const float ground = terrain_.GroundAt(x, y);
-    auto point = [&](float dx, float h) { return Vec3{ x + dx, (ground + h) * kStretch, y + ground }; };
+    auto point = [&](float dx, float h) { return Vec3{ x + dx, Up(ground, h), y + ground }; };
     if (now < fall) {
       const float h = kHigh - now * kSpeed, tail = h + 13;
       const Vec3 a = point(h * kSlant, h), b = point(tail * kSlant, tail);
@@ -1789,12 +1798,12 @@ void Renderer::DrawSpray(const Hd2dScene &s, const Mat4 &vp, float time, int rw,
       const float part = t - turn, x = foot.x + noise(id, turn * 3 + 5) * 8, y = foot.z + (noise(id, turn * 3 + 6) - 0.3f) * 6;
       if (cloud) {
         const int step = (int)(part * 4), r = step == 0 || step == 3 ? 1 : 2;
-        const Vec3 p{ x, (foot.y + part * 3) * kStretch, y + 2 + foot.y };
+        const Vec3 p{ x, Up(foot.y, part * 3), y + 2 + foot.y };
         const float f = step == 3 ? 0.3f : 0.5f, w = 0.35f + 0.5f * noise(id, 3);
         quad(p, (float)-r, 0, r + 1.0f, (float)r, w, f), quad(p, 1.0f - r, (float)r, (float)r, r + 1.0f, w, f);
       } else {
         const float high = 4 + 8 * noise(id, turn * 3 + 7), h = 4 * high * part * (1 - part), away = part * 7 * noise(id, turn * 3 + 8), side = (noise(id, turn * 3 + 9) - 0.5f) * 6 * part;
-        const Vec3 p{ x + side, (foot.y + h + 0.5f) * kStretch, y + away + foot.y };
+        const Vec3 p{ x + side, Up(foot.y, h + 0.5f), y + away + foot.y };
         const float r = noise(id, 4) < 0.35f && part < 0.6f ? 2 : 1;
         quad(p, 0, 0, r, r, noise(id, 3), 0.9f);
       }
@@ -1826,7 +1835,7 @@ void Renderer::DrawWarp(const Hd2dScene &s, int rw, int rh, const float (&ring)[
   if (warp_w_ != rw || warp_h_ != rh) {
     warp_w_ = rw, warp_h_ = rh;
     glBindTexture(GL_TEXTURE_2D, warp_color_), glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, rw, rh, 0, GL_RGBA, GL_FLOAT, nullptr);
-    glBindTexture(GL_TEXTURE_2D, warp_aux_), glTexImage2D(GL_TEXTURE_2D, 0, GL_RG32F, rw, rh, 0, GL_RG, GL_FLOAT, nullptr);
+    glBindTexture(GL_TEXTURE_2D, warp_aux_), glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, rw, rh, 0, GL_RGBA, GL_FLOAT, nullptr);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, warp_color_, 0);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, warp_aux_, 0);
   }
@@ -1926,6 +1935,8 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   const bool key = SDL_GetKeyboardState(NULL)[SDL_SCANCODE_N] != 0;
   if (key && !key_was) flat_wanted = !flat_wanted;
   key_was = key;
+  const bool steep = Hd2dHeightMap() && s.indoors;
+  g_stretch = steep ? kStretch * std::tan((kHd2dWall_Most - g_hd2d_prefs.wall_less) * 3.14159f / 180) : kStretch;
   const bool flat = flat_wanted && !in_land_ && !s.staged;
   const float pitch = in_land_ || s.staged ? kUsualPitch : flat ? std::atan(kStretch) : (41.0f + g_hd2d_prefs.angle) * 3.14159f / 180;
   if (in_land_ || instant_ || !have_ground_ || std::fabs(pitch - g_pitch) < 0.002f) g_pitch = pitch;
@@ -2102,8 +2113,8 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   float low = dist * std::cos(g_pitch) - dist * std::sin(g_pitch) / std::tan(g_pitch + std::atan(kTanHalfFov));  // the same towards the camera
   // Where the southern border lies higher than Link or the northern one lower, a low camera would see beyond it.
   // So much further it sees there for each step of height:
-  auto south = [](float pitch) { return kStretch / std::tan(pitch) - 1; };
-  auto north = [](float pitch, float shift) { return kStretch / std::tan(pitch - std::atan(kTanHalfFov * (1 - shift))) - 1; };
+  auto south = [](float pitch) { return g_stretch / std::tan(pitch) - 1; };
+  auto north = [](float pitch, float shift) { return g_stretch / std::tan(pitch - std::atan(kTanHalfFov * (1 - shift))) - 1; };
   float brink[2] = { 0, 0 };
   if (!s.indoors && g_pitch < kUsualPitch)
     for (int k = -8; k <= 8; k++) {
@@ -2116,7 +2127,7 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   // for a low camera, or lie so deep that one looks past the line, like a moat for a steep one.
   float beyond = 0;
   if (s.open_world && limit_[3] < window_[3]) {
-    const float per_height = kStretch / std::tan(g_pitch + std::atan(kTanHalfFov)) - 1;  // further south per step up
+    const float per_height = g_stretch / std::tan(g_pitch + std::atan(kTanHalfFov)) - 1;  // further south per step up
     const float wide_near = half_w * 1.2f;
     beyond = 8;  // to spare: the very edge of the picture would still catch a sliver of it
     for (int i = -8; i <= 8; i++)
@@ -2155,7 +2166,7 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   cx = std::max(cx, see_right - here * half_w - middle);
   cx = std::min(cx, see_left + here * half_w - middle);
 
-  Vec3 at = { cx, smooth_ground_ * kStretch, cy + smooth_ground_ };
+  Vec3 at = { cx, smooth_ground_ * g_stretch, cy + smooth_ground_ };
   Vec3 lens = { side * half_w, up * half_h * std::cos(g_pitch), -up * half_h * std::sin(g_pitch) };
   Vec3 eye = at + Vec3{ 0, std::sin(g_pitch), std::cos(g_pitch) } * dist + lens;
   // What the camera sees of the map, for the enemies there. High ground seems to lie further north.
@@ -2177,7 +2188,7 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   const Hd2dDrama &drama = g_hd2d_drama;
   if (drama.zoom > 1.001f && !s.warp && !s.nowhere) {  // closer to the boss, but never past the edge of the usual picture, and Link stays in it
     auto on_screen = [&](float x, float y, float h, float *sx, float *sy) {
-      const float g = terrain_.GroundAt(x, y), px = x, py = (g + h) * kStretch, pz = y + g, w = vp.m[3] * px + vp.m[7] * py + vp.m[11] * pz + vp.m[15];
+      const float g = terrain_.GroundAt(x, y), px = x, py = Up(g, h), pz = y + g, w = vp.m[3] * px + vp.m[7] * py + vp.m[11] * pz + vp.m[15];
       *sx = (vp.m[0] * px + vp.m[4] * py + vp.m[8] * pz + vp.m[12]) / w, *sy = (vp.m[1] * px + vp.m[5] * py + vp.m[9] * pz + vp.m[13]) / w;
     };
     float bx, by, lx, ly;
@@ -2219,7 +2230,7 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   const float lit = std::max(330.0f, reach(up, 0) + 60);  // the lower the camera, the further it sees
   Mat4 light = Mul(Ortho(lit, lit, 10, 1100), LookAt(lc + sun * 550, lc, { 0, 0, -1 }));
   Vec3 fwd = Normalize(at + lens - eye);
-  float link_z = Dot(Vec3{ s.focus_x, (ground + 8) * kStretch, s.focus_y + ground } - eye, fwd);
+  float link_z = Dot(Vec3{ s.focus_x, Up(ground, 8), s.focus_y + ground } - eye, fwd);
 
   view_top_ = cy - std::max(520 * g_hd2d_dev_zoom, reach(up, -140)), view_bottom_ = cy + 300 * g_hd2d_dev_zoom;
 
@@ -2253,7 +2264,7 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
     glBindTexture(GL_TEXTURE_2D, scene_color_);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, rw, rh, 0, GL_RGBA, GL_FLOAT, nullptr);
     glBindTexture(GL_TEXTURE_2D, scene_aux_);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RG32F, rw, rh, 0, GL_RG, GL_FLOAT, nullptr);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, rw, rh, 0, GL_RGBA, GL_FLOAT, nullptr);
     glBindTexture(GL_TEXTURE_2D, scene_depth_);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, rw, rh, 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, nullptr);
     glBindFramebuffer(GL_FRAMEBUFFER, scene_fbo_);
@@ -2295,7 +2306,7 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   scene_sh_->Set("uLean", CardLean()), scene_sh_->Set("uTall", InTheAir()), scene_sh_->Set("uGrass", grass), scene_sh_->Set("uFog", fog);
   scene_sh_->Set("uFogStart", kDistance * 1.35f), scene_sh_->Set("uFogEnd", kDistance * 2.6f);
   scene_sh_->Set("uRefine", g_hd2d_prefs.refine);
-  scene_sh_->Set("uPlain", getenv("HD2D_MAP") && s.indoors ? 1.0f : 0.0f);
+  scene_sh_->Set("uPlain", Hd2dHeightMap() && s.indoors ? 1.0f : 0.0f);
   scene_sh_->Set("uFlat", Vec3{ (float)s.x0, (float)s.y0, flat ? 1.0f : 0.0f });
   scene_sh_->Set("uFilters", filters_ ? 1.0f : 0.0f), scene_sh_->Set("uArea", shown);
   scene_sh_->Set("uShadow", 2), BindTex(2, shadow_tex_);
@@ -2337,10 +2348,15 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   scene_sh_->Set("uNight", Vec3{ s.night[0], s.night[1], s.night[2] });
   scene_sh_->Set("uCoverBehind", s.cover_behind ? 1.0f : 0.0f);
   scene_sh_->Set("uCoverFixed", Vec3{ cover_.fixed[0], cover_.fixed[1], cover_.fixed[2] });
+  {  // indoors that picture is as large as the room: in the rooms beyond it would only show up once more
+    const float left = s.indoors ? (float)(s.x0 + s.rooms[0].x * 8) : -1e6f, top = s.indoors ? (float)(s.y0 + s.rooms[0].y * 8) : -1e6f, size = s.indoors ? 512.0f : 2e6f;
+    const float box[4] = { left, top, left + size, top + size };
+    scene_sh_->Set("uCoverBox", box);
+  }
   scene_sh_->Set("uDark", !s.dark || !terrain_.indoors() ? 0.0f : s.lamp ? 2.0f : 1.0f);
   BindTex(3, s.cover_on || s.cover_behind || cover_share_ > 0 ? cover_tex_ : ground_.map.tex());
   {
-    const Vec3 p{ s.focus_x, (ground + 10) * kStretch, s.focus_y + ground };
+    const Vec3 p{ s.focus_x, Up(ground, 10), s.focus_y + ground };
     const float w = Dot(p - eye, fwd), px = vp.m[0] * p.x + vp.m[4] * p.y + vp.m[8] * p.z + vp.m[12], py = vp.m[1] * p.x + vp.m[5] * p.y + vp.m[9] * p.z + vp.m[13];
     iris_at[0] = (px / w * 0.5f + 0.5f) * width, iris_at[1] = (py / w * 0.5f + 0.5f) * height;
     scene_sh_->Set("uWindow", Vec3{ (px / w * 0.5f + 0.5f) * rw, (py / w * 0.5f + 0.5f) * rh, 34 * rh / (2 * half_h) });

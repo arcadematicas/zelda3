@@ -26,8 +26,10 @@ typedef struct Hd2dPrefs {
   int effects_off;  // a bit for each part of the effects, see hd2d.h
   int vsync;        // wait for the screen with each picture, so that none is torn
   int seamless;     // the overworld is one map, see seamless.h
+  int wall_less;    // of the walls in the rooms of the height map, in degrees less than the usual 60
 } Hd2dPrefs;
 enum { kHd2dAngle_Usual = 41, kHd2dAngle_Least = 40, kHd2dAngle_Most = 55 };
+enum { kHd2dWall_Least = 45, kHd2dWall_Most = 60 };
 extern Hd2dPrefs g_hd2d_prefs;
 
 void Hd2dSettings_Load(void);    // after the configuration file, before the sound starts

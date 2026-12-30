@@ -5,6 +5,13 @@
 // belongs at the 3D position (x, h, y + h). Everything in here only has to find
 // out h; the collision types and priority bits of the game tell most of it.
 #pragma once
+#include <stdlib.h>
+
+// Rooms are one height map that lies on the drawing. HD2D_MAP=0 builds them as before, for comparing.
+inline bool Hd2dHeightMap() {
+  static const bool on = !getenv("HD2D_MAP") || getenv("HD2D_MAP")[0] != '0';
+  return on;
+}
 
 #include <array>
 #include <cmath>
@@ -24,7 +31,7 @@ namespace hd2d {
 // kMatCrown: the same, and Link can be seen behind it like behind the other trees
 // kMatHollow, kMatJamb: the back and the sides of a doorway, darker the deeper one looks; still ground or a wall in the south
 // Below 0 it is ground that sways in the wind, the more the further below: the leaves of bushes.
-constexpr float kMatGround = 0, kMatSouth = 0.02f, kMatHollow = 0.006f, kMatJamb = 0.008f, kMatHollowSouth = 0.022f, kMatJambSouth = 0.024f, kMatPlatform = 0.06f, kMatLid = 0.15f, kMatSky = 0.25f, kMatAbyss = 0.3f, kMatObject = 1, kMatBlade = 1.25f, kMatFlame = 1.4f, kMatSprite = 2, kMatLoose = 2.25f, kMatCrown = 2.4f, kMatWater = 3, kMatLawn = 4;
+constexpr float kMatGround = 0, kMatSouth = 0.02f, kMatHollow = 0.006f, kMatJamb = 0.008f, kMatHollowSouth = 0.022f, kMatJambSouth = 0.024f, kMatPlatform = 0.06f, kMatSheer = 0.07f, kMatLid = 0.15f, kMatSky = 0.25f, kMatAbyss = 0.3f, kMatObject = 1, kMatBlade = 1.25f, kMatFlame = 1.4f, kMatSprite = 2, kMatLoose = 2.25f, kMatCrown = 2.4f, kMatWater = 3, kMatLawn = 4;
 
 struct Vertex {
   float x, y, z;
@@ -35,6 +42,7 @@ struct Vertex {
                     // -1 for solid things with lawn painted around them, -1 - n if they
                     // also cover figures up to n pixels in front of them
   float u0, v0, u1, v1;  // texels outside of this rectangle are never sampled
+  float own;             // of its height: what is its own and does not grow with steeper walls, 0 for floor and walls
 };
 
 // Adds the solid shape of a stone. x, y: overworld position of the upper left corner
@@ -129,6 +137,8 @@ public:
   int DepthAt(float wx, float wy) const;        // around Death Mountain: 1 the sky, 2 the chasm, 0 the mountain itself
   float DepthEdge(float wx, float wy) const;    // 1 far inside of them, 0 on the mountain
   float GroundAt(float wx, float wy, bool below = false) const;  // below: of the lower floor, if there is one under a bridge
+  // Says how much of the height of these triangles is their own, above the ground below them.
+  void KeepShape(Vertex *v, size_t count) const;
   bool UnderBridge(float wx, float wy) const;  // the lower floor goes on there below the upper one
   bool WaterAt(float wx, float wy) const;
   bool FloorAt(float wx, float wy) const {  // inside: the floor of a room one sees
