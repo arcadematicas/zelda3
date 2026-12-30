@@ -994,6 +994,11 @@ void Renderer::UploadSprites(const Hd2dScene &s, const Mat4 &vp, int width, int 
       AppendSpikes(v, t.x, t.y + g, g, (float)(i % 8 * 32), (float)(stones_y + i / 8 * 32), kMatLoose);
       continue;
     }
+    if (t.mantle) {
+      const float g = terrain_.GroundAt(t.x + 24, t.y + 36);
+      AppendMantle(v, t.x, t.y + 32 + g, g, 0, (float)crown_top, kMatLoose);
+      continue;
+    }
     if (t.altar) {
       const float g = terrain_.GroundAt(t.x + 16, t.y + 36);
       AppendAltar(v, t.x, t.y + 32 + g, g, (float)(i % 8 * 32), (float)(stones_y + i / 8 * 32), kMatLoose);

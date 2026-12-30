@@ -535,6 +535,94 @@ static void FindUnder(uint16 *under) {
 #undef IS_FLOOR
 }
 
+// The two layers of the unpacked room as one.
+static void Unpack(uint16 *words, uint8 *attr, uint8 *low, bool crystal) {
+  for (int i = 0; i < 64 * 64; i++) {
+    words[i] = dung_bg2[i], attr[i] = dung_bg2_attr_table[i], low[i] = attr[i] == 0x1c;
+    if (crystal) continue;
+    if (low[i]) {
+      attr[i] = dung_bg1_attr_table[i];
+      if (IsBlank(words[i])) words[i] = dung_bg1[i];
+      else if (attr[i] == 0) attr[i] = 1;  // the front of the upper floor is drawn over the lower one
+    } else if (attr[i] != 0x20 && IsBlank(words[i])) words[i] = dung_bg1[i];  // steps between the layers
+  }
+}
+
+// ---- A way without a door leads on into the next room. That room is shown as well, so that one does not look at
+// the lid where the way goes on. It is unpacked aside by the game's own loader, and the game's memory is put back.
+typedef struct NextRoom {
+  RoomData room;
+  int group;
+  bool loaded;
+} NextRoom;
+static const int kSideStep[4] = { -16, 16, -1, 1 };  // north, south, west, east
+
+// The cell number k along one side of a room.
+static int Border(int side, int k) { return side == 0 ? k : side == 1 ? 63 * 64 + k : side == 2 ? k * 64 : k * 64 + 63; }
+
+static void UnpackNeighbour(int number, RoomData *d) {
+  static uint8 memory[0x20000];
+  static RoomData pipes;
+  memcpy(memory, g_ram, sizeof(memory));
+  dungeon_room_index = number;
+  Dungeon_LoadRoom();
+  d->number = -1;
+  if (CanLoadAttributes()) {
+    Dungeon_LoadAttributeTable();
+    Unpack(d->words, d->attr, d->low, false);
+    FindUnder(d->under);
+    TakePipes(d->words, d->attr, d->low, &pipes);
+    memcpy(d->pipe, pipes.pipe, sizeof(d->pipe)), memcpy(d->mouths, pipes.mouths, sizeof(d->mouths)), d->num_mouths = pipes.num_mouths;
+    memcpy(d->bars, pipes.bars, sizeof(d->bars)), d->num_bars = pipes.num_bars;
+    d->number = number;
+  }
+  memcpy(g_ram, memory, sizeof(memory));
+}
+
+// The neighbours behind the open ways, the closest one to Link in the north or south and the closest in the west or
+// east: both fit into the map beside this room. found[0] comes first, NULL: there is none.
+static int OpenNeighbours(const RoomData *now, int group, int lx, int ly, const NextRoom *found[2]) {
+  static NextRoom sides[4];
+  static int room = -1, part = -1;
+  if (room != now->number || part != group) {
+    room = now->number, part = group;
+    for (int side = 0; side < 4; side++) sides[side].loaded = false;
+  }
+  int best[2] = { 1 << 30, 1 << 30 };
+  found[0] = found[1] = NULL;
+  for (int side = 0; side < 4; side++) {
+    // Not beyond the edge of the map of all rooms.
+    if ((side == 0 && room < 16) || (side == 1 && (room & 0xf0) == 0xf0) || (side == 2 && !(room & 15)) || (side == 3 && (room & 15) == 15)) continue;
+    int open[64], n = 0;
+    for (int k = 0; k < 64; k++) if (now->attr[Border(side, k)] == 0 && now->attr[Border(side ^ 1, k)] != 0xff) open[n++] = k;
+    if (!n) continue;
+    NextRoom *next = &sides[side];
+    if (!next->loaded) {
+      next->loaded = true, next->group = -1;
+      // Is this floor a part of what Link sees, and does it go on over there?
+      int at = -1;
+      for (int i = 0; i < n && at < 0; i++) {
+        const int c = Border(side, open[i]);
+        if (Hd2dRoom_Group(now->words, now->attr, now->low, c & 63, c >> 6, 2) == group) at = open[i];
+      }
+      next->room.number = -1;
+      if (at >= 0) {
+        UnpackNeighbour(room + kSideStep[side], &next->room);
+        const int c = Border(side ^ 1, at);
+        if (next->room.number >= 0 && next->room.attr[c] == 0)
+          next->group = Hd2dRoom_Group(next->room.words, next->room.attr, next->room.low, c & 63, c >> 6, 2);
+      }
+    }
+    if (next->group < 0) continue;
+    for (int i = 0; i < n; i++) {
+      const int c = Border(side, open[i]), dx = (c & 63) - lx, dy = (c >> 6) - ly, far = dx * dx + dy * dy;
+      if (far < best[side >> 1] && next->room.attr[Border(side ^ 1, open[i])] == 0) best[side >> 1] = far, found[side >> 1] = next;
+    }
+  }
+  if (!found[0]) found[0] = found[1], found[1] = NULL;
+  return (found[0] != NULL) + (found[1] != NULL);
+}
+
 static void CaptureRoom(Hd2dScene *s) {
   const int here = RoomHere();
   static RoomData rooms[2];  // the current one, the one before it
@@ -563,15 +651,7 @@ static void CaptureRoom(Hd2dScene *s) {
     Dungeon_LoadAttributeTable();
   }
   const bool crystal = InCrystalScene();
-  for (int i = 0; i < 64 * 64; i++) {
-    words[i] = dung_bg2[i], attr[i] = dung_bg2_attr_table[i], low[i] = attr[i] == 0x1c;
-    if (crystal) continue;
-    if (low[i]) {
-      attr[i] = dung_bg1_attr_table[i];
-      if (IsBlank(words[i])) words[i] = dung_bg1[i];
-      else if (attr[i] == 0) attr[i] = 1;  // the front of the upper floor is drawn over the lower one
-    } else if (attr[i] != 0x20 && IsBlank(words[i])) words[i] = dung_bg1[i];  // steps between the layers
-  }
+  Unpack(words, attr, low, crystal);
   // The chests of the shops: the game notes an opened one two rows too low, only the picture is right.
   if (!moving && !leaving && here == now->number)
     for (int i = 0; i + 4 * 64 < 64 * 64; i++) {
@@ -650,29 +730,36 @@ static void CaptureRoom(Hd2dScene *s) {
   if (wet_group >= 0 && !both && other_group == group) other_group = wet_group;
   if (other_group < 0) other_group = group;
 
-  const int bx = both ? (before->number & 15) * 512 : rx, by = both ? (before->number >> 4) * 512 : ry, w = 64 * 2 + 2 * kEdge;
-  const int x0 = IntMin(rx, bx) - kEdge * 8, y0 = IntMin(ry, by) - kEdge * 8;
+  const NextRoom *side[2] = { NULL, NULL };
+  const int sides = !both && !moving && !leaving && !crystal && main_module_index == 7 && here == now->number && (uint8)cur_palace_index_x2 != 0xff && group >= 0
+      ? OpenNeighbours(now, group, lx, ly, side) : 0;
+  const int num = both ? 2 : 1 + sides, w = 64 * 2 + 2 * kEdge;
+  const RoomData *shown[3] = { now, both ? before : sides ? &side[0]->room : NULL, sides > 1 ? &side[1]->room : NULL };
+  int left = rx, top = ry;
+  for (int k = 1; k < num; k++) left = IntMin(left, (shown[k]->number & 15) * 512), top = IntMin(top, (shown[k]->number >> 4) * 512);
+  const int x0 = left - kEdge * 8, y0 = top - kEdge * 8;
   static Hd2dScene next;
-  next.num_rooms = 1 + both;
+  next.num_rooms = num;
   memset(next.words, 0, w * w * 2), memset(next.attr, 1, w * w);
   for (int k = 0; k < next.num_rooms; k++) {
     Hd2dRoom *r = &next.rooms[k];
-    r->number = rooms[k].number;
+    const RoomData *d = shown[k];
+    const NextRoom *beside = k && !both ? side[k - 1] : NULL;
+    r->number = d->number;
     r->x = ((r->number & 15) * 512 - x0) >> 3, r->y = ((r->number >> 4) * 512 - y0) >> 3;
-    r->group = rooms[k].group, r->group2 = k ? rooms[k].group : other_group;
+    r->group = beside ? beside->group : d->group, r->group2 = k ? r->group : other_group;
     // Castle prison: the upper return path overlooks the guard platform across the pit.
     if (r->number == 0x82) {
-      const RoomData *d = &rooms[k];
       const int platform = Hd2dRoom_Group(d->words, d->attr, d->low, 18, 12, 4);
       if (platform >= 0 && r->group2 == r->group) r->group2 = platform;
     }
-    memcpy(r->low, rooms[k].low, sizeof(r->low)), memcpy(r->under, rooms[k].under, sizeof(r->under));
-    memcpy(r->pipe, rooms[k].pipe, sizeof(r->pipe)), memcpy(r->mouths, rooms[k].mouths, sizeof(r->mouths)), r->num_mouths = rooms[k].num_mouths;
-    memcpy(r->bars, rooms[k].bars, sizeof(r->bars)), r->num_bars = rooms[k].num_bars;
+    memcpy(r->low, d->low, sizeof(r->low)), memcpy(r->under, d->under, sizeof(r->under));
+    memcpy(r->pipe, d->pipe, sizeof(r->pipe)), memcpy(r->mouths, d->mouths, sizeof(r->mouths)), r->num_mouths = d->num_mouths;
+    memcpy(r->bars, d->bars, sizeof(r->bars)), r->num_bars = d->num_bars;
     if (r->num_bars) next.words[8] = 0x298e, next.words[9] = 0x299e, next.words[w + 9] = 0x299f;
     if (r->num_mouths)  // their drawing goes into the margin
       for (int i = 0; i < 24; i++) next.words[(i >> 2) * w + (i & 3)] = pipe_mouth[i], next.words[(i >> 2) * w + 4 + (i & 1)] = pipe_piece[i & 1];
-    for (int y = 0; y < 64; y++) memcpy(&next.words[(r->y + y) * w + r->x], &rooms[k].words[y * 64], 128), memcpy(&next.attr[(r->y + y) * w + r->x], &rooms[k].attr[y * 64], 64);
+    for (int y = 0; y < 64; y++) memcpy(&next.words[(r->y + y) * w + r->x], &d->words[y * 64], 128), memcpy(&next.attr[(r->y + y) * w + r->x], &d->attr[y * 64], 64);
     Hd2dRoom_Furniture(&next.words[r->y * w + r->x], &next.attr[r->y * w + r->x], w);
     // A mound in the dark palace: its two strips lie on top, as high as the walkways, and all around it goes
     // down into the abyss. It is drawn dark enough to lie flat like the abyss itself.
@@ -1293,11 +1380,14 @@ static void CaptureSprites(Hd2dScene *s, int only, int without) {
     const bool spikes = sprite_type[k] == 0x8a && sprite_state[k] == 9;
     const bool bumper = sprite_type[k] == 0x93 && sprite_state[k] == 9;
     const bool altar = sprite_type[k] == 0x73 && sprite_E[k] == 2 && sprite_state[k] == 9;
-    stone_of[k] = size || crab[k] >= 0 || head || ball || spikes || bumper || altar ? s->num_stones++ : -1;
+    const bool mantle = sprite_type[k] == 0xee && sprite_state[k] == 9;
+    stone_of[k] = size || crab[k] >= 0 || head || ball || spikes || bumper || altar || mantle ? s->num_stones++ : -1;
     if (ball) {
       s->stones[stone_of[k]] = (Hd2dStone){ .x = x + 8, .y = y + 20, .height = sprite_z[k] + BallDrop(k), .size = 4, .ball = true };
     } else if (altar) {
       s->stones[stone_of[k]] = (Hd2dStone){ .x = x, .y = y, .size = 4, .altar = true };
+    } else if (mantle) {
+      s->stones[stone_of[k]] = (Hd2dStone){ .x = x, .y = y, .size = 4, .mantle = true };
     } else if (bumper) {
       s->stones[stone_of[k]] = (Hd2dStone){ .x = x - 8, .y = y - 8, .size = 4, .bumper = true };
     } else if (spikes) {
@@ -1316,7 +1406,7 @@ static void CaptureSprites(Hd2dScene *s, int only, int without) {
 
   for (int pass = 0; pass < 2; pass++) {
     for (int k = 0; k < 16 && pass; k++)
-      if (stone_of[k] >= 0 && s->stones[stone_of[k]].head && box[kHd2dOwner_Sprite][k].any)
+      if (stone_of[k] >= 0 && (s->stones[stone_of[k]].head || s->stones[stone_of[k]].mantle) && box[kHd2dOwner_Sprite][k].any)
         s->stones[stone_of[k]].x = box[kHd2dOwner_Sprite][k].left, s->stones[stone_of[k]].y = box[kHd2dOwner_Sprite][k].top;
     for (int i = 0; i < 128; i++) {
       const bool caped = g_cape_first >= 0 && i >= g_cape_first && i < g_cape_first + kLinkPieces && g_owner[i].kind == kHd2dOwner_Link;
@@ -1508,7 +1598,8 @@ static void CaptureSprites(Hd2dScene *s, int only, int without) {
         stone = s->num_stones++, p->stone_x = p->stone_y = 0;
         s->stones[stone] = (Hd2dStone){ .x = wx, .y = wy, .size = 2, .block = true };
       }
-      p->stone = stone;
+      // The hanging is wider than the drawing of a stone, it lies where else the crown of a tree does: indoors there is none.
+      p->stone = stone >= 0 && s->stones[stone].mantle ? kHd2dCrown : stone;
       p->hidden = 0;
       if (legs >= 0)  // the crab itself, below its stone
         p->hidden = size - legs - 2, p->base_y -= 3, p->y -= 3;
@@ -1740,7 +1831,7 @@ void Hd2dFar_SetView(const Hd2dRect *seen) {
 
 // Inside, the parts of a room behind walls and closed doors stay dark, and so do the enemies there.
 static bool RoomShows(const Hd2dScene *s, int x, int y) {
-  static int16_t groups[2][64 * 64];
+  static int16_t groups[3][64 * 64];
   static int version = -1;
   if (version != s->map_version) {
     static uint16 words[64 * 64];
@@ -2196,7 +2287,7 @@ static const Hd2dScene *Capture(void) {
   }
   s.focus_x = link_x_coord + 8, s.focus_y = link_y_coord + 24 - g_jump_lift, s.below = s.indoors && link_is_on_lower_level;
   if (getenv("NOHUD")) s.hud_on = false;  // for pictures
-  if (g_hd2d_dev_zoom > 1 && s.indoors) s.view_x = s.focus_x = s.x0 + 80 * 8 - 256, s.view_y = s.focus_y = s.y0 + 80 * 8 - 270, s.hud_on = s.cover_on = s.cover_behind = s.dark = false;
+  if (g_hd2d_dev_zoom > 1 && s.indoors) s.view_x = s.focus_x = s.x0 + s.rooms[0].x * 8 + 256, s.view_y = s.focus_y = s.y0 + s.rooms[0].y * 8 + 242, s.hud_on = s.cover_on = s.cover_behind = s.dark = false;
   return &s;
 }
 

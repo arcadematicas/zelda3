@@ -2906,6 +2906,30 @@ void AppendAltar(std::vector<Vertex> &out, float X, float Z, float level, float 
   }
 }
 
+// The hanging with the crossed swords, 48 x 32 pixels: a flat slab against the wall. Its two posts stand out a
+// little, and the bar at its foot still more.
+void AppendMantle(std::vector<Vertex> &out, float X, float Z, float level, float u, float v, float material) {
+  const float wide = 48, tall = 32, thick = 6;
+  auto at = [&](float x, float h, float z, float px, float py, float nx, float ny, float nz) {
+    return Vertex{ X + x, level + h, Z + z, u + px, v + py, nx, ny, nz, material, 0, u, v, u + wide, v + tall };
+  };
+  auto quad = [&](const Vertex &a, const Vertex &b, const Vertex &c, const Vertex &d) { out.insert(out.end(), { a, b, c, a, c, d }); };
+  // The columns x0..x1 and the rows below h1 down to h0, standing out to z from the wall at -thick.
+  auto box = [&](float x0, float x1, float h0, float h1, float z) {
+    const float top = tall - h1, foot = tall - h0;
+    quad(at(x0, h1, z, x0, top, 0, 0.3f, 1), at(x0, h0, z, x0, foot, 0, 0.3f, 1), at(x1, h0, z, x1, foot, 0, 0.3f, 1), at(x1, h1, z, x1, top, 0, 0.3f, 1));
+    quad(at(x0, h1, -thick, x0, top + 1, 0, 1, 0), at(x0, h1, z, x0, top + 3, 0, 1, 0), at(x1, h1, z, x1, top + 3, 0, 1, 0), at(x1, h1, -thick, x1, top + 1, 0, 1, 0));
+    for (int k = 0; k < 2; k++) {
+      const float x = k ? x1 : x0, p = k ? x1 - 2.5f : x0 + 2.5f, n = k ? 1 : -1;
+      quad(at(x, h1, -thick, p, top, n, 0.2f, 0), at(x, h0, -thick, p, foot, n, 0.2f, 0), at(x, h0, z, p, foot, n, 0.2f, 0), at(x, h1, z, p, top, n, 0.2f, 0));
+    }
+  };
+  box(0, wide, 0, tall, 0);
+  box(2, 10, 0, tall - 2, 2);
+  box(wide - 10, wide - 2, 0, tall - 2, 2);
+  box(10, wide - 10, 2, 8, 3.5f);
+}
+
 // The bars in front of a cell: they stand on its two low walls and reach up to a beam at the height of the walls.
 // Between them is the door. x: left end of the beam in the drawing. Their drawing lies in the margin, see CaptureRoom.
 void Terrain::EmitBars(float x, float z, float level) {

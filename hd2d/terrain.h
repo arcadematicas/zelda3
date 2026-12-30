@@ -54,6 +54,7 @@ void AppendHead(std::vector<Vertex> &out, const HeadShape &s);
 // A ball with its drawing seen from the camera. x, y, z: its middle; pitch: of the camera.
 void AppendBall(std::vector<Vertex> &out, float x, float y, float z, float radius, float stretch, float pitch, float u, float v, float material);
 void AppendCrown(std::vector<Vertex> &out, float x, float z, float level, float u, float v, float high, float material);  // of a big tree; u: its middle, high: rows of the drawing
+void AppendMantle(std::vector<Vertex> &out, float x, float z, float level, float u, float v, float material);  // z: its front
 void AppendAltar(std::vector<Vertex> &out, float x, float z, float level, float u, float v, float material);  // z: its front
 void AppendBlock(std::vector<Vertex> &out, float x, float z, float level, float u, float v, float material);  // a square stone in a room
 void AppendBumper(std::vector<Vertex> &out, float x, float z, float level, float u, float v, const uint32_t *drawing, int stride, float material);  // x, z: its middle; drawing: 32 x 32 pixels

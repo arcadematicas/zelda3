@@ -94,6 +94,7 @@ typedef struct Hd2dStone {
   bool pot, sign;   // not a stone
   bool neck;        // a pot with an opening, not a skull
   bool altar;       // the one in the chapel, which can be pushed aside; x, y: the north west corner of its drawing
+  bool mantle;      // the hanging in the throne room that can be pushed aside, 48 x 32; x, y: the north west corner of its drawing
 } Hd2dStone;
 
 // Tiles and colours of an area. The neighbours of the loaded area often have others.
@@ -176,7 +177,7 @@ typedef struct Hd2dScene {
   bool grove;                 // the clearing of the Master Sword: 256 x 512 pixels, around it only woods
   uint8_t mood;               // what is in the air there, see effects.h
   bool indoors;               // a room of 64 x 64 cells in the middle of the map, see rooms.cpp
-  Hd2dRoom rooms[2];
+  Hd2dRoom rooms[3];  // the one Link is in, and the one before it or the neighbours behind open ways
   int num_rooms;
   uint16_t words[kHd2dMaxCells * kHd2dMaxCells];  // tilemap words
   uint8_t attr[kHd2dMaxCells * kHd2dMaxCells];    // collision type of each cell
