@@ -2809,6 +2809,132 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
   }
   verts_.insert(verts_.end(), ring_rows[N].begin(), ring_rows[N].end());
   while ((int)row_start_[1].size() <= h_) row_start_[1].push_back((int)verts_.size());
+
+  // Trial (HD2D_MAP=1): floor and walls of a room as one height map that lies on the drawing. Every pixel only
+  // gets a height and is moved there along the way the game draws height, (x, h, y + h), so no picture can end up
+  // on the wrong surface. The height is that of the floor, and in a wall it rises by one for each pixel away from
+  // the floor: a wall is as high as it is drawn.
+  if (getenv("HD2D_MAP")) {
+    const int kStep = 2, G = N * 8 / kStep + 1, per = 8 / kStep;
+    auto is_floor = [&](int x, int y) {
+      if (!is_in(x, y)) return false;
+      const int k = plan.kind[y * N + x];
+      return k != RoomPlan::kWall && k != RoomPlan::kDoor && k != RoomPlan::kOut && k != RoomPlan::kSlope;
+    };
+    auto outside = [&](int x, int y) { return !in(x, y) || plan.kind[y * N + x] == RoomPlan::kOut; };
+    std::vector<float> high(G * G, 1e9f), most(G * G, 0);
+    std::vector<uint8_t> source(G * G, 0), solid(G * G, 0), slant(G * G, 0);  // solid: a wall or a floor touches this point
+    // A diagonal wall is a staircase of cells for the game, but drawn as a straight line: each of its steps is half floor.
+    auto step = [&](int x, int y, int sx, int sy) {
+      if (!in(x, y) || (plan.kind[y * N + x] != RoomPlan::kWall && plan.kind[y * N + x] != RoomPlan::kSlope)) return false;
+      return is_floor(x + sx, y) && is_floor(x, y + sy) && !is_floor(x - sx, y) && !is_floor(x, y - sy);
+    };
+    auto half = [&](int x, int y, int *sx, int *sy) {
+      for (int k = 0; k < 4; k++) {
+        const int wx = k & 1 ? 1 : -1, wy = k & 2 ? 1 : -1;
+        if (step(x, y, wx, wy) && (step(x - wx, y + wy, wx, wy) || step(x + wx, y - wy, wx, wy))) return *sx = wx, *sy = wy, true;
+      }
+      return false;
+    };
+    std::vector<std::pair<float, int>> heap;
+    auto push = [&](int i) { heap.push_back({ -high[i], i }), std::push_heap(heap.begin(), heap.end()); };
+    for (int j = 0; j < G; j++)
+      for (int i = 0; i < G; i++) {
+        const int at = j * G + i, px = i * kStep, py = j * kStep;
+        for (int k = 0; k < 4; k++) {  // the cells around this point
+          const int cx = (px - (k & 1)) >> 3, cy = (py - (k >> 1)) >> 3;
+          solid[at] |= !outside(cx, cy);
+          if (!is_floor(cx, cy)) continue;
+          const int c = cy * N + cx;
+          const float h = north[c] + (south[c] - north[c]) * std::min(std::max((py - cy * 8) / 8.0f, 0.0f), 1.0f);
+          if (h < high[at]) high[at] = h, most[at] = std::max(h, 0.0f) + lid_h_, source[at] = 1;
+        }
+        for (int k = 0; k < 4; k++) {
+          const int cx = (px - (k & 1)) >> 3, cy = (py - (k >> 1)) >> 3;
+          int sx, sy;
+          if (!half(cx, cy, &sx, &sy) || sx * (px - cx * 8 - 4) + sy * (py - cy * 8 - 4) < 0) continue;
+          const float h = north[cy * N + cx + sx];
+          if (h < high[at] || (h == high[at] && !source[at])) high[at] = h, most[at] = std::max(h, 0.0f) + lid_h_, source[at] = 1;
+        }
+        if (source[at]) push(at);
+      }
+    // Near a diagonal wall the drawn height counts straight up and across, not the nearest way, or it would be half.
+    for (int y = 0; y < N; y++)
+      for (int x = 0; x < N; x++) {
+        int sx, sy;
+        if (!half(x, y, &sx, &sy)) continue;
+        for (int j = std::max((y - 4) * per, 0); j <= std::min((y + 5) * per, G - 1); j++)
+          for (int i = std::max((x - 4) * per, 0); i <= std::min((x + 5) * per, G - 1); i++) slant[j * G + i] = 1;
+      }
+    while (!heap.empty()) {
+      std::pop_heap(heap.begin(), heap.end());
+      const float h = -heap.back().first;
+      const int at = heap.back().second;
+      heap.pop_back();
+      if (h > high[at]) continue;
+      for (int k = 0; k < 9; k++) {
+        const int i = at % G + k % 3 - 1, j = at / G + k / 3 - 1, to = j * G + i;
+        if (i < 0 || j < 0 || i >= G || j >= G || source[to] || !solid[to]) continue;
+        const float next = std::min(h + (slant[to] && k % 2 == 0 ? 2 * kStep : kStep), most[at]);  // k even: a diagonal step
+        if (next < high[to]) high[to] = next, most[to] = most[at], push(to);
+      }
+    }
+    // Beyond the walls it stays as high as their outer edge.
+    for (int turn = 0; turn < G; turn++) {
+      std::vector<std::pair<int, float>> more;
+      for (int at = 0; at < G * G; at++) {
+        if (high[at] < 1e8f || solid[at]) continue;
+        float best = -1e9f;
+        for (int k = 0; k < 4; k++) {
+          const int i = at % G + (k == 0) - (k == 1), j = at / G + (k == 2) - (k == 3);
+          if (i >= 0 && j >= 0 && i < G && j < G && high[j * G + i] < 1e8f) best = std::max(best, high[j * G + i]);
+        }
+        if (best > -1e8f) more.push_back({ at, best });
+      }
+      if (more.empty()) break;
+      for (const auto &m : more) high[m.first] = m.second;
+    }
+    for (float &h : high) if (h > 1e8f) h = lid_h_;
+    const std::vector<Vertex> old(verts_);
+    const std::vector<int> old_rows(row_start_[1]);
+    verts_.clear();
+    for (int row = 0; row < h_; row++) {
+      row_start_[1][row] = (int)verts_.size();
+      const int y = row - my;
+      for (int k = old_rows[row]; k + 2 < old_rows[row + 1]; k += 3) {
+        // The floor below things keeps its patched picture, all other ground and walls are replaced.
+        const Vertex &a = old[k], &b = old[k + 1], &c = old[k + 2];
+        const int cx = (int)std::floor((a.x + b.x + c.x) / 3 - x0_) / 8 - mx, cy = (int)std::floor((a.z + b.z + c.z - a.y - b.y - c.y) / 3 - y0_) / 8 - my;
+        const bool below_thing = in(cx, cy) && plan.kind[cy * N + cx] == RoomPlan::kThing && a.ny > 0.99f && b.ny > 0.99f && c.ny > 0.99f;
+        if (a.material >= 0.14f || below_thing) verts_.insert(verts_.end(), old.begin() + k, old.begin() + k + 3);
+      }
+      if (y < 0 || y >= N) continue;
+      for (int x = 0; x < N; x++) {
+        if (in(x, y) && plan.kind[y * N + x] == RoomPlan::kThing && is_floor(x, y)) continue;
+        for (int sy = 0; sy < per; sy++)
+          for (int sx = 0; sx < per; sx++) {
+            const int i = x * per + sx, j = y * per + sy;
+            auto corner = [&](int dx, int dy) {
+              const float px = (i + dx) * (float)kStep, py = (j + dy) * (float)kStep, h = high[(j + dy) * G + i + dx];
+              return point(px, h, py + h, px, py, 0, 1, 0);
+            };
+            Vertex q[4] = { corner(0, 0), corner(0, 1), corner(1, 1), corner(1, 0) };
+            for (int t = 0; t < 2; t++) {
+              Vertex tri[3] = { q[0], t ? q[2] : q[1], t ? q[3] : q[2] };
+              const float h0 = tri[0].y, h1 = tri[1].y, h2 = tri[2].y;
+              const float hx = t ? (h2 - h0) / kStep : (h2 - h1) / kStep, hy = t ? (h1 - h2) / kStep : (h1 - h0) / kStep;
+              const float len = std::sqrt(hx * hx + (1 + hy) * (1 + hy) + hy * hy);
+              for (Vertex &v : tri) {
+                if (len > 1e-3f) v.nx = -hx / len, v.ny = (1 + hy) / len, v.nz = -hy / len;
+                if (hy > 0.3f) v.material = kMatSouth;  // seen from behind, it never hides figures
+                verts_.push_back(v);
+              }
+            }
+          }
+      }
+    }
+    row_start_[1][h_] = (int)verts_.size();
+  }
   EmitThings(s, room, plan, area, inside, north);
 }
 
