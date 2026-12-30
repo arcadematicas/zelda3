@@ -492,10 +492,10 @@ public:
     }
     if (animals) {
       if (mood_ == kHd2dMood_Lake || mood_ == kHd2dMood_Falls || mood_ == kHd2dMood_Meadow || mood_ == kHd2dMood_Swamp) warm([&] { Frogs(); });
-      if (mood_ == kHd2dMood_Meadow) Fishes();
+      if (mood_ == kHd2dMood_Meadow) warm([&] { Fishes(); });
       if (mood_ == kHd2dMood_Peak) Eagles();
       if (mood_ == kHd2dMood_Swamp) dry([&] { Midges(); });
-      if (mood_ == kHd2dMood_Mire && cleared_ >= 1) Midges();
+      if (mood_ == kHd2dMood_Mire && cleared_ >= 1) warm([&] { Midges(); });
       if (mood_ == kHd2dMood_Desert) Vultures();
       if (mood_ == kHd2dMood_Skull) Eyes();
       if (mood_ == kHd2dMood_Outcasts) Flies(), Crows();
@@ -520,7 +520,7 @@ public:
     if (grove_ && drift) Sparks(), Leaves(fog ? 5 : 14);
     if (grove_ && animals) Fairies();
     if (grove_) Pendants(s);
-    if (animals && mood_ == kHd2dMood_GroveClear) Fireflies(10);
+    if (animals && mood_ == kHd2dMood_GroveClear) warm([&] { Fireflies(10); });
     Show(vp, rw, rh);
     glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     strength_ = grown;

@@ -778,7 +778,7 @@ static void CaptureRoom(Hd2dScene *s) {
   if (s->indoors && s->w == w && s->x0 == x0 && s->y0 == y0 && s->num_rooms == next.num_rooms && !memcmp(s->rooms, next.rooms, sizeof(Hd2dRoom) * next.num_rooms) &&
       !memcmp(s->words, next.words, w * w * 2) && !memcmp(s->attr, next.attr, w * w))
     return;
-  s->indoors = true, s->w = s->h = w, s->x0 = x0, s->y0 = y0, s->dark_world = false;
+  s->indoors = true, s->w = s->h = w, s->x0 = x0, s->y0 = y0, s->dark_world = false, s->skulls = is_in_dark_world;
   s->num_rooms = next.num_rooms, memcpy(s->rooms, next.rooms, sizeof(Hd2dRoom) * next.num_rooms);
   memcpy(s->words, next.words, w * w * 2), memcpy(s->attr, next.attr, w * w);
   memset(s->look, 0, w * w), memset(s->from, -1, w * w * 4);
@@ -1480,6 +1480,12 @@ static void CaptureSprites(Hd2dScene *s, int only, int without) {
       s->stones[stone_of[k]].neck = sprite_C[k] == 2 && !is_in_dark_world;  // the dark world has skulls instead, see Sprite_EC_ThrownItem
       s->stones[stone_of[k]].pot = size == 2 && player_is_indoors, s->stones[stone_of[k]].sign = sprite_C[k] == 0 && !player_is_indoors;
     }
+  }
+
+  if (only < 0 && player_is_indoors && is_in_dark_world && s->num_stones < kHd2dMaxStones && s->num_parts < kHd2dMaxParts) {
+    // The skull as Sprite_EC_ThrownItem draws it, for the ones that still lie on the floor.
+    s->stones[s->num_stones] = (Hd2dStone){ .size = 2, .skulls = true };
+    s->parts[s->num_parts++] = (Hd2dPart){ .x = s->view_x, .y = s->view_y, .addr = ppu->objTileAdr1, .tile = 0x44, .palette = 14, .size = 16, .level_x = -1, .figure = -1, .stone = s->num_stones++ };
   }
 
   const bool scrolls = only < 0 && (s->crossing || (main_module_index == 7 && (submodule_index == 1 || submodule_index == 2)));

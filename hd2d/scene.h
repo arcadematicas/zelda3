@@ -97,6 +97,7 @@ typedef struct Hd2dStone {
   bool spikes;      // a block with spikes; x, y: the north west corner of its drawing
   bool pot, sign;   // not a stone
   bool neck;        // a pot with an opening, not a skull
+  bool skulls;      // nowhere itself: only the drawing for the skulls that lie where the pots of the rooms stand
   bool altar;       // the one in the chapel, which can be pushed aside; x, y: the north west corner of its drawing
   bool mantle;      // the hanging in the throne room that can be pushed aside, 48 x 32; x, y: the north west corner of its drawing
 } Hd2dStone;
@@ -260,6 +261,7 @@ typedef struct Hd2dScene {
   Hd2dPart parts[kHd2dMaxParts];
   int num_stones;
   Hd2dStone stones[kHd2dMaxStones];
+  bool skulls;                // in the rooms of the dark world the pots that stand on the floor are shown as the skulls they are in Link's hands
   struct { bool on; float x, y, up; } crown;  // the loose one on the hollow tree of the lumberjacks: its middle on the ground, how high it hops
   int num_lights;
   Hd2dLight lights[kHd2dMaxLights];

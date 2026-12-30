@@ -658,7 +658,7 @@ void Terrain::BuildRoom(const Hd2dScene &s) {
   room_low_.assign(n, 0), room_high_.assign(n, 0), room_door_.assign(n, 2), room_under_.assign(n, kNoFloor), room_step_.assign(n, 0);
   std::vector<std::vector<Vertex>> rows[2];
   for (auto &r : rows) r.resize(h_);
-  around_ = -1, around_h_ = 0, lid_h_ = 0, open_sky_ = false;
+  around_ = -1, around_h_ = 0, lid_h_ = 0, open_sky_ = false, skull_pots_.clear();
   open_.assign(n * 64, 0);
   for (int k = 0; k < s.num_rooms; k++) {
     verts_.clear();
@@ -1003,6 +1003,8 @@ void Terrain::PressTubs(std::vector<Vertex> *out, const Vertex *begin, const Ver
   }
   out->insert(out->end(), todo.begin(), todo.end());
 }
+
+extern "C" const uint16_t *Dungeon_ObjectTiles(int idx);
 
 void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
   const int mx = room.x, my = room.y, N = RoomPlan::kN;
@@ -2948,7 +2950,7 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
   // gets a height and is moved there along the way the game draws height, (x, h, y + h), so no picture can end up
   // on the wrong surface. The height is that of the floor, and in a wall it rises by one for each pixel away from
   // the floor: a wall is as high as it is drawn.
-  if (Hd2dHeightMap()) {
+  if (Hd2dHeightMap() && !open_sky_) {  // the balcony of Agahnim has no walls, only pillars and rails in the open sky
     const int kStep = 2, G = N * 8 / kStep + 1, per = 8 / kStep;
     // A doorway reaches one row into the room: two posts with the way between them, in one line with the wall around.
     // It is part of the wall. Counted as floor, the wall next to it would start to rise too late and bend around it.
@@ -3065,6 +3067,37 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
       for (const auto &m : more) high[m.first] = m.second;
     }
     for (float &h : high) if (h > 1e8f) h = lid_h_;
+    // A block that walls enclose on all sides has a flat top, as high as its straight sides reach. Its slanted corners would
+    // reach higher than those otherwise, and it would have jagged folds that cast shadows on it.
+    {
+      std::vector<uint8_t> seen(G * G, 0);
+      for (int first = 0; first < G * G; first++) {
+        if (solid[first] || seen[first]) continue;
+        std::vector<int> part(1, first);
+        std::map<float, int> edge;
+        bool open = false;  // it goes on to the end of the room
+        seen[first] = 1;
+        for (size_t q = 0; q < part.size(); q++)
+          for (int k = 0; k < 4; k++) {
+            const int i = part[q] % G + (k == 0) - (k == 1), j = part[q] / G + (k == 2) - (k == 3), to = j * G + i;
+            if (i < 0 || j < 0 || i >= G || j >= G) open = true;
+            else if (solid[to]) edge[high[to]]++;
+            else if (!seen[to]) seen[to] = 1, part.push_back(to);
+          }
+        int points = 0;
+        for (const auto &e : edge) points += e.second;
+        if (open || !points) continue;
+        float level = 0;
+        for (const auto &e : edge)  // the lowest height that a good part of the edge has
+          if (e.second * 4 >= points) { level = e.first; break; }
+        for (int t : part) high[t] = level;
+        for (size_t q = 0; q < part.size(); q++)  // and what the corners stick out above it
+          for (int k = 0; k < 4; k++) {
+            const int i = part[q] % G + (k == 0) - (k == 1), j = part[q] / G + (k == 2) - (k == 3), to = j * G + i;
+            if (i >= 0 && j >= 0 && i < G && j < G && high[to] > level && high[to] <= level + kCell) high[to] = level, part.push_back(to);
+          }
+      }
+    }
     // An abyss goes down from its edges as a wall goes up from the floor: what is drawn below the edge of a bridge or
     // at the foot of a wall is more of that wall.
     {
@@ -3256,6 +3289,7 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
           masonry[j] = k + 1, span_high[j] = span_high[c];
         }
     }
+    auto cell_at = cell;  // of the drawing, before the pieces below take the name
     std::vector<std::vector<Vertex>> cell(N * N);
     for (int y = 0; y < N; y++)
       for (int x = 0; x < N; x++) {
@@ -3379,6 +3413,46 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
             }
         }
     }
+    // Pillars in a wall are flat in the height map, like the wall around them. Each bulges out of it into the room, its
+    // drawing with it. They are found by the blocks the game builds them of.
+    std::vector<std::vector<Vertex>> pillars(N);
+    {
+      static const float kBulge[9] = { 0, 3, 5, 6, 6, 6, 5, 3, 0 };  // across a pillar, every two pixels
+      static const struct { int object, wide, tall, nx, nz; } kPillars[4] = {
+        { 0x05, 2, 4, 0, 1 }, { 0x06, 2, 4, 0, -1 }, { 0x65, 4, 2, 1, 0 }, { 0x66, 4, 2, -1, 0 } };  // in the north, south, west, east
+      for (const auto &p : kPillars) {
+        const uint16_t *tiles = Dungeon_ObjectTiles(p.object);
+        const bool upright = p.nx == 0;  // it runs from north to south in the drawing
+        for (int y = 0; y + p.tall <= N; y++)
+          for (int x = 0; x + p.wide <= N; x++) {
+            int same = 0;
+            for (int k = 0; k < 8; k++) {
+              const int dx = upright ? k / 4 : k % 4, dy = upright ? k % 4 : k / 4;
+              same += ((s.words[cell_at(x + dx, y + dy)] ^ tiles[k]) & ~0x2000) == 0;
+            }
+            if (same < 7) continue;  // one tile may be covered by something else
+            auto at = [&](int across, int along) {  // across the pillar in steps of two pixels, along it too
+              const int i = x * per + (upright ? across : along), j = y * per + (upright ? along : across);
+              const float h = high[j * G + i], d = kBulge[across], px = i * (float)kStep, py = j * (float)kStep;
+              return point(px + p.nx * d, h + 0.05f, py + h + p.nz * d, px, py, 0, 1, 0);
+            };
+            for (int along = 0; along < 4 * per; along++)
+              for (int across = 0; across < 2 * per; across++) {
+                const Vertex q[4] = { at(across, along), upright ? at(across, along + 1) : at(across + 1, along), at(across + 1, along + 1), upright ? at(across + 1, along) : at(across, along + 1) };
+                for (int t = 0; t < 2; t++) {
+                  Vertex tri[3] = { q[0], q[t + 1], q[t + 2] };
+                  const float ax = tri[1].x - tri[0].x, ay = tri[1].y - tri[0].y, az = tri[1].z - tri[0].z;
+                  const float bx = tri[2].x - tri[0].x, by = tri[2].y - tri[0].y, bz = tri[2].z - tri[0].z;
+                  float nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+                  const float len = std::sqrt(nx * nx + ny * ny + nz * nz);
+                  if (len < 1e-3f) continue;
+                  if (ny + nz * p.nz + nx * p.nx < 0) nx = -nx, ny = -ny, nz = -nz;  // towards the room
+                  for (Vertex &v : tri) v.nx = nx / len, v.ny = ny / len, v.nz = nz / len, pillars[y].push_back(v);
+                }
+              }
+          }
+      }
+    }
     const std::vector<Vertex> old(verts_);
     const std::vector<int> old_rows(row_start_[1]);
     verts_.clear();
@@ -3397,6 +3471,7 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
           }
       }
       verts_.insert(verts_.end(), ceiling[row].begin(), ceiling[row].end());
+      if (y >= 0 && y < N) verts_.insert(verts_.end(), pillars[y].begin(), pillars[y].end());
       if (y < 0 || y >= N) continue;
       for (int x = 0; x < N; x++)
         if (hangs[y * N + x])
@@ -3700,7 +3775,7 @@ void Terrain::EmitThings(const Hd2dScene &s, const Hd2dRoom &room, const RoomPla
       }
       if (t.cells.empty()) {
         const float u = (t.x0 + mx) * kCell, v = (t.y0 + my) * kCell, g = level[t.y0 * N + t.x0];
-        if ((s.words[cell(t.x0, t.y0)] & 0x3ff) == 0x128) EmitRoomPot(u, v, g);
+        if ((s.words[cell(t.x0, t.y0)] & 0x3ff) == 0x128) EmitRoomPot(u, v, g, s.skulls);
         else AppendBlock(verts_, x0_ + u, y0_ + v + g, g, u, v, kMatObject);
         continue;
       }
@@ -3754,6 +3829,10 @@ void Terrain::EmitThings(const Hd2dScene &s, const Hd2dRoom &room, const RoomPla
         }
       const uint8_t type = attr_[cell(t.cells[0] % N, t.cells[0] / N)];
       const bool shaped = rail || (t.cells.size() != mine.size() && !(type >= 0x70 && type < 0x80));
+      if (s.skulls && (type & 0xf0) == 0x70 && t.cells.size() == 4) {  // a pot of the dark world: only the skull, see EmitRoomPot
+        skull_pots_.push_back({ x0_ + (t.x0 + mx) * kCell, y0_ + (t.y0 + my) * kCell + foot, foot });
+        continue;
+      }
       if (!shaped) EmitThing(false, on, wide, rows, type, (t.x0 + mx) * kCell, (t.y0 + my) * kCell, foot, type == 0x27 && std::min(wide, rows) <= 24 && std::max(wide, rows) >= 40 ? 8 : 0);
       // Rails and low walls that turn have their front at each of their lower edges: one body for all columns that end in the same row.
       for (int end = 1; end <= rows / 8 && shaped; end++)

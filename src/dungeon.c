@@ -502,6 +502,11 @@ void Object_Hole(const uint16 *src, uint16 *dst) {
   }
 }
 
+// The tiles an object of a room is built of, for the HD-2D view.
+const uint16 *Dungeon_ObjectTiles(int idx) {
+  return SrcPtr(kObjectSubtype1Params[idx]);
+}
+
 // dsto is half the value of Y
 void LoadType1ObjectSubtype1(uint8 idx, uint16 *dst, uint16 dsto) {
   uint16 param1 = kObjectSubtype1Params[idx];

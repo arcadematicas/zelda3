@@ -45,6 +45,9 @@ void Hd2dSound_Frame(void) {
       if (night) p.crickets = woods ? 1.0f : 0.7f;
       else p.birds = woods ? 1.0f : far_off ? 0.4f : 0.45f;
     }
+    // In winter no crickets chirp, and only few birds sing.
+    const float warm = 1 - Hd2d_Winter();
+    p.crickets *= warm, p.birds *= 0.25f + 0.75f * warm;
     if (BYTE(overworld_screen_index) == 0 && !(save_ow_event_info[0x80] & 0x40)) p.birds = p.crickets = 0, p.wind = 0.3f;  // the fog swallows everything
   }
   if (!g_hd2d_prefs.place_sound) p = kNone;

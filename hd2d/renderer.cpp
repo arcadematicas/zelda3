@@ -597,8 +597,6 @@ private:
   size_t loaded_ = 0;         // so many bytes of it are on the graphics card
   int asked_for_ = 0;         // how often somebody has asked if it is ready
   uint32_t take_ = 0;         // the version of the map it was made for, 0: nothing to take
-  struct Pose { float x, y, dist, side, up; } pose_ = {}, pose_from_ = {};  // of the camera: now, and when Link left the last area
-  float live_[2] = {}, live_step_[2] = {}, slip_[2] = {};  // where it would be without the way there, and what it still has to catch up
   GLuint empty_vao_, spr_vao_, spr_vbo_, mote_vao_, mote_vbo_, rain_vao_, rain_vbo_;
   int spr_count_ = 0, ghosts_ = 0, cloak_count_ = 0, crown_first_ = 0, crown_count_ = 0;  // the last ones are ghosts, and after them Link below the cape
   Shader *cloak_sh_;
@@ -1368,6 +1366,10 @@ void Renderer::UploadSprites(const Hd2dScene &s, const Mat4 &vp, int width, int 
     size_t first = v.size();
     // A map drawing moves south with its height, a stone in the air is right above its ground.
     const float tu = (float)(i % 8 * 32), tv = (float)(stones_y + i / 8 * 32);
+    if (t.skulls) {
+      for (const auto &p : terrain_.skull_pots()) AppendPot(v, p.x, p.z, p.level, (float)(i % 8 * 32), (float)(stones_y + i / 8 * 32), 1.7f, false, kMatLoose);
+      continue;
+    }
     if (t.pot) {
       AppendPot(v, t.x - 8, t.y + g - t.height - 9.36f, g, tu, tv, 1.7f, t.neck, kMatLoose);
     } else if (t.sign) {
@@ -2379,7 +2381,7 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   }
   if (!s.valid) mix_ = 0, have_ground_ = have_window_ = false;
   // The menus and the story are arranged for the usual camera.
-  const bool steep = Hd2dHeightMap() && s.indoors;
+  const bool steep = Hd2dHeightMap() && s.indoors && !terrain_.open_sky();
   g_stretch = steep ? kStretch * std::tan((kHd2dWall_Most - g_hd2d_prefs.wall_less) * 3.14159f / 180) : kStretch;
   const float pitch = in_land_ || s.staged ? kUsualPitch : (41.0f + g_hd2d_prefs.angle) * 3.14159f / 180;
   if (in_land_ || instant_ || !have_ground_ || std::fabs(pitch - g_pitch) < 0.002f) g_pitch = pitch;
@@ -2463,12 +2465,13 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   bool jump = !have_window_ || area[0] > window_[2] + 32 || area[2] < window_[0] - 32 || area[1] > window_[3] + 32 || area[3] < window_[1] - 32;
   if (jump || memcmp(area, window_to_, sizeof(area)) != 0) {
     memcpy(window_from_, jump ? area : window_, sizeof(area)), memcpy(window_to_, area, sizeof(area));
-    window_time_ = 0, pose_from_ = pose_;
+    window_time_ = 0;
     if (jump) window_time_ = 1;
   }
   if (s.white >= 1) window_time_ = 1;  // nobody sees it
-  window_time_ = std::min(window_time_ + (instant_ ? 1 / 60.0f : dt) / 0.9f, 1.0f);
-  memcpy(window_, window_to_, sizeof(window_));
+  window_time_ = std::min(window_time_ + (instant_ ? 1 / 60.0f : dt) / 0.7f, 1.0f);
+  for (int i = 0; i < 4; i++)
+    window_[i] = window_from_[i] + (window_to_[i] - window_from_[i]) * window_time_ * window_time_ * (3 - 2 * window_time_);
   have_window_ = true;
   // Areas that no way leads to stay unseen. The camera only stops while Link is near enough to see them, so
   // that it is free along the rest of a border.
@@ -2615,28 +2618,6 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   const float middle = side * half_w * (1 - here);  // of what one sees where Link is, from cx
   cx = std::max(cx, see_right - here * half_w - middle);
   cx = std::min(cx, see_left + here * half_w - middle);
-
-  // On the border the game moves Link a good step at once. The camera takes its time for that.
-  if (window_time_ < 1) {
-    const float now[2] = { cx, cy };
-    for (int k = 0; k < 2; k++) {
-      const float step = now[k] - live_[k];
-      if (window_time_ > 0.05f && std::fabs(step - live_step_[k]) > 4) slip_[k] += step - live_step_[k];
-      else live_step_[k] = step;
-      live_[k] = now[k];
-    }
-  } else live_step_[0] = live_step_[1] = 0;
-  if (jump || s.white >= 1) slip_[0] = slip_[1] = 0;
-  for (float &v : slip_) v *= std::exp(-std::min(dt, 0.1f) / 0.16f), v = std::fabs(v) < 0.05f ? 0 : v;
-  cx -= slip_[0], cy -= slip_[1];
-  // Into another area it glides in one go, from where it was to where it shall be there.
-  if (window_time_ < 1) {
-    const float t = window_time_ * window_time_ * window_time_ * (window_time_ * (window_time_ * 6 - 15) + 10);
-    auto between = [&](float a, float b) { return a + (b - a) * t; };
-    cx = between(pose_from_.x, cx), cy = between(pose_from_.y, cy), dist = between(pose_from_.dist, dist), side = between(pose_from_.side, side), up = between(pose_from_.up, up);
-    half_h = kTanHalfFov * dist, half_w = half_h * aspect, low = dist * std::cos(g_pitch) - dist * std::sin(g_pitch) / std::tan(g_pitch + std::atan(kTanHalfFov));
-  }
-  pose_ = { cx, cy, dist, side, up };
 
   Vec3 at = { cx, smooth_ground_ * g_stretch, cy + smooth_ground_ };
   Vec3 lens = { side * half_w, up * half_h * std::cos(g_pitch), -up * half_h * std::sin(g_pitch) };
@@ -2792,7 +2773,7 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   scene_sh_->Set("uLean", CardLean()), scene_sh_->Set("uTall", InTheAir()), scene_sh_->Set("uGrass", grass), scene_sh_->Set("uFog", fog);
   scene_sh_->Set("uFogStart", kDistance * 1.35f), scene_sh_->Set("uFogEnd", kDistance * 2.6f);
   scene_sh_->Set("uRefine", g_hd2d_prefs.refine);
-  scene_sh_->Set("uPlain", Hd2dHeightMap() && s.indoors ? 1.0f : 0.0f);
+  scene_sh_->Set("uPlain", Hd2dHeightMap() && s.indoors && !terrain_.open_sky() ? 1.0f : 0.0f);
   scene_sh_->Set("uFilters", filters_ ? 1.0f : 0.0f), scene_sh_->Set("uArea", shown);
   scene_sh_->Set("uShadow", 2), BindTex(2, shadow_tex_);
   scene_sh_->Set("uCover", 3);

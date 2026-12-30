@@ -232,11 +232,14 @@ Choose with up and down, open a page with **Enter**, change a value with left an
 
 ```
 Settings
+├── Picture filters      smoothing, scanlines, grayscale, tube (CRT), TV signal
+├── Clock and seasons    season, length of a year, day and night, show the time
+├── Weather              showers and wind, how often and how strong, lightning, thunder, puddles
+├── Ground, Link         look of Link, short grass, sandy paths, footprints
 ├── Graphics
 │   ├── 3D view, Full screen, VSync, 3D resolution, Show frame rate
-│   ├── Camera           angle, boss camera, soft camera, seamless overworld
-│   ├── Effects          glow and depth, day and night, every single effect
-│   └── Picture filters  smoothing, scanlines, grayscale, tube (CRT), TV signal
+│   ├── Camera           angle, wall angle, boss camera, soft camera, seamless overworld, see Link through things
+│   └── Effects          glow and depth, every single effect
 ├── Sound                volume, sound of the place, own music
 ├── Controls             keys, switch items with L/R, rumble
 ├── Language             of the game, of this menu
@@ -253,6 +256,7 @@ Settings
 | **3D resolution** | 100% | How finely the 3D world is drawn: 100%, 75% or 50%. Less is faster but softer |
 | **Show frame rate** | off | Frames per second in the corner. Same as **F** |
 | **Camera → Camera angle** | 41 degrees | How steeply the camera looks down: 40 (lower, you see further ahead) to 55 (almost from above, like the original). The picture follows while you change it, Enter goes back to 41 |
+| **Camera → Wall angle** | 60 degrees | How steep the walls of houses and dungeons stand, from 45 to 60 |
 | **Camera → Boss camera** | on | The camera moves closer to a boss, and strong hits shake the picture |
 | **Camera → Soft camera** | on | The camera follows Link with a slight delay instead of sticking to him |
 | **Camera → Seamless overworld** | on | The overworld is one map: no stop at the border of an area, and the camera follows Link across it. On a side that no way leads over, the camera stops at the border as usual. Enemies close by move on both sides of a border and can follow him over it; soldiers that stray too far or lose him walk back to their post. Only in 3D. Off brings back the stop at each border |
@@ -281,8 +285,6 @@ Under **Esc → Graphics → Effects**. The menu shrinks to a small bar, so you 
 | --- | --- |
 | **All effects** | All of the parts below at once. Same as **E** |
 | **Glow and depth** | Bright things glow, and what is near or far away gets a little blurry. Off at the start. Same as **M** |
-| **Day and night** | The light outside changes with the time. Off means it is always day |
-| **Time of day** | Moves the clock by one hour. A whole day takes one hour of play |
 | **Lights and fire** | Torches, lanterns, lit windows, glowing enemies |
 | **Mood of the light** | The special colors of each place, and shadows of clouds |
 | **Beams of light** | Sun between the trees, the lit chapel, rainbows |
@@ -296,9 +298,19 @@ Under **Esc → Graphics → Effects**. The menu shrinks to a small bar, so you 
 | **Other weapons** | Bombs, rods, arrows, hammer, and what enemies shoot |
 | **Great spells** | The light, sparks and smoke of Bombos, Ether and Quake |
 
+## Seasons, weather and Link
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **Clock and seasons → Season** | by date | None, always the same one, the one of the real date, or one after the other. With snow, ice and falling leaves |
+| **Clock and seasons → Day and night** | a day takes an hour | Always day, game time, or the real time |
+| **Weather → Showers and wind** | on | Rain showers, dark sky, wind, lightning, thunder and puddles |
+| **Ground, Link → Short grass, Sandy paths, Footprints** | on | Details on the ground |
+| **Ground, Link → Look of Link** | original | Every `.zspr` file in a folder `figuren` beside the game, chosen for each saved game. No figures are included |
+
 ## Picture filters
 
-Under **Esc → Graphics → Picture filters**. The menu shrinks to a small bar at the edge that says what each filter does, so you see the change right away. They work in 3D and in 2D, are off by default, and can all be combined.
+Under **Esc → Picture filters**. The menu shrinks to a small bar at the edge that says what each filter does, so you see the change right away. They work in 3D and in 2D, are off by default, and can all be combined.
 
 | Filter | Choices | What it does |
 | --- | --- | --- |
@@ -389,6 +401,7 @@ On Windows, use MSYS2 (UCRT64) with the packages `make`, `mingw-w64-ucrt-x86_64-
 ## Credits and license
 
 - [brainbox78](https://github.com/brainbox78/zelda-a-link-to-the-past-3d-remaster): seasons, weather, short grass, footprints, sand paths, ice, sword light, clock and own figures of Link
+- [dilincoln](https://github.com/dilincoln): the seamless overworld is based on their pull request
 - [snesrev/zelda3](https://github.com/snesrev/zelda3): the reimplementation of the game that this mod is based on
 - [LakeSnes](https://github.com/elzo-d/LakeSnes) by elzo_d: graphics and sound emulation
 

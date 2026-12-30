@@ -2461,7 +2461,7 @@ void AppendPot(std::vector<Vertex> &out, float x, float z, float level, float u,
 }
 
 // The pot of the rooms: a round one in the middle of a flat square plate. Its drawing shows both at once.
-void Terrain::EmitRoomPot(float u, float v, float level) {
+void Terrain::EmitRoomPot(float u, float v, float level, bool skull) {
   const float X = x0_ + u, Z = y0_ + v + level, g = level + 1;
   // from the drawing, or all in the colour at tu, tv
   auto piece = [&](float x0, float z0, float x1, float z1, float tu, float tv) {
@@ -2480,7 +2480,8 @@ void Terrain::EmitRoomPot(float u, float v, float level) {
     Quad(at(x0, g, z0), at(x0, level, z0), at(x1, level, z1), at(x1, g, z1));
   };
   side(0, 16, 16, 16, 0, 1), side(0, 0, 0, 16, -1, 0), side(16, 16, 16, 0, 1, 0);
-  AppendPot(verts_, X, Z, g, u, v, 0, true, kMatObject);
+  if (skull) skull_pots_.push_back({ X, Z, g });  // it is drawn with the figures, from the drawing of the one that is carried
+  else AppendPot(verts_, X, Z, g, u, v, 0, true, kMatObject);
 }
 
 // A block of steel with spikes on all sides, the drawing shows it from above. x, z: its upper left corner.

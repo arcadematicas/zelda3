@@ -167,6 +167,9 @@ public:
   float FeetAt(float wx, float wy, float door_y, bool below) const;  // GroundAt for who walks there
   float LadderFront(float wx, float wy) const;
   // Inside of a door in a northern wall: where the wall stands. Its lintel hides who has walked in.
+  struct SkullPot { float x, z, level; };
+  const std::vector<SkullPot> &skull_pots() const { return skull_pots_; }
+  bool open_sky() const { return open_sky_; }  // the balcony of Agahnim
   bool indoors() const { return room_; }
   enum { kBurns, kDoorLight, kWindowLight, kLampLight };
   struct Fire { float x, high, z; int kind; };  // in the 3D world, but high in pixels of the map
@@ -223,10 +226,11 @@ private:
   void PressTubs(std::vector<Vertex> *out, const Vertex *begin, const Vertex *end) const;
   void EmitBalcony(const Hd2dScene &s, const Hd2dRoom &room, int row);
   bool open_sky_ = false;
+  std::vector<SkullPot> skull_pots_;  // where the pots of the rooms are skulls
   void BuildPipes(const Hd2dRoom &room);
   void EmitBars(float x, float z, float level);
   void EmitThings(const Hd2dScene &s, const Hd2dRoom &room, const RoomPlan &plan, const std::vector<int> &area, const std::vector<int> &inside, const std::vector<float> &level);
-  void EmitRoomPot(float u, float v, float level);
+  void EmitRoomPot(float u, float v, float level, bool skull);
   static float ThingHeight(int rows);
   enum Furniture { kNoFurniture, kBarrel, kStool, kRoomTable, kBed, kShelf, kFigure, kFigureWithTablet, kSkullBowl, kTorch, kPedestal, kFireBowl, kColdBowl, kChest, kOpenChest, kBasin, kBottle, kSpikes };
   void EmitFurniture(int which, int wide, int rows, float x, float z, float u, float v, float level);
