@@ -104,7 +104,7 @@ void main() {
 )";
 static const char kSceneFs[] = R"(#version 330 core
 )" HD2D_REFINE_GLSL HD2D_SHARE_GLSL R"(
-in vec3 world; in vec2 uv, spot; in vec3 normal; flat in float mat; flat in vec4 limit; flat in float card; in vec4 lightPos; in float viewZ;
+uniform vec3 uFlat; in vec3 world; in vec2 uv, spot; in vec3 normal; flat in float mat; flat in vec4 limit; flat in float card; in vec4 lightPos; in float viewZ;
 layout(location=0) out vec4 color; layout(location=1) out vec4 aux;
 uniform sampler2D uMap, uSprites; uniform sampler2DShadow uShadow;
 uniform vec3 uSunDir, uSunColor, uSkyColor, uBounceColor, uGrass, uEye, uFog;
@@ -318,12 +318,14 @@ void main() {
     if (t.a < 0.5) discard;
     t.rgb /= t.a;
   } else {
-    vec2 seen = uv;
+    vec2 seen = uv; vec4 within = limit;
+    // The flat camera: the walls take what is drawn at this very place of the map, not what their shape was given.
+    if (uFlat.z > 0.5 && mat < 0.12 && n.y < 0.99) seen = spot - uFlat.xy, within = vec4(0, 0, textureSize(uMap, 0));
     if (uAir > 0.5 && mat < 0.01) {  // the air over the hot sand shimmers, the more the further away: whole pixels move
       float far = smoothstep(50.0, 190.0, uLinkAt.y + uLinkAt.z - world.z), row = floor(world.z - world.y / 1.22);
       seen.x += floor(0.5 + far * 1.5 * sin(row * 0.42 + uTime * 4.2) * sin(row * 0.13 - uTime * 1.7));
     }
-    t = mat > 3.5 ? vec4(0) : pixelArtIn(uMap, seen, (abs(uvX) + abs(uvY)), limit);
+    t = mat > 3.5 ? vec4(0) : pixelArtIn(uMap, seen, (abs(uvX) + abs(uvY)), within);
     if (uFloorMoves > 0.5) {  // what looks like the floor at this place slides along
       ivec2 here = ivec2(floor(uv)), from = ivec2(uFloor.xy);
       vec4 slid = pixelArtIn(uMap, uFloor.xy + mod(uv + uFloor.zw - uFloor.xy, 32.0), (abs(uvX) + abs(uvY)), vec4(uFloor.xy - 8.0, uFloor.xy + 40.0));
