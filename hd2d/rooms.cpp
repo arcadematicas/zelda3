@@ -2906,11 +2906,13 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
         const Vertex &a = old[k], &b = old[k + 1], &c = old[k + 2];
         const int cx = (int)std::floor((a.x + b.x + c.x) / 3 - x0_) / 8 - mx, cy = (int)std::floor((a.z + b.z + c.z - a.y - b.y - c.y) / 3 - y0_) / 8 - my;
         const bool below_thing = in(cx, cy) && plan.kind[cy * N + cx] == RoomPlan::kThing && a.ny > 0.99f && b.ny > 0.99f && c.ny > 0.99f;
-        if (a.material >= 0.14f || below_thing) verts_.insert(verts_.end(), old.begin() + k, old.begin() + k + 3);
+        const bool southern = a.material == kMatSouth || a.material == kMatHollowSouth || a.material == kMatJambSouth;
+        if (a.material >= 0.14f || below_thing || southern) verts_.insert(verts_.end(), old.begin() + k, old.begin() + k + 3);
       }
       if (y < 0 || y >= N) continue;
       for (int x = 0; x < N; x++) {
-        if (in(x, y) && plan.kind[y * N + x] == RoomPlan::kThing && is_floor(x, y)) continue;
+        if (plan.kind[y * N + x] == RoomPlan::kOut) continue;
+        const bool below = plan.kind[y * N + x] == RoomPlan::kThing && is_floor(x, y);  // there the floor is kept
         for (int sy = 0; sy < per; sy++)
           for (int sx = 0; sx < per; sx++) {
             const int i = x * per + sx, j = y * per + sy;
@@ -2919,6 +2921,11 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
               return point(px, h, py + h, px, py, 0, 1, 0);
             };
             Vertex q[4] = { corner(0, 0), corner(0, 1), corner(1, 1), corner(1, 0) };
+            // The walls in the south are seen from behind. Lying on the drawing they would be flat ramps: they stay as before.
+            const bool southern = plan.kind[y * N + x] != RoomPlan::kSteps && (q[1].y - q[0].y > 0.6f || q[2].y - q[3].y > 0.6f);
+            bool inner = false;  // a floor lies further south: the wall up to it belongs to the room
+            for (int d = 1; d < 6 && southern && !inner; d++) inner = is_floor(x, y + d);
+            if (below || (southern && !inner)) continue;
             for (int t = 0; t < 2; t++) {
               Vertex tri[3] = { q[0], t ? q[2] : q[1], t ? q[3] : q[2] };
               const float h0 = tri[0].y, h1 = tri[1].y, h2 = tri[2].y;
@@ -2926,7 +2933,7 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
               const float len = std::sqrt(hx * hx + (1 + hy) * (1 + hy) + hy * hy);
               for (Vertex &v : tri) {
                 if (len > 1e-3f) v.nx = -hx / len, v.ny = (1 + hy) / len, v.nz = -hy / len;
-                if (hy > 0.3f) v.material = kMatSouth;  // seen from behind, it never hides figures
+                if (southern) v.material = kMatSouth;  // seen from behind, it never hides figures
                 verts_.push_back(v);
               }
             }
