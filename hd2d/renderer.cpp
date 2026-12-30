@@ -1,6 +1,5 @@
 // HD-2D view: draws the game world as a lit 3D miniature with upright pixel art figures.
 #include "third_party/gl_core/gl_core_3_1.h"
-#include <SDL.h>
 
 #include <algorithm>
 #include <atomic>
@@ -885,7 +884,7 @@ void Renderer::UploadSprites(const Hd2dScene &s, const Mat4 &vp, int width, int 
     // on the figure is drawn as in the original.
     float fg = ground(p, p.foot_y), wx = p.foot_x, wy = fg * g_stretch, wz = p.foot_y + fg;
     float w = vp.m[3] * wx + vp.m[7] * wy + vp.m[11] * wz + vp.m[15];
-    if (w < 40 && vp.m[15] != 1) continue;  // behind the camera; the flat one has 1 everywhere
+    if (w < 40) continue;
     float sx = (vp.m[0] * wx + vp.m[4] * wy + vp.m[8] * wz + vp.m[12]) / w * 0.5f + 0.5f;
     float sy = (vp.m[1] * wx + vp.m[5] * wy + vp.m[9] * wz + vp.m[13]) / w * 0.5f + 0.5f;
     float left = std::round(sx * width - p.foot_x * scale) + p.x * scale;
@@ -1823,7 +1822,7 @@ void Renderer::DrawMotes(const Mat4 &vp, const Vec3 &at, float time, int rh) {
   glEnable(GL_BLEND), glBlendFunc(GL_ONE, GL_ONE), glDepthMask(GL_FALSE), glEnable(0x8642 /* GL_PROGRAM_POINT_SIZE */);
   glColorMaski(1, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
   mote_sh_->Use(), mote_sh_->Set("uViewProj", vp), mote_sh_->Set("uTime", time), mote_sh_->Set("uCenter", at);
-  mote_sh_->Set("uSize", vp.m[15] == 1 ? rh * 1.6f / kDistance : rh * 1.6f), mote_sh_->Set("uColor", Vec3{ 0.62f * day_.tint[0], 0.56f * day_.tint[1], 0.32f * day_.tint[2] });
+  mote_sh_->Set("uSize", rh * 1.6f), mote_sh_->Set("uColor", Vec3{ 0.62f * day_.tint[0], 0.56f * day_.tint[1], 0.32f * day_.tint[2] });
   glBindVertexArray(mote_vao_), glDrawArrays(GL_POINTS, 0, 90);
   glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 }
@@ -1928,17 +1927,9 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   }
   if (!s.valid) mix_ = 0, have_ground_ = have_window_ = false;
   // The menus and the story are arranged for the usual camera.
-  // Trial: the flat camera. It looks without perspective along the way the game draws height, so that every pixel of
-  // the map lies where it was drawn, however high the shape below it is. Light and shadows still know the shape.
-  // N switches, HD2D_FLAT=1 starts with it.
-  static bool flat_wanted = getenv("HD2D_FLAT") != NULL, key_was = false;
-  const bool key = SDL_GetKeyboardState(NULL)[SDL_SCANCODE_N] != 0;
-  if (key && !key_was) flat_wanted = !flat_wanted;
-  key_was = key;
   const bool steep = Hd2dHeightMap() && s.indoors;
   g_stretch = steep ? kStretch * std::tan((kHd2dWall_Most - g_hd2d_prefs.wall_less) * 3.14159f / 180) : kStretch;
-  const bool flat = flat_wanted && !in_land_ && !s.staged;
-  const float pitch = in_land_ || s.staged ? kUsualPitch : flat ? std::atan(kStretch) : (41.0f + g_hd2d_prefs.angle) * 3.14159f / 180;
+  const float pitch = in_land_ || s.staged ? kUsualPitch : (41.0f + g_hd2d_prefs.angle) * 3.14159f / 180;
   if (in_land_ || instant_ || !have_ground_ || std::fabs(pitch - g_pitch) < 0.002f) g_pitch = pitch;
   else g_pitch += (pitch - g_pitch) * (1 - std::exp(-dt / 0.07f));
   if (mix_ <= 0 || width < 16 || height < 16) {
@@ -2178,13 +2169,7 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   seen.y1 = cy + low + 140;
   Hd2dFar_SetView(&seen);
   Mat4 view = LookAt(eye, at + lens, { 0, 1, 0 });
-  Mat4 lens_mat = Perspective(kTanHalfFov, aspect, 40, 1600 * g_hd2d_dev_zoom, side, up);
-  if (flat) {  // square pixels on the ground: the picture is as much lower as the camera looks down on it
-    const float n = -400, f = 2400 * g_hd2d_dev_zoom;
-    lens_mat = Ortho(half_w, half_h * std::sin(g_pitch), n, f);
-    lens_mat.m[12] = side, lens_mat.m[13] = up / std::sin(g_pitch);
-  }
-  Mat4 vp = Mul(lens_mat, view);
+  Mat4 vp = Mul(Perspective(kTanHalfFov, aspect, 40, 1600 * g_hd2d_dev_zoom, side, up), view);
   const Hd2dDrama &drama = g_hd2d_drama;
   if (drama.zoom > 1.001f && !s.warp && !s.nowhere) {  // closer to the boss, but never past the edge of the usual picture, and Link stays in it
     auto on_screen = [&](float x, float y, float h, float *sx, float *sy) {
@@ -2307,7 +2292,6 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   scene_sh_->Set("uFogStart", kDistance * 1.35f), scene_sh_->Set("uFogEnd", kDistance * 2.6f);
   scene_sh_->Set("uRefine", g_hd2d_prefs.refine);
   scene_sh_->Set("uPlain", Hd2dHeightMap() && s.indoors ? 1.0f : 0.0f);
-  scene_sh_->Set("uFlat", Vec3{ (float)s.x0, (float)s.y0, flat ? 1.0f : 0.0f });
   scene_sh_->Set("uFilters", filters_ ? 1.0f : 0.0f), scene_sh_->Set("uArea", shown);
   scene_sh_->Set("uShadow", 2), BindTex(2, shadow_tex_);
   scene_sh_->Set("uCover", 3);

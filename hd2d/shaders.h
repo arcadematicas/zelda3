@@ -107,7 +107,7 @@ void main() {
 )";
 static const char kSceneFs[] = R"(#version 330 core
 )" HD2D_REFINE_GLSL HD2D_SHARE_GLSL R"(
-uniform vec3 uFlat; uniform float uPlain; in float tall; in vec3 world; in vec2 uv, spot; in vec3 normal; flat in float mat; flat in vec4 limit; flat in float card; in vec4 lightPos; in float viewZ;
+uniform float uPlain; in float tall; in vec3 world; in vec2 uv, spot; in vec3 normal; flat in float mat; flat in vec4 limit; flat in float card; in vec4 lightPos; in float viewZ;
 layout(location=0) out vec4 color; layout(location=1) out vec4 aux;
 uniform sampler2D uMap, uSprites; uniform sampler2DShadow uShadow;
 uniform vec3 uSunDir, uSunColor, uSkyColor, uBounceColor, uGrass, uEye, uFog;
@@ -321,9 +321,7 @@ void main() {
     if (t.a < 0.5) discard;
     t.rgb /= t.a;
   } else {
-    vec2 seen = uv; vec4 within = limit;
-    // The flat camera: the walls take what is drawn at this very place of the map, not what their shape was given.
-    if (uFlat.z > 0.5 && mat < 0.12 && n.y < 0.99) seen = spot - uFlat.xy, within = vec4(0, 0, textureSize(uMap, 0));
+    vec2 seen = uv;
     if (uAir > 0.5 && mat < 0.01) {  // the air over the hot sand shimmers, the more the further away: whole pixels move
       float far = smoothstep(50.0, 190.0, uLinkAt.y + uLinkAt.z - world.z), row = floor(world.z - tall);
       seen.x += floor(0.5 + far * 1.5 * sin(row * 0.42 + uTime * 4.2) * sin(row * 0.13 - uTime * 1.7));
@@ -334,7 +332,7 @@ void main() {
       float way = normal.x * normal.z > 0.0 ? 1.0 : -1.0, x = floor(seen.x);
       seen = vec2(x, way * (floor(seen.x + way * seen.y) - x)) + 0.5;
     }
-    t = mat > 3.5 ? vec4(0) : pixelArtIn(uMap, seen, (abs(uvX) + abs(uvY)), within);
+    t = mat > 3.5 ? vec4(0) : pixelArtIn(uMap, seen, (abs(uvX) + abs(uvY)), limit);
     if (uPlain > 0.5 && mat > 0.12 && mat < 0.27) discard;  // trial: the lid around the rooms is not drawn
     if (uFloorMoves > 0.5) {  // what looks like the floor at this place slides along
       ivec2 here = ivec2(floor(uv)), from = ivec2(uFloor.xy);
