@@ -2895,6 +2895,34 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
       for (const auto &m : more) high[m.first] = m.second;
     }
     for (float &h : high) if (h > 1e8f) h = lid_h_;
+    // Walls in the south, their corners and diagonals included: the floor lies north of them, straight up no further
+    // than to the side, or only diagonally, and none further south. They are seen from behind and are built as before,
+    // all of them, or there is a hole between them and the floor.
+    std::vector<uint8_t> south_side(N * N, 0);
+    for (int y = 0; y < N; y++)
+      for (int x = 0; x < N; x++) {
+        const int k = plan.kind[y * N + x];
+        if (k != RoomPlan::kWall && k != RoomPlan::kDoor && k != RoomPlan::kSlope) continue;
+        int up = 99, side = 99;
+        bool corner = false, below = false;
+        for (int d = 5; d > 0; d--) {
+          if (is_floor(x, y - d)) up = d;
+          if (is_floor(x - d, y) || is_floor(x + d, y)) side = d;
+          corner |= is_floor(x - d, y - d) || is_floor(x + d, y - d), below |= is_floor(x, y + d);
+        }
+        south_side[y * N + x] = !below && (up < 99 ? up <= side : corner && side == 99);
+      }
+    auto is_south = [&](int x, int y) { return in(x, y) && south_side[y * N + x]; };
+
+    // Old pieces reach a little over that: each one that comes near such a wall stays, or there are gaps.
+    auto by_south = [&](const Vertex &a, const Vertex &b, const Vertex &c) {
+      const float left = std::min(std::min(a.x, b.x), c.x) - x0_, right = std::max(std::max(a.x, b.x), c.x) - x0_;
+      const float top = std::min(std::min(a.z, b.z), c.z) - y0_, bottom = std::max(std::max(a.z, b.z), c.z) - y0_;
+      for (int y = (int)std::floor(top / 8) - my - 1; y <= (int)std::floor(bottom / 8) - my; y++)
+        for (int x = (int)std::floor(left / 8) - mx - 1; x <= (int)std::floor(right / 8) - mx; x++)
+          if (is_south(x, y)) return true;
+      return false;
+    };
     const std::vector<Vertex> old(verts_);
     const std::vector<int> old_rows(row_start_[1]);
     verts_.clear();
@@ -2907,25 +2935,28 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
         const int cx = (int)std::floor((a.x + b.x + c.x) / 3 - x0_) / 8 - mx, cy = (int)std::floor((a.z + b.z + c.z - a.y - b.y - c.y) / 3 - y0_) / 8 - my;
         const bool below_thing = in(cx, cy) && plan.kind[cy * N + cx] == RoomPlan::kThing && a.ny > 0.99f && b.ny > 0.99f && c.ny > 0.99f;
         const bool southern = a.material == kMatSouth || a.material == kMatHollowSouth || a.material == kMatJambSouth;
-        if (a.material >= 0.14f || below_thing || southern) verts_.insert(verts_.end(), old.begin() + k, old.begin() + k + 3);
+        if (a.material >= 0.14f || below_thing || southern || by_south(a, b, c)) verts_.insert(verts_.end(), old.begin() + k, old.begin() + k + 3);
       }
       if (y < 0 || y >= N) continue;
       for (int x = 0; x < N; x++) {
-        if (plan.kind[y * N + x] == RoomPlan::kOut) continue;
+        // Under the first row of a southern wall and under the steps of a southern diagonal lies the floor with its
+        // drawn edge: the old pieces leave small holes there.
+        int sx = 0, sy_ = 0;
+        const int over = is_floor(x, y - 1) ? 0 : is_floor(x - 1, y - 1) ? -1 : is_floor(x + 1, y - 1) ? 1 : 2;  // a corner too
+        const bool beyond = is_south(x, y) && over < 2, slope = is_south(x, y) && half(x, y, &sx, &sy_), under = beyond || slope;
+        if (plan.kind[y * N + x] == RoomPlan::kOut || (is_south(x, y) && !under)) continue;
         const bool below = plan.kind[y * N + x] == RoomPlan::kThing && is_floor(x, y);  // there the floor is kept
         for (int sy = 0; sy < per; sy++)
           for (int sx = 0; sx < per; sx++) {
             const int i = x * per + sx, j = y * per + sy;
             auto corner = [&](int dx, int dy) {
-              const float px = (i + dx) * (float)kStep, py = (j + dy) * (float)kStep, h = high[(j + dy) * G + i + dx];
+              const float px = (i + dx) * (float)kStep, py = (j + dy) * (float)kStep, h = beyond ? south[(y - 1) * N + x + over] : slope ? north[y * N + x + sx] : high[(j + dy) * G + i + dx];
               return point(px, h, py + h, px, py, 0, 1, 0);
             };
             Vertex q[4] = { corner(0, 0), corner(0, 1), corner(1, 1), corner(1, 0) };
             // The walls in the south are seen from behind. Lying on the drawing they would be flat ramps: they stay as before.
             const bool southern = plan.kind[y * N + x] != RoomPlan::kSteps && (q[1].y - q[0].y > 0.6f || q[2].y - q[3].y > 0.6f);
-            bool inner = false;  // a floor lies further south: the wall up to it belongs to the room
-            for (int d = 1; d < 6 && southern && !inner; d++) inner = is_floor(x, y + d);
-            if (below || (southern && !inner)) continue;
+            if (below) continue;
             for (int t = 0; t < 2; t++) {
               Vertex tri[3] = { q[0], t ? q[2] : q[1], t ? q[3] : q[2] };
               const float h0 = tri[0].y, h1 = tri[1].y, h2 = tri[2].y;
