@@ -2295,6 +2295,7 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   scene_sh_->Set("uLean", CardLean()), scene_sh_->Set("uTall", InTheAir()), scene_sh_->Set("uGrass", grass), scene_sh_->Set("uFog", fog);
   scene_sh_->Set("uFogStart", kDistance * 1.35f), scene_sh_->Set("uFogEnd", kDistance * 2.6f);
   scene_sh_->Set("uRefine", g_hd2d_prefs.refine);
+  scene_sh_->Set("uPlain", getenv("HD2D_MAP") && s.indoors ? 1.0f : 0.0f);
   scene_sh_->Set("uFlat", Vec3{ (float)s.x0, (float)s.y0, flat ? 1.0f : 0.0f });
   scene_sh_->Set("uFilters", filters_ ? 1.0f : 0.0f), scene_sh_->Set("uArea", shown);
   scene_sh_->Set("uShadow", 2), BindTex(2, shadow_tex_);
