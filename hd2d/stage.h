@@ -37,7 +37,7 @@ typedef struct Hd2dStage {
   bool seasons;               // it is that of the light world, and the story has got beyond its first night
   float map_x, map_y, map_near;  // the middle of the view, and 0: all of it to 1: close
   int num_markers;
-  Hd2dMarker markers[16];
+  Hd2dMarker markers[17];
 } Hd2dStage;
 
 const Hd2dStage *Hd2dStage_Capture(void);
