@@ -38,3 +38,5 @@ __pycache__
 /first_start.log
 /saves/hd2d_*.txt
 /zelda3_language_*.dat
+
+third_party/rcheevos/**/*.o
