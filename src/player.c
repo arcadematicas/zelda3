@@ -2645,13 +2645,14 @@ static bool Link_PayMagicQuietly(uint8 x) {
 // Fire Rod as in Four Swords Adventures (FsaItems): with the button held
 // until the rod points ahead it stays out and keeps a stream of flames coming
 // (AncillaAdd_FireRodPuff), a new one every kRodPuffEvery frames, with no shot
-// first; a tap still shoots the classic shot, as the button goes up. The Ice
+// first; a tap still shoots the classic shot, as the button goes up, and the
+// button pressed again during that swing is no stream (LinkRod_Again). The Ice
 // Rod does the same with its own shots (AncillaAdd_IceRodPuff). FSA has no
 // magic: here the stream costs one shot of magic every kRodStreamPay frames
-// (the first one paid on the press) and stops when the magic runs out
+// (the first one as it starts) and stops when the magic runs out
 enum { kRodPuffEvery = 4, kRodStreamPay = 32, kRodStreamSfx = 16 };
 static uint16 g_rod_stream;
-static bool g_rod_shot_waits;
+static bool g_rod_shot_waits;  // held since the press: neither shot nor stream yet, nothing paid
 static bool g_rod_walk_speed;  // the stream or the bow gave Link the speed of the charged sword
 static uint8 g_bow_charge;
 
@@ -2797,6 +2798,40 @@ static bool LinkRod_Stream(void) {
   return true;
 }
 
+// Is there magic for one shot? Nothing is spent: with FsaItems it is paid only
+// as the shot or the stream leaves. Paid on the press, it was given back as the
+// button went up when no shot could leave (two in flight already), and the
+// magic meter went down and up
+static bool LinkRod_HasMagic(bool quiet) {
+  uint8 magic = link_magic_power;
+  bool ok = quiet ? Link_PayMagicQuietly(0) : LinkCheckMagicCost(0);
+  link_magic_power = magic;
+  return ok;
+}
+
+// The swing starts, the shot waiting for the button to go up (FsaItems)
+static void LinkRod_SwingStart(void) {
+  HdStats_Add(eq_selected_rod == 1 ? kStat_FireRod : kStat_IceRod);
+  link_debug_value_2 = 1;
+  g_rod_stream = 0;
+  g_rod_shot_waits = g_config.fsa_items;
+  link_delay_timer_spin_attack = 3;  // kRodAnimDelays[0]
+  link_animation_steps = 0;
+  player_handler_timer = 0;
+  link_item_in_hand = 1;
+}
+
+// FsaItems: the button pressed again during the swing and still down at its
+// end: another swing, which is a shot or, held on, the stream. Taken for the
+// first press still held, quick presses started the stream
+static bool LinkRod_Again(void) {
+  if (!g_config.fsa_items || is_standing_in_doorway || !Link_ItemButtonHeld(g_item_btn) ||
+      Link_ItemsBlockedByBossDeath() || !LinkRod_HasMagic(true))
+    return false;
+  LinkRod_SwingStart();
+  return true;
+}
+
 // The classic shot of the rod in hand
 static void LinkRod_Shot(void) {
   if (eq_selected_rod == 1)
@@ -2813,34 +2848,27 @@ void LinkItem_Rod() {  // 879eef
     g_item_btn = GetCurrentItemButtonIndex();
     g_rod_stream = 0;
     g_rod_shot_waits = false;
-    if (!LinkCheckMagicCost(0))
+    if (!(g_config.fsa_items ? LinkRod_HasMagic(false) : LinkCheckMagicCost(0)))
       goto out;
-    HdStats_Add(eq_selected_rod == 1 ? kStat_FireRod : kStat_IceRod);
-    link_debug_value_2 = 1;
-    if (g_config.fsa_items)
-      g_rod_shot_waits = true;
-    else if (eq_selected_rod == 1)
-      AncillaAdd_FireRodShot(2, 1);
-    else
-      AncillaAdd_IceRodShot(11, 1);
-    link_delay_timer_spin_attack = kRodAnimDelays[0];
-    link_animation_steps = 0;
-    player_handler_timer = 0;
-    link_item_in_hand = 1;
+    LinkRod_SwingStart();
+    if (!g_config.fsa_items)
+      LinkRod_Shot();
   }
   HaltLinkWhenUsingItems();
   link_direction &= ~0xf;
   // FsaItems: a tap shoots the classic shot as the button goes up
   if (g_rod_shot_waits && !Link_ItemButtonHeld(g_item_btn)) {
     g_rod_shot_waits = false;
-    LinkRod_Shot();
+    if (Link_PayMagicQuietly(0))
+      LinkRod_Shot();
   }
   if (!sign8(--link_delay_timer_spin_attack))
     return;
   // the rod held out: the stream instead of the shot (FsaItems)
   if (player_handler_timer == 2) {
+    bool stream = g_rod_shot_waits ? Link_PayMagicQuietly(0) : g_rod_stream != 0;
     g_rod_shot_waits = false;
-    if (LinkRod_Stream()) {
+    if (stream && LinkRod_Stream()) {
       link_delay_timer_spin_attack = 0;
       LinkItem_WalkStart();
       return;
@@ -2853,6 +2881,8 @@ void LinkItem_Rod() {  // 879eef
     link_delay_timer_spin_attack = kRodAnimDelays[player_handler_timer];
     return;
   }
+  if (!g_rod_stream && LinkRod_Again())
+    return;
   link_debug_value_2 = 0;
   link_speed_setting = 0;
   player_handler_timer = 0;
@@ -3351,25 +3381,25 @@ static void Shovel_GbaRandomPrize(void) {
 
 // GBA 0x80a31fc: the digging game uses the prize of the dug ground
 // (0x80a30b0) on the dug tile; same items and odds as the SNES game
-static bool Shovel_GbaDiggingGamePrize(void) {
+static void Shovel_GbaDiggingGamePrize(void) {
   static const uint8 kItems[4] = { 0xdb, 0xda, 0xd9, 0xdf };
   beamos_x_hi[1]++;
   if (link_y_coord >= 0xb18)
-    return false;
+    return;
   int r = GetRandomNumber() & 7;
   uint8 type;
   if (r < 4) {
     type = kItems[r];
   } else if (r == 4) {
     if (beamos_x_hi[1] < 25 || beamos_x_hi[0] || GetRandomNumber() & 3)
-      return false;
+      return;
     type = beamos_x_hi[0] = 0xeb;
   } else {
-    return false;
+    return;
   }
   int d = link_direction_facing >> 1 & 3;
-  return Ground_SpawnPrizeAt(type, (link_x_coord + kShovelPrize_X[d]) & ~0xf,
-                             (link_y_coord + kShovelPrize_Y[d]) & ~0xf);
+  Ground_SpawnPrizeAt(type, (link_x_coord + kShovelPrize_X[d]) & ~0xf,
+                      (link_y_coord + kShovelPrize_Y[d]) & ~0xf);
 }
 
 // GBA 0x80a32a0 (0x80d1724): ten rupees jump out of a secret dig spot
@@ -3438,18 +3468,15 @@ void LinkItem_Shovel() {  // 87a32c
       AncillaAdd_ShovelDirt(23, 0); // shovel dirt
       // as on GBA (0x80a34a0) a dig is counted only when it digs the ground
       HdStats_Add(kStat_Shovel);
-      // Misc bug fixes (as on GBA): in the digging game a prize that comes out has only
-      // its own sound (0x30), without the sound of the dig
-      bool prize = false;
       if (g_shovel_rupees)
         Shovel_GbaSecretRupees(g_shovel_rupees);
+      else if (is_archer_or_shovel_game && !(enhanced_features0 & kFeatures0_SwordAndItems))
+        DiggingGameGuy_AttemptPrizeSpawn();
       else if (is_archer_or_shovel_game)
-        prize = (enhanced_features0 & kFeatures0_SwordAndItems) ?
-            Shovel_GbaDiggingGamePrize() : DiggingGameGuy_AttemptPrizeSpawn();
+        Shovel_GbaDiggingGamePrize();
       else if (enhanced_features0 & kFeatures0_SwordAndItems)
         Shovel_GbaRandomPrize();
-      if (!prize || !(enhanced_features0 & kFeatures0_MiscBugFixes))
-        Ancilla_Sfx2_Near(18);
+      Ancilla_Sfx2_Near(18);
     }
   }
 
@@ -4154,6 +4181,14 @@ loc_87AD49:
   HandleIndoorCameraAndDoors();
 }
 
+// Takes one unit of magic for the cape and says whether it has run out, as in
+// the GBA version: it stops at zero, also when an Anti-Fairy already emptied it
+static bool Cape_DrainMagic() {
+  if (link_magic_power)
+    link_magic_power--;
+  return link_magic_power == 0;
+}
+
 void LinkItem_Cape() {  // 87adc1
   if (!link_cape_mode) {
     if (!sign8(--link_bunny_transform_timer)) {
@@ -4185,8 +4220,8 @@ void LinkItem_Cape() {  // 87adc1
     if (!--cape_decrement_counter) {
       cape_decrement_counter = kCapeDepletionTimers[link_magic_consumption];
       // Avoid magic underflow if an anti-fairy consumes magic.
-      if (link_magic_power == 0 && (enhanced_features0 & (kFeatures0_MiscBugFixes | kFeatures0_SwordAndItems)) ||
-          !--link_magic_power) {
+      if ((enhanced_features0 & kFeatures0_MiscBugFixes) ?
+          Cape_DrainMagic() : !--link_magic_power) {
         Link_ForceUnequipCape();
         return;
       }
@@ -4239,12 +4274,12 @@ void Player_CheckHandleCapeStuff() {  // 87ae8f
       cape_decrement_counter = kCapeDepletionTimers[link_magic_consumption];
       // MiscBugFixes, as in the GBA version: with no magic left the cape comes
       // off; the game kept it on while Link lifts or carries something
-      if (!link_magic_power && (enhanced_features0 & kFeatures0_MiscBugFixes)) {
-        Link_ForceUnequipCape();
+      if (enhanced_features0 & kFeatures0_MiscBugFixes) {
+        if (!Cape_DrainMagic())
+          return;
+      } else if (!link_magic_power || --link_magic_power) {
         return;
       }
-      if (!link_magic_power || --link_magic_power)
-        return;
     }
     Link_ForceUnequipCape();
   }
@@ -4698,10 +4733,11 @@ void LinkState_TreePull() {  // 87b416
     if (!sign8(--some_animation_timer))
       goto out;
     int j = ++link_var30d;
-    some_animation_timer_steps = kGrabWall_AnimSteps[j];
-    some_animation_timer = kGrabWall_AnimTimer[j];
-    if (j != 7)
+    if (j != 7) {  // the tables have 7 entries, and the end sets both below
+      some_animation_timer_steps = kGrabWall_AnimSteps[j];
+      some_animation_timer = kGrabWall_AnimTimer[j];
       goto out;
+    }
 
     link_grabbing_wall = 0;
     link_var30d = 0;
@@ -7280,13 +7316,6 @@ void Link_Initialize() {  // 87f13c
 
     // If you quit in the middle of red armos knight stomp the lumberjack tree will fall on its own
     bg1_y_offset = bg1_x_offset = 0;
-      //bugfix: if you die in a dungeon as a permabunny and continue, you revert back to link
-      if (!link_item_moon_pearl && savegame_is_darkworld) {
-        link_player_handler_state = kPlayerState_PermaBunny;
-        link_is_bunny = 1;
-        link_is_bunny_mirror = 1;
-        LoadGearPalettes_bunny();
-      }
   }
 }
 
@@ -7633,14 +7662,14 @@ void SpawnHammerWaterSplash() {  // 9aff3c
   }
 }
 
-bool DiggingGameGuy_AttemptPrizeSpawn() {  // 9dfd5c
+void DiggingGameGuy_AttemptPrizeSpawn() {  // 9dfd5c
   static const int8 kDiggingGameGuy_Xvel[2] = { -16, 16 };
   static const int8 kDiggingGameGuy_X[2] = { 0, 19 };
   static const uint8 kDiggingGameGuy_Items[4] = { 0xdb, 0xda, 0xd9, 0xdf };
 
   beamos_x_hi[1]++;
   if (link_y_coord >= 0xb18)
-    return false;
+    return;
   int j = GetRandomNumber() & 7;
   uint8 item_to_spawn;
   switch (j) {
@@ -7649,11 +7678,11 @@ bool DiggingGameGuy_AttemptPrizeSpawn() {  // 9dfd5c
     break;
   case 4:
     if (beamos_x_hi[1] < 25 || beamos_x_hi[0] || GetRandomNumber() & 3)
-      return false;
+      return;
     item_to_spawn = beamos_x_hi[0] = 0xeb;
     break;
   default:
-    return false;
+    return;
   }
   SpriteSpawnInfo info;
   j = Sprite_SpawnDynamically(4, item_to_spawn, &info); // zelda bug: 4 wtf...
@@ -7669,6 +7698,5 @@ bool DiggingGameGuy_AttemptPrizeSpawn() {  // 9dfd5c
     sprite_floor[j] = 0;
     SpriteSfx_QueueSfx3WithPan(j, 0x30);
   }
-  return j >= 0;
 }
 

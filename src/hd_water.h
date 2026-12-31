@@ -49,6 +49,13 @@ const uint8 *HdWater_AttrTable(void);
 // HdWater_IsFlood; c (0xRRGGBB): solo i pixel blu dell'interno sono acqua
 bool HdWater_IsTubCell(int pos);
 bool HdWater_IsTubColor(uint32 c);
+// Basins under the statues of the fairy fountains (4x4 tiles from 0x14a with
+// palette 5): scenery for the game, the HD water fills them. World point
+// wx, wy; upper: on BG1. Only the water inside (reflections included), not the
+// statue nor the rim. Not the frozen fountain (room 0x120)
+bool HdWater_IsBasinPixel(int wx, int wy, bool upper);
+// The same for the 8x8 cell of the point: true if it has some water
+bool HdWater_IsBasinCell(int wx, int wy, bool upper);
 // Village troughs: tile 0x126/0x127 with palette 7 over the same tile + 0x10
 // (map8 entries); for the game they are wall, the HD water fills them
 bool HdWater_IsTroughPair(int top, int bottom);
@@ -69,5 +76,11 @@ bool HdWater_IsFallCellAt(int wx, int wy);
 // saved and loaded with the game
 #include "snes/saveload.h"
 void HdWater_RewindIO(SaveLoadFunc *func, void *ctx);
+
+// The attributes of the still room, every game frame
+void HdWater_KeepAttrs(void);
+// Rewind only (zelda_rtl.c): per game frame and per draw
+void HdWater_RewindKeptIO(SaveLoadFunc *func, void *ctx);
+void HdWater_RewindDrawIO(SaveLoadFunc *func, void *ctx);
 
 #endif  // ZELDA3_HD_WATER_H_

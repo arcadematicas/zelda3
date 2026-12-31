@@ -92,6 +92,56 @@ static bool Ancilla_ShotOutside(uint16 x, uint16 y) {
   return (uint16)(x - BG2HOFS_copy2 + ext) >= 256 + 2 * ext || (uint16)(y - BG2VOFS_copy2) >= 0xf0;
 }
 
+// Continuous world: Link's arrows and the four blasts of the Cane of Somaria's
+// block fly on until they hit something (0xa and 4: once they did), also out of
+// the view (with the zoom, hd_zoom.c, the picture shows far more than the
+// game's frame). The same with or without the zoom, so that a recorded game
+// plays back the same
+static bool Ancilla_FliesOn(int k) {
+  uint8 t = ancilla_type[k];
+  return (t == 9 || t == 10 || t == 1 || t == 4) && HdWorld_LiveView();
+}
+
+// Those shots still in the 256 pixels of the game's screen, where the
+// original's limits count: once out of it the next ones can be shot. All those
+// further away share kMaxFlying of Link's slots: the furthest make room for
+// the add new ones
+static bool Flying_OnScreen(int k) {
+  int x = Ancilla_GetX(k), y = Ancilla_GetY(k);
+  return x + 16 > g_view_wx && x < g_view_wx + 256 && y + 16 > g_view_wy && y < g_view_wy + 224;
+}
+
+static void Flying_MakeRoom(int add) {
+  enum { kMaxFlying = 8 };
+  for (;;) {
+    int n = 0, far = -1, far_d = -1;
+    for (int k = 0; k < kAncilla_LinkSlots; k++) {
+      if (ancilla_type[k] != 9 && ancilla_type[k] != 1 || Flying_OnScreen(k))
+        continue;
+      int d = abs(Ancilla_GetX(k) - link_x_coord) + abs(Ancilla_GetY(k) - link_y_coord);
+      if (n++, d > far_d)
+        far = k, far_d = d;
+    }
+    if (n + add <= kMaxFlying)
+      return;
+    ancilla_type[far] = 0;
+  }
+}
+
+// The pieces of these shots and of the arrows' sparkles not wholly inside the game's
+// frame are not put in the OAM, whose places only go a little further: they
+// are drawn in the world (HdWorld_AddFarPiece)
+static bool Ancilla_FarPiece(int k, int dx, int dy, uint8 chr, uint8 flags) {
+  enum { kInside = 8 };  // the view can still move before the drawing
+  int x = Ancilla_GetX(k), y = Ancilla_GetY(k), ext = g_zenv.ppu->extraLeftRight;
+  if (!HdWorld_LiveView() ||
+      x >= g_view_wx - ext + kInside && x + 16 + kInside <= g_view_wx + 256 + ext &&
+      y >= g_view_wy + kInside && y + 16 + kInside <= g_view_wy + 224)
+    return false;
+  HdWorld_AddFarPiece(x + dx, y + dy, chr, flags);
+  return true;
+}
+
 static bool Ancilla_IsRodShot(int k) {
   return ancilla_type[k] == 0x02 || ancilla_type[k] == 0x0b;
 }
@@ -930,6 +980,17 @@ static int FireRodPuff_Burn(int k) {
   return j ? 2 : 0;
 }
 
+// At most 5 blasts, as in the original; in the continuous world only those
+// still on the game's screen count (Ancilla_FliesOn)
+static int SomariaBullet_FindSlot(void) {
+  if (!HdWorld_LiveView())
+    return Ancilla_AllocInit(1, 4);
+  int n = 0;
+  for (int i = 0; i < kAncilla_LinkSlots; i++)
+    n += ancilla_type[i] == 1 && Flying_OnScreen(i);
+  return n >= 5 ? -1 : Ancilla_AllocInit(1, kAncilla_LinkSlots - 1);
+}
+
 void SomariaBlock_SpawnBullets(int k) {  // 8881a7
   static const int8 kSpawnCentrifugalQuad_X[4] = {-8, -8, -9, -4};
   static const int8 kSpawnCentrifugalQuad_Y[4] = {-15, -4, -8, -8};
@@ -938,8 +999,10 @@ void SomariaBlock_SpawnBullets(int k) {  // 8881a7
   uint16 x = Ancilla_GetX(k);
   uint16 y = Ancilla_GetY(k) - z;
 
+  if (HdWorld_LiveView())
+    Flying_MakeRoom(4);
   for (int i = 3; i >= 0; i--) {
-    int j = Ancilla_AllocInit(1, 4);
+    int j = SomariaBullet_FindSlot();
     if (j >= 0) {
       ancilla_type[j] = 0x1;
       ancilla_numspr[j] = kAncilla_Pflags[0x1];
@@ -1016,6 +1079,7 @@ uint8 g_ancilla_oam_owner[128];
 uint16 g_ancilla_oam_frame[128];
 
 void Ancilla_ExecuteAll() {  // 88832b
+  HdWorld_ClearFarPieces();
   for (int i = kAncilla_Slots - 1; i >= 0; i--) {
     cur_object_index = i;
     if (ancilla_type[i]) {
@@ -1160,7 +1224,8 @@ bool Ancilla_ReturnIfOutsideBounds(int k, AncillaOamInfo *info) {  // 88862a
   info->flags = kAncilla_FloorFlags[ancilla_floor[k]];
   if (HdWorld_LiveView()) {
     info->x = ancilla_x_lo[k] - BG2HOFS_copy2, info->y = ancilla_y_lo[k] - BG2VOFS_copy2;
-    if (Ancilla_OutsideView(Ancilla_GetX(k), Ancilla_GetY(k))) {
+    if (Ancilla_FliesOn(k) ? !HdWorld_ArrowCanFly(Ancilla_GetX(k) + 8, Ancilla_GetY(k) + 8) :
+        Ancilla_OutsideView(Ancilla_GetX(k), Ancilla_GetY(k))) {
       ancilla_type[k] = 0;
       return true;
     }
@@ -1229,6 +1294,14 @@ void SomarianBlast_Draw(int k) {  // 888650
   OamEnt *oam = GetOamCurPtr();
   int j = ancilla_dir[k] * 6 + ancilla_step[k];
   if (HdWorld_LiveView() || Sprite_WideBand()) {
+    bool far = !sign8(kSomarianBlast_Draw_Y0[j]) &&
+        Ancilla_FarPiece(k, kSomarianBlast_Draw_X0[j], kSomarianBlast_Draw_Y0[j],
+                         0x82 + kSomarianBlast_Draw_Char0[j], info.flags | kSomarianBlast_Draw_Flags0[j]);
+    far |= !sign8(kSomarianBlast_Draw_Y1[j]) &&
+        Ancilla_FarPiece(k, kSomarianBlast_Draw_X1[j], kSomarianBlast_Draw_Y1[j],
+                         0x82 + kSomarianBlast_Draw_Char1[j], info.flags | kSomarianBlast_Draw_Flags1[j]);
+    if (far)
+      return;
     if (sign8(kSomarianBlast_Draw_Y0[j]))
       SetOamPlain(oam + 0, 0, 0xf0, 0, 0, 0);
     else
@@ -1420,7 +1493,8 @@ bool Ancilla_CheckTileCollisionOneFloor(int k) {  // 888a03
 }
 
 bool Ancilla_CheckTileCollision_targeted(int k, uint16 x, uint16 y) {  // 888a26
-  if (HdWorld_LiveView() || !Ancilla_IsRodShot(k) ? Ancilla_OffScreen(x, y, 256, 224) :
+  if (Ancilla_FliesOn(k) ? !HdWorld_ArrowCanFly(x, y) :
+      HdWorld_LiveView() || !Ancilla_IsRodShot(k) ? Ancilla_OffScreen(x, y, 256, 224) :
       Ancilla_ShotOutside(x, y) || !Ancilla_ShotOnMap(x, y))
     return 0;
   uint8 tile_attr;
@@ -1540,7 +1614,8 @@ void Ancilla04_BeamHit(int k) {  // 888d19
   if (HdWorld_LiveView() || Sprite_WideBand()) {
     for (int i = 3; i >= 0; i--, oam++) {
       int m = j * 4 + i;
-      Ancilla_LivePiece(oam, k, kBeamHit_X[m], kBeamHit_Y[m], kBeamHit_Char[m] + 0x82, kBeamHit_Flags[m] | 2 | info.flags, 0);
+      if (!Ancilla_FarPiece(k, kBeamHit_X[m], kBeamHit_Y[m], kBeamHit_Char[m] + 0x82, kBeamHit_Flags[m] | 2 | info.flags))
+        Ancilla_LivePiece(oam, k, kBeamHit_X[m], kBeamHit_Y[m], kBeamHit_Char[m] + 0x82, kBeamHit_Flags[m] | 2 | info.flags, 0);
     }
     return;
   }
@@ -1840,7 +1915,7 @@ void Ancilla05_Boomerang(int k) {  // 8890fc
 
   if (!ancilla_aux_timer[k]) {
     if (button_b_frames < 9 && player_handler_timer == 0) {
-      if (link_is_bunny_mirror || link_auxiliary_state || link_item_in_hand == 0 && (enhanced_features0 & kFeatures0_MiscBugFixes)) {
+      if (link_is_bunny_mirror || link_auxiliary_state || !(link_item_in_hand & 0x80) && (enhanced_features0 & kFeatures0_MiscBugFixes)) {
         Boomerang_Terminate(k);
         return;
       }
@@ -2750,6 +2825,13 @@ static void AncillaAdd_ChargedArrowSparkle(int kin) {
     Ancilla_GetY(kin) + kChargedSparkle_Y[j] + dy);
 }
 
+// The arrows are silver: link_item_bow 4, or 3 when none is left. The original
+// game only looks at 4, so the last silver arrow, already taken from the count
+// while it flies, looked and broke pots like a normal one (MiscBugFixes)
+static bool Arrow_IsSilver(void) {
+  return link_item_bow & 4 || link_item_bow == 3 && (enhanced_features0 & kFeatures0_MiscBugFixes);
+}
+
 void Ancilla09_Arrow(int k) {  // 88a131
   static const int8 kArrow_Y[4] = {-4, 2, 0, 0};
   static const int8 kArrow_X[4] = {0, 0, -4, 4};
@@ -2783,12 +2865,12 @@ next_step:
       Overworld_ArrowCut(Ancilla_GetX(k) + kTip_X[d], Ancilla_GetY(k) + kTip_Y[d]);
     }
   }
-  else if (link_item_bow & 4 && !(frame_counter & 1))
+  else if (Arrow_IsSilver() && !(frame_counter & 1))
     AncillaAdd_SilverArrowSparkle(k);
   ancilla_S[k] = 255;
   // come su GBA (0x811a7f8) il vaso si guarda prima dei nemici: la freccia
   // normale rompe il primo e sparisce, quella d'argento prosegue
-  if (Arrow_SmashPot(k) && !(link_item_bow & 4)) {
+  if (Arrow_SmashPot(k) && !Arrow_IsSilver()) {
     ancilla_type[k] = 0;
     return;
   }
@@ -2863,7 +2945,7 @@ static const int8 kArrow_Draw_X[48] = {
 // il numero (al massimo 2)
 int Arrow_StuckPieces(int k, uint8 *chr, uint8 *flags, int8 *dx, int8 *dy) {
   int j = ((ancilla_dir[k] & 3) * 4 + 8 + 1) * 2, n = 0;
-  uint8 pal = (link_item_bow & 4) ? 2 : 4;
+  uint8 pal = Arrow_IsSilver() ? 2 : 4;
   for (int i = 0; i != 2; i++, j++) {
     if (kArrow_Draw_Char[j] == 0xff)
       continue;
@@ -2896,7 +2978,20 @@ void Arrow_Draw(int k) {  // 88a36e
   j *= 2;
 
   OamEnt *oam = GetOamCurPtr(), *oam_org = oam;
-  uint8 flags = (link_item_bow & 4) ? 2 : 4;
+  uint8 flags = Arrow_IsSilver() ? 2 : 4;
+  if (Ancilla_FliesOn(k)) {
+    if (!HdWorld_ArrowCanFly(Ancilla_GetX(k) + 8, Ancilla_GetY(k) + 8)) {
+      ancilla_type[k] = 0;
+      return;
+    }
+    bool far = false;
+    for (int i = 0; i != 2; i++)
+      if (kArrow_Draw_Char[j + i] != 0xff)
+        far = Ancilla_FarPiece(k, kArrow_Draw_X[j + i], kArrow_Draw_Y[j + i], kArrow_Draw_Char[j + i],
+                               kArrow_Draw_Flags[j + i] & ~0x3E | flags | HIBYTE(oam_priority_value));
+    if (far)
+      return;
+  }
   for (int i = 0; i != 2; i++, j++) {
     if (kArrow_Draw_Char[j] != 0xff) {
       Ancilla_SetOam(oam, x + kArrow_Draw_X[j], y + kArrow_Draw_Y[j],
@@ -3298,9 +3393,9 @@ void Ancilla18_EtherSpell(int k) {  // 88aaa0
     // each channel, whatever the flash style). The invisible floor of the Palace of
     // the Four Swords is drawn with them and shows only while Ether casts; the
     // end of the spell restores them (Palette_Restore_BG_And_HUD). The GBA
-    // lights them from step 3 on, once the orbs spread out: before that the
-    // SNES whitening leaves them as they are
-    if (flag) {
+    // lights them from step 3 on, once the orbs spread out. Outside the palace
+    // the first flashes stay as on the SNES, whose whitening lights them too
+    if (flag && (ancilla_step[k] > 2 || FsPalace_On())) {
       int rgb = 14 | 14 << 5 | 14 << 10;
       for (int i = 0x7b; i <= 0x7c; i++) {
         uint16 c = aux_palette_buffer[i];
@@ -4411,6 +4506,8 @@ void Ancilla3C_SpinAttackChargeSparkle(int k) {  // 88c1ea
   // ancilla_step 2-4: the sprite palette of a coloured sparkle (FsaItems)
   if (ancilla_step[k] >= 2)
     flags = (flags & 0xf1) | (ancilla_step[k] & 7) << 1;
+  if (Ancilla_FarPiece(k, 0, 0, kSwordChargeSpark_Char[j], flags | HIBYTE(oam_priority_value)))
+    return;
   Ancilla_SetOam(GetOamCurPtr(), info.x, info.y,
                  kSwordChargeSpark_Char[j], flags | HIBYTE(oam_priority_value), 0);
 }
@@ -5821,13 +5918,24 @@ void Ancilla27_Duck(int k) {  // 88dde8
         if (!((follower_indicator == 12 || follower_indicator == 13) && follower_dropped)) {
           Follower_Initialize();
         }
-        // SwordAndItems: put down over deep water Link swims, as on GBA
-        // (0x8123ca8, seen in mGBA cancelling the flight over a lake). After
-        // Follower_Initialize, which puts Link back on the ground
-        // (TurnWhileDashing)
-        if ((enhanced_features0 & kFeatures0_SwordAndItems) && !player_is_indoors && !link_is_in_deep_water &&
-            Overworld_GetTileAttributeAtLocation((link_x_coord + 8) >> 3, link_y_coord + 12) == 0x08)
-          Link_DropIntoDeepWater();
+        // Swim on water (MiscBugFixes): put down over deep water Link swims at
+        // once, with no splash, as in the GBA version (same point looked at).
+        // There the deep water flag waits for his first move, and near the
+        // shore he went on swimming on land: here it is set at once. There he
+        // is also stuck forever with no flippers: here, or as a bunny, he falls
+        // in and is taken back to land. After Follower_Initialize, which puts
+        // Link back on the ground (TurnWhileDashing)
+        if ((enhanced_features0 & kFeatures0_MiscBugFixes) &&
+            !player_is_indoors && !link_is_in_deep_water &&
+            Overworld_GetTileAttributeAtLocation(link_x_coord >> 3, link_y_coord + 16) == 0x08) {
+          if (link_item_flippers && !link_is_bunny_mirror) {
+            link_is_in_deep_water = 1;
+            link_some_direction_bits = link_direction_last;
+            link_player_handler_state = kPlayerState_Swimming;
+          } else {
+            Link_DropIntoDeepWater();
+          }
+        }
       }
     } else if ((uint16)(link_x_coord - x) < 48) {
       j = 3;
@@ -7529,6 +7637,19 @@ void AncillaAdd_BlastWallFireball(uint8 a, uint8 y, int r4) {  // 899031
 
 }
 
+// One arrow at a time, as in the original: the next one can be shot once the
+// last has left the 256 pixels of the game's screen, also when it flies on
+// further (continuous world, Ancilla_FliesOn, Flying_MakeRoom)
+static bool Arrow_StillOnScreen(void) {
+  if (!HdWorld_LiveView())
+    return AncillaAdd_CheckForPresence(9);
+  for (int k = 0; k < kAncilla_LinkSlots; k++)
+    if (ancilla_type[k] == 9 && Flying_OnScreen(k))
+      return true;
+  Flying_MakeRoom(1);
+  return false;
+}
+
 int AncillaAdd_Arrow(uint8 a, uint8 ax, uint8 ay, uint16 xcoord, uint16 ycoord) {  // 8990a4
   static const int8 kShootBow_Xvel[4] = {0, 0, -48, 48};
   static const int8 kShootBow_Yvel[4] = {-48, 48, 0, 0};
@@ -7537,7 +7658,7 @@ int AncillaAdd_Arrow(uint8 a, uint8 ax, uint8 ay, uint16 xcoord, uint16 ycoord) 
   scratch_1 = xcoord;
   BYTE(index_of_interacting_tile) = ax;
 
-  if (AncillaAdd_CheckForPresence(a))
+  if (a == 9 ? Arrow_StillOnScreen() : AncillaAdd_CheckForPresence(a))
     return -1;
 
   int k = AncillaAdd_ArrowFindSlot(a, ay);
@@ -8573,3 +8694,9 @@ void Sprite_CreateDeflectedArrow(int k) {  // 9d8040
   }
 }
 
+// Rewind only (zelda_rtl.c Rewind_FrameIO): the boomerang waiting in mid-air
+void Ancilla_RewindIO(SaveLoadFunc *func, void *ctx) {
+#define F(v) func(ctx, &v, sizeof(v));
+  F(g_boom_held) F(g_boom_hover)
+#undef F
+}

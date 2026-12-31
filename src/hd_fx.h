@@ -269,10 +269,17 @@ float HdFx_WhiteFloor(void);
 // Mosaico del gioco anche sulle aggiunte HD (stessi quadrati della PPU);
 // HdFx_MosaicBeforeEffects notes the game's sprites and HUD before the HD
 // effects, so the sharp HD drops and sparks are broken up as well
+// Zoomed out in a whirlpool the squares are as many times larger as the picture
+// (on the screen the same): the PPU draws the frame whole (Before/AfterRender)
+// and HdFx_Mosaic makes them all
+void HdFx_MosaicBeforeRender(Ppu *ppu);
+void HdFx_MosaicAfterRender(Ppu *ppu);
 void HdFx_MosaicBeforeEffects(uint8 *pixels, int pitch, int width, int height);
 void HdFx_Mosaic(uint8 *pixels, int pitch, int width, int height);
 // Cielo e nuvole dietro la Piramide e sul Monte della Morte: lo shader non li dipinge
 void HdFx_MarkBackdrop(uint8 *pixels, int pitch, int width, int height, int bias_x, int bias_y);
+// Death Mountain and the Pyramid: the background of the area is the sky
+bool HdFx_IsBackdropArea(int a);
 // Ombre morbide sotto Link e i nemici che camminano a terra
 void HdFx_SpriteShadows(uint8 *pixels, int pitch, int width, int height);
 // Prima e dopo il disegno della PPU: sceglie gli sprite che fanno ombra e
@@ -325,6 +332,8 @@ bool HdFx_IsRainingInArea(int si);
 // This frame the improved rain drew the game's rain layer flattened to its
 // dark storm colour (HdFx_RainBeforeRender)
 bool HdFx_RainFlat(void);
+// The HD rain and lightning are drawn (option FxRain, not zoomed out)
+bool HdFx_RainOn(void);
 // Particles and the improved rain's drops, drawn after the frozen water (the
 // ice lies under the rain)
 void HdFx_AfterIce(uint8 *pixels, int pitch, int width, int height, int bias_x, int bias_y);
@@ -362,5 +371,9 @@ bool HdFx_DarkCoversSprites(void);
 void HdFx_DarkPaletteFilterStep(int level);
 // Each frame: Link's colors back to normal once the fade is over
 void HdFx_DarkPaletteFilterCheck(void);
+
+// Rewind only (zelda_rtl.c): per game frame and per draw
+void HdFx_RewindFrameIO(SaveLoadFunc *func, void *ctx);
+void HdFx_RewindDrawIO(SaveLoadFunc *func, void *ctx);
 
 #endif  // ZELDA3_HD_FX_H_

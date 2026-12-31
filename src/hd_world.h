@@ -7,6 +7,10 @@
 
 // Attivo in questo frame (all'esterno, nel Mondo della Luce o delle Tenebre)
 bool HdWorld_Active(void);
+// Whirlpool trip (Module09_2E_Whirlpool), from the first blue to the last
+bool HdWorld_InWhirlpool(void);
+// Arrival with the Ocarina, from when the new area is loaded
+bool HdWorld_InFluteArrival(void);
 // Mirror and warp tiles: the area number changes as soon as they start, but
 // the screen shows the world left behind until the new one is drawn
 bool HdWorld_WarpShowsOldWorld(void);
@@ -18,6 +22,10 @@ void HdWorld_UpdateCamera(int *cam_x, int *cam_y);
 // riporta dentro la posizione (x, y) della telecamera se mostrerebbe il vuoto
 // o l'altro livello
 void HdWorld_ClampView(int *cam_x, int *cam_y);
+// Zoom (hd_zoom.c): the part of the world a picture of w x h pixels around row
+// cy can show from Link's area, and the rows of the largest one
+void HdWorld_ZoomBorders(int cy, int w, int h, int *x0, int *y0, int *x1, int *y1);
+int HdWorld_ZoomMaxRows(float ratio, int max);
 // Dopo il disegno della PPU: il fondale fuori dall'area corrente (e durante
 // il passaggio fra aree, tutto il fondale) viene preso dalle immagini delle aree
 void HdWorld_Composite(uint8 *pixels, int pitch, int width, int height);
@@ -28,6 +36,8 @@ bool HdWorld_InsideArea(int head, int wx, int wy);
 // Area (head, with the world bit 0x40) shown at world point wx, wy; -1 when
 // the continuous world is off or outside the map
 int HdWorld_AreaHeadAt(int wx, int wy);
+// Is the 8x8 cell at that point empty (all background) in the image of its area?
+bool HdWorld_IsEmptyCell(int wx, int wy);
 // Disegna in pix (w x h, 0x00RRGGBB) il pezzo di mondo (world 0 chiaro, 0x40
 // oscuro) dal punto (x0, y0): viste dalle stanze sopra il mondo (hd_pit.c)
 bool HdWorld_DrawWorldRect(int world, int x0, int y0, int w, int h, uint32 *pix);
@@ -76,6 +86,11 @@ void HdWorld_DugHolesFrame(void);
 // La freccia k, ferma in un muro, resta li' finche' il mondo non torna com'era.
 // Vero se da ora la disegna hd_world.c (l'oggetto in volo si puo' togliere)
 bool HdWorld_KeepArrow(int k);
+// Link's arrows and Somaria's blasts past the game's frame (ancilla.c Ancilla_FliesOn): true while
+// the world goes on at (x, y); their pieces of this game frame, world pixels
+bool HdWorld_ArrowCanFly(int x, int y);
+void HdWorld_ClearFarPieces(void);
+void HdWorld_AddFarPiece(int x, int y, uint8 chr, uint8 flags);
 bool HdWorld_KeepEnemyArrow(int k, const uint8 *chr, const uint8 *flags, const int8 *dx, const int8 *dy);
 
 // Aree vicine dal vivo: una volta per frame di gioco, dopo la telecamera, i
@@ -215,5 +230,8 @@ int HdWorld_OverlayColorAt(int sx, int sy);
 bool HdWorld_WeatherBegin(void);
 uint32 HdWorld_WeatherOnto(uint32 c, int sx, int sy);
 uint32 HdWorld_WeatherOff(uint32 c, int sx, int sy);
+
+// Rewind only (zelda_rtl.c Rewind_FrameIO): the running man gone, the isolated lake, the whirlpool
+void HdWorld_RewindFrameIO(SaveLoadFunc *func, void *ctx);
 
 #endif  // ZELDA3_HD_WORLD_H_

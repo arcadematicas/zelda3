@@ -39,6 +39,10 @@ enum {
   kKeys_Rewind,
   kKeys_LT,
   kKeys_RT,
+  kKeys_ZoomIn,
+  kKeys_ZoomIn_Last = kKeys_ZoomIn + 2,
+  kKeys_ZoomOut,
+  kKeys_ZoomOut_Last = kKeys_ZoomOut + 1,
   kKeys_Total,
 };
 
@@ -202,6 +206,9 @@ int FindCmdForGamepadButton(int button, uint32 modifiers);
 // Funzioni per il menu opzioni (hd_menu.c)
 const char *Config_GetFilename();
 int Config_GetKeyForCmd(int cmd);
+// All the keys / pad buttons of cmd as zelda3.ini writes them, "" = none
+void Config_KeyNamesForCmd(int cmd, char *buf, size_t size);
+void Config_PadNamesForCmd(int cmd, char *buf, size_t size);
 void Config_KeyName(int key, char *buf, size_t size);
 // 0 when assigned, otherwise the command that already has the key (*key_out: the key)
 int Config_SetKeyForCmd(int cmd, SDL_Keycode code, SDL_Keymod mod, int *key_out);
@@ -210,6 +217,7 @@ void Config_ClearKeyForCmd(int cmd);
 int Config_GetPadButtonForCmd(int cmd);
 const char *Config_PadButtonName(int button);
 void Config_SetPadButtonForCmd(int cmd, int button);
+bool Config_PadButtonLost(int cmd);
 void Config_ResetControlsToDefault();
 
 typedef struct IniValue {

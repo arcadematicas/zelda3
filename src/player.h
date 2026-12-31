@@ -265,4 +265,4 @@ void AncillaAdd_ShovelDirt(uint8 a, uint8 y);
 void AncillaAdd_Hookshot(uint8 a, uint8 y);
 void ResetSomeThingsAfterDeath(uint8 a);
 void SpawnHammerWaterSplash();
-bool DiggingGameGuy_AttemptPrizeSpawn();
+void DiggingGameGuy_AttemptPrizeSpawn();

@@ -54,6 +54,8 @@ void FsEnding_RunScene(int k);
 // characters, as the GBA from where k is on its screen (0 far off it);
 // otherwise 128
 int FsEnding_SfxVolume(int k);
+// GBA volume (0-128) at place v of a screen of size n
+int SfxFadeOut(int v, int n);
 
 // The end of the fight in room 0x8A: into the ending, at its first scene
 void FsEnding_Start(void);
