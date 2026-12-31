@@ -51,7 +51,8 @@ enum Item {
   kToTime, kToSky, kToWorld,
   kSeason, kYear, kClock,
   kSkyOn, kSkyOften, kSkyRain, kSkyDark, kSkyWind, kSkyLightning, kSkyThunder, kSkySound, kSkyPuddles, kSkyNow,
-  kLawn, kSand, kTracks, kFigure, kSeeLink, kItemCount
+  kLawn, kSand, kTracks, kFigure, kSeeLink,
+  kToRules, kRule, kItemCount = kRule + 13  // the switches of [Features] in zelda3.ini, from kRule on
 };
 // [ \ ] stand for the three letters with dots. The second pair says in one line of at most 37 letters what it does.
 struct Entry { const char *name[2], *help[2]; };
@@ -108,13 +109,32 @@ const Entry kEntries[kItemCount] = {
   { { "FUSSSPUREN", "FOOTPRINTS" }, { "SPUREN IM SAND ODER AUCH IM GRAS", "TRACKS IN THE SAND OR IN GRASS TOO" } },
   { { "LINK-FIGUR", "LOOK OF LINK" }, { "GILT F]R DIESEN SPIELSTAND", "FOR THIS SAVED GAME" } },
   { { "DURCHBLICK AUF LINK", "SEE LINK THROUGH THINGS" } },
+  { { "SPIELREGELN...", "GAMEPLAY..." } },
+  { { "BEIM RENNEN LENKEN", "TURN WHILE DASHING" }, { "RICHTUNG IM LAUF [NDERN", "CHANGE DIRECTION WHILE RUNNING" } },
+  { { "SCHWERT SAMMELT EIN", "SWORD COLLECTS ITEMS" }, { "HERZEN UND RUBINE MIT DEM SCHWERT", "HEARTS AND RUPEES WITH THE SWORD" } },
+  { { "SCHWERT BRICHT T\\PFE", "SWORD BREAKS POTS" }, { "AB DEM ZWEITEN SCHWERT", "FROM THE SECOND SWORD ON" } },
+  { { "SPIEGEL IN BEIDE WELTEN", "MIRROR WORKS BOTH WAYS" }, { "AUCH VON DER LICHT- IN DIE DUNKELWELT", "ALSO FROM LIGHT TO DARK WORLD" } },
+  { { "L/R: NUR 4 ITEMS", "L/R: FIRST 4 ITEMS ONLY" }, { "DIE ERSTEN VIER IM MEN]", "THE FIRST FOUR IN THE ITEM SCREEN" } },
+  { { "VIER BOMBEN ZUGLEICH", "FOUR BOMBS AT ONCE" }, { "STATT ZWEI", "INSTEAD OF TWO" } },
+  { { "BIS 9999 RUBINE", "CARRY 9999 RUPEES" }, { "STATT 999", "INSTEAD OF 999" } },
+  { { "VOLLE VORR[TE IN GELB", "FULL COUNTS IN YELLOW" }, { "RUBINE, BOMBEN UND PFEILE", "RUPEES, BOMBS AND ARROWS" } },
+  { { "WARNTON BEI WENIG LEBEN", "LOW HEALTH BEEP" }, { "DAS PIEPEN BEI WENIG HERZEN", "THE BEEP WHEN HEARTS RUN LOW" } },
+  { { "VORSPANN ABK]RZEN", "SKIP INTRO WITH A BUTTON" }, { "EINE TASTE BEIM SPIELSTART", "PRESS ONE WHILE THE GAME STARTS" } },
+  { { "VOGELFLUG ABBRECHEN", "CANCEL BIRD TRAVEL" }, { "MIT DER TASTE X", "WITH THE BUTTON X" } },
+  { { "FEHLER BEHEBEN", "BUG FIXES" }, { "KLEINE FEHLER DES ORIGINALS", "SMALL GLITCHES OF THE ORIGINAL" } },
+  { { "FEHLER MIT SPIELFOLGEN", "GAMEPLAY BUG FIXES" }, { "DAS SPIEL VERH[LT SICH DANN ANDERS", "THESE CHANGE HOW THE GAME PLAYS" } },
 };
+// The bits of those switches, in the order of the menu. The bit of the beep turns it off.
+const uint32 kRuleBit[13] = { kFeatures0_TurnWhileDashing, kFeatures0_CollectItemsWithSword, kFeatures0_BreakPotsWithSword, kFeatures0_MirrorToDarkworld, kFeatures0_SwitchLRLimit,
+  kFeatures0_MoreActiveBombs, kFeatures0_CarryMoreRupees, kFeatures0_ShowMaxItemsInYellow, kFeatures0_DisableLowHealthBeep, kFeatures0_SkipIntroOnKeypress,
+  kFeatures0_CancelBirdTravel, kFeatures0_MiscBugFixes, kFeatures0_GameChangingBugFixes };
+uint32 g_ini_features;  // as zelda3.ini has them
 // The pages. A low one shows three lines at the edge of the picture, so that what changes stays in view.
-enum Page { kMain, kGraphics, kCameraPage, kEffectsPage, kFiltersPage, kTubePage, kTvPage, kSoundPage, kControlPage, kLanguagePage, kKeyList, kPadList, kTimePage, kSkyPage, kWorldPage, kSavePage, kLoadPage, kPages };
+enum Page { kMain, kGraphics, kCameraPage, kEffectsPage, kFiltersPage, kTubePage, kTvPage, kSoundPage, kControlPage, kLanguagePage, kKeyList, kPadList, kTimePage, kSkyPage, kWorldPage, kSavePage, kLoadPage, kRulesPage, kPages };
 const char *const kSeasonNames[4][2] = { { "FR]HLING", "SPRING" }, { "SOMMER", "SUMMER" }, { "HERBST", "AUTUMN" }, { "WINTER", "WINTER" } };
 struct PageOf { const char *title[2]; int parent; bool low; int count; int item[24]; };
 const PageOf kPage[kPages] = {
-  { { "EINSTELLUNGEN", "SETTINGS" }, -1, false, 12, { kToSave, kToLoad, kToFilters, kToTime, kToSky, kToWorld, kToGraphics, kToSound, kToControls, kToLanguage, kDefaults, kQuit } },
+  { { "EINSTELLUNGEN", "SETTINGS" }, -1, false, 13, { kToSave, kToLoad, kToFilters, kToTime, kToSky, kToWorld, kToGraphics, kToSound, kToControls, kToRules, kToLanguage, kDefaults, kQuit } },
   { { "GRAFIK", "GRAPHICS" }, kMain, false, 9, { kView, kFull, kWindow, kVsync, kSharp, kFps, kToCamera, kToEffects, kBack } },
   { { "KAMERA", "CAMERA" }, kGraphics, false, 7, { kAngle, kWallAngle, kCamera, kSoft, kSeamless, kSeeLink, kBack } },
   { { "EFFEKTE", "EFFECTS" }, kGraphics, true, 20, { kAll, kGlow,
@@ -135,6 +155,7 @@ const PageOf kPage[kPages] = {
   { { "BODEN, LINK", "GROUND, LINK" }, kMain, true, 5, { kFigure, kLawn, kSand, kTracks, kBack } },
   { { "SPIELSTAND SPEICHERN", "SAVE STATE" }, kMain, false, kHd2dStates, {} },
   { { "SPIELSTAND LADEN", "LOAD STATE" }, kMain, false, kHd2dStates, {} },
+  { { "SPIELREGELN", "GAMEPLAY" }, kMain, false, 14, { kRule, kRule + 1, kRule + 2, kRule + 3, kRule + 4, kRule + 5, kRule + 6, kRule + 7, kRule + 8, kRule + 9, kRule + 10, kRule + 11, kRule + 12, kBack } },
 };
 int PageBehind(int item) {  // the page this entry opens, or -1
   switch (item) {
@@ -152,6 +173,7 @@ int PageBehind(int item) {  // the page this entry opens, or -1
   case kToWorld: return kWorldPage;
   case kToTube: return kTubePage;
   case kToTv: return kTvPage;
+  case kToRules: return kRulesPage;
   case kToKeys: return kKeyList;
   case kToPad: return kPadList;
   default: return -1;
@@ -205,8 +227,9 @@ int MusicFiles() {  // which kind of own music there is: 0 none
     }
   return found;
 }
-void ApplyItems() {
-  g_config.features0 = (g_config.features0 & ~kFeatures0_SwitchLR) | (g_hd2d_prefs.item_switch ? kFeatures0_SwitchLR : 0);
+void ApplyRules() {
+  const Hd2dPrefs &p = g_hd2d_prefs;
+  g_config.features0 = (g_ini_features & ~(uint32)(p.rules_set | kFeatures0_SwitchLR)) | (p.rules_on & p.rules_set) | (p.item_switch ? kFeatures0_SwitchLR : 0);
   g_wanted_zelda_features = g_config.features0;
 }
 void SwitchMusic() {
@@ -225,6 +248,7 @@ void Back() {
 const char *Needs(int item) {
   const Hd2dPrefs &p = g_hd2d_prefs;
   if (item >= kPart && item < kPart + kHd2dFx_Count && !Hd2d_IsOn(2)) return T("ERST ALLE EFFEKTE EINSCHALTEN", "TURN ON ALL EFFECTS FIRST");
+  if (item == kRule + 4 && !p.item_switch) return T("ERST ITEMWECHSEL MIT L/R EINSCHALTEN", "TURN ON SWITCH ITEMS WITH L/R FIRST");
   if ((item == kTubeShape || item == kTubeFine) && !p.tube) return T("ERST DIE R\\HRE EINSCHALTEN", "TURN ON THE TUBE FIRST");
   if (item > kSkyOn && item <= kSkyNow && !p.weather) return "";
   if (item >= kTune && item < kTune + 5 && !p.tv) return T("ERST DAS TV-SIGNAL EINSCHALTEN", "TURN ON THE TV SIGNAL FIRST");
@@ -242,6 +266,10 @@ void Change(int item, int by) {  // by 0: the main button
   if (Live(item)) g_turned = SDL_GetTicks() + 1;
   if (item >= kPart && item < kPart + kHd2dFx_Count) p.effects_off ^= 1 << (item - kPart);
   else if (item >= kTune && item < kTune + 5) { int &v = p.tune[item - kTune]; v = by ? std::min(std::max(v + by, -10), 10) : 0; }
+  else if (item >= kRule && item < kRule + 13) {
+    const uint32 bit = kRuleBit[item - kRule];
+    p.rules_on = (p.rules_on & ~bit) | (~g_config.features0 & bit), p.rules_set |= bit, ApplyRules();
+  }
   else switch (item) {
   case kView: Hd2d_Switch(0); break;
   case kFull: p.fullscreen = (p.fullscreen + (by < 0 ? kScreens - 1 : 1)) % kScreens; break;  // main.c looks at it
@@ -293,7 +321,7 @@ void Change(int item, int by) {  // by 0: the main button
   case kPlaces: flip(p.place_sound); break;
   case kMusic: if (MusicFiles()) flip(p.own_music), SwitchMusic(); break;
   case kRumble: flip(p.rumble); break;
-  case kItems: flip(p.item_switch), ApplyItems(); break;
+  case kItems: flip(p.item_switch), ApplyRules(); break;
   case kGame: Hd2dLanguage_Step(by); return;
   case kLanguage: step(p.menu_language, kMenu_Count); break;
   case kDefaults: {
@@ -305,9 +333,10 @@ void Change(int item, int by) {  // by 0: the main button
     memcpy(figures, p.figure_of, sizeof(figures));
     p = Hd2dPrefs{ 1, 1, 1, 1, 1, 1, full, 128, menu, 100, 0, 0, 0, 0, {}, 0, 0, 0, 0, 1, 0, {}, 1, 2, 1, 1, 5, 4, game, 0, 1, 2, 0, 2, 1, 1, 1, 1, 1, 1, 1 };
     p.window_h = window;
+    p.rules_set = p.rules_on = 0;  // back to zelda3.ini
     if (!music) SwitchMusic();
     memcpy(p.figure_of, figures, sizeof(figures)), *LinkFigures_Chosen() = 0, LinkFigures_Use(0);
-    SetPicture(0, true), SetPicture(1, false), SetPicture(2, true), SetPicture(3, false), hd2d::ClockSet(1), ApplyItems(), ResetControlKeys(), ResetControlButtons();
+    SetPicture(0, true), SetPicture(1, false), SetPicture(2, true), SetPicture(3, false), hd2d::ClockSet(1), ApplyRules(), ResetControlKeys(), ResetControlButtons();
     break;
   }
   default: return;
@@ -327,6 +356,10 @@ void ValueOf(int item, char *to, size_t size) {
   to[0] = 0;
   if (item >= kPart && item < kPart + kHd2dFx_Count) text = !Hd2d_IsOn(2) ? "-" : Hd2d_Shows(item - kPart) ? on : off;
   else if (item >= kTune && item < kTune + 5) { snprintf(to, size, p.tv ? p.tune[item - kTune] ? "%+d" : "0" : "-", p.tune[item - kTune]); return; }
+  else if (item >= kRule && item < kRule + 13) {
+    const uint32 bit = kRuleBit[item - kRule];
+    text = Needs(item) ? "-" : ((g_config.features0 & bit) != 0) != (bit == kFeatures0_DisableLowHealthBeep) ? on : off;
+  }
   else switch (item) {
   case kView: text = Hd2d_IsOn(0) ? on : off; break;
   case kFull: text = p.fullscreen == 2 ? T("RANDLOS", "BORDERLESS") : p.fullscreen ? on : off; break;
@@ -413,6 +446,7 @@ void ButtonText(int control, char *to, size_t size) {  // in the order of kGamep
 
 extern "C" void Hd2dSettings_Load(void) {
   Hd2dPrefs &p = g_hd2d_prefs;
+  g_ini_features = g_config.features0;
   p.item_switch = (g_config.features0 & kFeatures0_SwitchLR) != 0;
   p.fullscreen = g_config.fullscreen != 0;
   SDL_Locale *l = SDL_GetPreferredLocales();
@@ -432,6 +466,8 @@ extern "C" void Hd2dSettings_Load(void) {
       if (!strcmp(name, "german")) p.menu_language = v ? kMenu_De : kMenu_En;  // from when there were two
       if (!strcmp(name, "menu_language")) p.menu_language = std::min(std::max(v, 0), kMenu_Count - 1);
       if (!strcmp(name, "fullscreen")) p.fullscreen = std::min(std::max(v, 0), kScreens - 1);
+      if (!strcmp(name, "rules_set")) p.rules_set = v;
+      if (!strcmp(name, "rules_on")) p.rules_on = v;
       if (!strcmp(name, "window")) p.window_h = std::min(std::max(v, 0), 4320);
       if (!strcmp(name, "volume")) p.volume = std::min(std::max(v, 0), 128);
       if (!strcmp(name, "sharp")) p.sharp = v >= 100 ? 100 : v >= 75 ? 75 : 50;
@@ -475,7 +511,7 @@ extern "C" void Hd2dSettings_Load(void) {
     fclose(f);
   }
   Hd2d_NoNotice();
-  ApplyItems();
+  ApplyRules();
   Hd2dSettings_MusicAgain();
 }
 
@@ -504,6 +540,7 @@ extern "C" void Hd2dSettings_Save(void) {
   fprintf(f, "view %d\nfilters %d\neffects %d\nfps %d\n", Hd2d_IsOn(0), Hd2d_IsOn(1), Hd2d_IsOn(2), Hd2d_IsOn(3));
   fprintf(f, "camera %d\nsoft %d\nrumble %d\nplaces %d\nmusic %d\nitems %d\nfullscreen %d\nmenu_language %d\nvolume %d\nsharp %d\n", p.camera, p.soft, p.rumble, p.place_sound, p.own_music, p.item_switch, p.fullscreen, p.menu_language, p.volume, p.sharp);
   fprintf(f, "window %d\n", p.window_h);
+  if (p.rules_set) fprintf(f, "rules_set %d\nrules_on %d\n", p.rules_set, p.rules_on);
   fprintf(f, "refine %d\ntv %d\nscan %d\ngrey %d\ntube %d\ntube_old %d\ntube_fine %d\n", p.refine, p.tv, p.scan, p.grey, p.tube, p.tube_old, p.tube_fine);
   fprintf(f, "footprints %d\nshortgrass %d\nsandpaths %d\nclock %d\nseason %d\nyear %d\n", p.tracks, p.lawn, p.sand, p.clock, p.season, p.year);
   const int sky[] = { p.weather, p.weather_often, p.rain, p.weather_dark, p.weather_wind, p.lightning, p.thunder, p.rain_sound, p.puddles };
@@ -687,6 +724,7 @@ extern "C" void Hd2dSettings_Draw(unsigned *pixels, int width, int height, int r
   if (!help) {
     if (keys) help = g_wait >= 0 ? pad ? T("L3: DOCH NICHT", "L3: KEEP IT") : T("ESC: DOCH NICHT", "ESC: KEEP IT") : pad ? T("BEST[TIGEN: NEUER KNOPF  ESC: ZUR]CK", "CONFIRM: NEW BUTTON   ESC: BACK") : T("ENTER: NEUE TASTE   ESC: ZUR]CK", "ENTER: NEW KEY   ESC: BACK");
     else if (here_item == kGame) help = Hd2dLanguage_Others() ? T("WEITERE: ROM INS FENSTER ZIEHEN", "MORE: DROP A ROM ONTO THE WINDOW") : T("ANDERE: ROM INS FENSTER ZIEHEN", "OTHERS: DROP A ROM ONTO THE WINDOW");
+    else if (g_page == kRulesPage && here_item >= kRule) help = Needs(here_item) ? Needs(here_item) : Say(kEntries[here_item].help);
     else if (g_page == kMain) help = T("ENTER: \\FFNEN   ESC: SCHLIESSEN", "ENTER: OPEN   ESC: CLOSE");
     else if (PageBehind(here_item) >= 0) help = T("ENTER: \\FFNEN   ESC: ZUR]CK", "ENTER: OPEN   ESC: BACK");
     else help = T("PFEILE: [NDERN   ESC: ZUR]CK", "ARROWS: CHANGE   ESC: BACK");

@@ -271,6 +271,26 @@ Settings
 | **Effects** | on | Opens the [effects](#effects). Left and right switch all of them at once, same as **E** |
 | **Picture filters** | | Opens the [picture filters](#picture-filters) |
 
+### Gameplay
+
+Changes to the rules of the game, all off at the start (the low health beep is on). They work at once. What you never touch here stays as `zelda3.ini` has it under `[Features]`.
+
+| Setting | What it does |
+| --- | --- |
+| **Turn while dashing** | Change direction while running |
+| **Sword collects items** | Pick up hearts and rupees with the sword |
+| **Sword breaks pots** | From the second sword on |
+| **Mirror works both ways** | Also from the Light World to the Dark World |
+| **L/R: first 4 items only** | L and R cycle through the first four items |
+| **Four bombs at once** | Instead of two |
+| **Carry 9999 rupees** | Instead of 999 |
+| **Full counts in yellow** | Rupees, bombs and arrows |
+| **Low health beep** | Turn the beep off |
+| **Skip intro with a button** | Press one while the game starts |
+| **Cancel bird travel** | With the X button |
+| **Bug fixes** | Small glitches of the original |
+| **Gameplay bug fixes** | Fixes that change how the game plays |
+
 ### Sound, controls and language
 
 | Setting | Default | What it does |

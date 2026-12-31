@@ -42,6 +42,7 @@ typedef struct Hd2dPrefs {
   int seamless;     // the overworld is one map, see seamless.h
   int wall_less;    // of the walls in the rooms of the height map, in degrees less than the usual 60
   int window_h;     // of a 16:9 window in pixels, chosen in the menu; 0: as zelda3.ini has it
+  int rules_set, rules_on;  // switches of [Features] chosen in the menu, and their state; the others are as zelda3.ini has them
 } Hd2dPrefs;
 enum { kHd2dAngle_Usual = 41, kHd2dAngle_Least = 40, kHd2dAngle_Most = 55 };
 enum { kHd2dWall_Least = 45, kHd2dWall_Most = 60 };
