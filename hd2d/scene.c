@@ -196,7 +196,8 @@ static int SkyRow(int x, int v, bool *flip) {
   return k < deep ? k : 2 * deep - 1 - k;
 }
 
-// Which of the special areas with a 3D view this is: 1 the clearing of the Master Sword, 2 the waterfall of the Zora.
+// Which of the special areas with a 3D view this is: 1 the clearing of the Master Sword, 2 the waterfall of the Zora,
+// 3 the camp under the bridge.
 static int SpecialArea(void) {
   static int in;
   // On the way out (step 36) the game forgets the room before the picture has faded.
@@ -204,6 +205,7 @@ static int SpecialArea(void) {
     in = 0;
     if (!player_is_indoors && BYTE(overworld_screen_index) == 0x80 && dungeon_room_index == 0x180) in = 1;
     if (!player_is_indoors && BYTE(overworld_screen_index) == 0x81 && dungeon_room_index == 0x182) in = 2;
+    if (!player_is_indoors && BYTE(overworld_screen_index) == 0x80 && dungeon_room_index == 0x181) in = 3;
   }
   return in;
 }
@@ -223,7 +225,7 @@ static void CaptureMap(Hd2dScene *s) {
   const uint16 *map8 = GetMap16toMap8Table();
   const uint8 *attrs = GetMap8toTileAttr();
   // The shape of the clearing is made from its drawing, so it has to wait for its tiles.
-  const bool grove = InGrove(), falls = SpecialArea() == 2;
+  const bool grove = InGrove(), falls = SpecialArea() == 2, camp = SpecialArea() == 3;
   static uint32_t seen;
   uint32_t sum = grove ? 1 : falls ? 2 : 0;
   if (grove || falls) {  // only the tiles it is drawn with: others move all the time, and it must not be built again for them
@@ -265,7 +267,18 @@ static void CaptureMap(Hd2dScene *s) {
       bool flip = false, repeated = false, upside_down = false;
       int looks_like = 0;
       int wx = ax / 16 + x, wy = ay / 16 + y;
-      if (x >= 0 && y >= 0 && x < n16 && y < n16) {
+      if (camp && (x < 16 || x >= 32 || y < 0 || y >= 16)) {
+        // Under the bridge there is only this one screen. The water goes on to the sides as in a mirror, the rock
+        // and the piers of the bridge go on above it.
+        const int k = (x - 16) & 31, my = y < 0 ? y & 1 : y;
+        // North of the screen there is bare rock: the piers of the bridge are not repeated up there, nor beside it.
+        const int cx = 16 + (k < 16 ? k : 31 - k);
+        const bool pier = y < 4 && ((cx >= 19 && cx < 21) || (cx >= 27 && cx < 29));
+        const int mx = y < 0 || (pier && (x < 16 || x >= 32)) ? 24 : cx;
+        flip = k >= 16;
+        // South of it goes on the ground on top of the cliff.
+        t16 = y >= 16 ? dung_bg2[14 * 64 + 23] : dung_bg2[my * 64 + mx];
+      } else if (x >= 0 && y >= 0 && x < n16 && y < n16) {
         t16 = dung_bg2[y * 64 + x];
         if (mouth_opens && s->turtle < 0.5f && x >= 15 && x < 19 && y >= 19 && y < 23) t16 = mouth[(y - 19) * 4 + x - 15];
       } else if (!special && wx >= 0 && wy >= 0 && wx < 256 && wy < 256) {
@@ -313,8 +326,8 @@ static void CaptureMap(Hd2dScene *s) {
   int x0 = ax - kHd2dMargin * 8, y0 = ay - kHd2dMargin * 8;
   s->open_world = open;
   s->num_views = open ? Seamless_Views(link_x_coord + 8, (int16)link_y_coord + 12, s->views, kSeamlessViews) : 0;
-  if (other || open != was_open || s->grove != grove || s->falls != falls || s->indoors || s->w != w || s->x0 != x0 || s->y0 != y0 || memcmp(words, s->words, w * w * 2) != 0 || memcmp(look, s->look, w * w) != 0) {
-    s->indoors = false, s->grove = grove, s->falls = falls, s->w = s->h = w, s->x0 = x0, s->y0 = y0;
+  if (other || open != was_open || s->grove != grove || s->falls != falls || s->camp != camp || s->indoors || s->w != w || s->x0 != x0 || s->y0 != y0 || memcmp(words, s->words, w * w * 2) != 0 || memcmp(look, s->look, w * w) != 0) {
+    s->indoors = false, s->grove = grove, s->falls = falls, s->camp = camp, s->w = s->h = w, s->x0 = x0, s->y0 = y0;
     memcpy(s->words, words, w * w * 2);
     memcpy(s->from, from, w * w * 4);
     memcpy(s->look, look, w * w);
@@ -2302,7 +2315,7 @@ static void TakeNext(Hd2dScene *s, bool wait) {
   const Hd2dScene *n = &g_next;
   const int cells = n->w * n->h;
   s->w = n->w, s->h = n->h, s->x0 = n->x0, s->y0 = n->y0, s->looks = n->looks, s->blocks = n->blocks, s->dark_world = n->dark_world;
-  s->turtle = n->turtle, s->gate_opens = n->gate_opens, s->grove = n->grove, s->falls = n->falls, s->indoors = n->indoors;
+  s->turtle = n->turtle, s->gate_opens = n->gate_opens, s->grove = n->grove, s->falls = n->falls, s->camp = n->camp, s->indoors = n->indoors;
   memcpy(s->words, n->words, cells * 2), memcpy(s->attr, n->attr, cells), memcpy(s->from, n->from, cells * 4), memcpy(s->look, n->look, cells);
   s->map_version++;
   Hd2d_TakePrepared(s->map_version, wait);
@@ -2477,6 +2490,8 @@ static const Hd2dScene *Capture(void) {
                                                         submodule_index == 18 || submodule_index == 19);
   s.lamp = s.dark && s.cover_on && (hdr_dungeon_dark_with_lantern || (changing_room && s.lamp));
   if (s.dark) s.cover_on = false;
+  // The shadow of the bridge is a flat picture over the camp. On its walls the hard edges of it look like steps.
+  if (SpecialArea() == 3) s.cover_on = false;
   s.cover_behind = (ppu->screenEnabled[1] & 1) && !(ppu->screenEnabled[0] & 1) && (ppu->mathEnabled & 0x22) == 0x20 && ppu->addSubscreen && !ppu->subtractColor;
   s.sky_end = s.cover_behind && overworld_screen_index == 0x5b ? s.y0 + kHd2dMargin * 8 + 320 : 0;
   s.cover_fixed = ppu->fixedColorR | ppu->fixedColorG << 5 | ppu->fixedColorB << 10;

@@ -2462,6 +2462,8 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   }
   if (s.grove && m > 0) area[0] -= 72, area[1] -= 92, area[3] += 14, area[2] = s.x0 + m + 256 + 72;
   if (s.falls && m > 0) area[1] -= 100;  // the king of the Zoras comes up at the very edge
+  // Under the bridge there is one screen, from 256 to 512 on the map. South of it there is nothing to see.
+  if (s.camp && m > 0) area[0] += 256 - 40, area[2] = s.x0 + m + 512 + 40, area[1] -= 24, area[3] = s.y0 + m + 258;
   bool jump = !have_window_ || area[0] > window_[2] + 32 || area[2] < window_[0] - 32 || area[1] > window_[3] + 32 || area[3] < window_[1] - 32;
   if (jump || memcmp(area, window_to_, sizeof(area)) != 0) {
     memcpy(window_from_, jump ? area : window_, sizeof(area)), memcpy(window_to_, area, sizeof(area));

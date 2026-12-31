@@ -5623,6 +5623,32 @@ bool Terrain::Same(const Hd2dScene &s) const {
 }
 
 void Terrain::Build(const Hd2dScene &s) {
+  // The camp under the bridge is a hollow with walls all around, as a cave is. So it is built as a room: floor and
+  // walls are one height map that lies on the drawing.
+  if (s.camp && !s.indoors) {
+    static Hd2dScene r;
+    r = s, r.indoors = true, r.num_rooms = 1;
+    Hd2dRoom &room = r.rooms[0];
+    memset(&room, 0, sizeof(room));
+    // Its 64 x 64 cells with the one screen of the camp in their middle.
+    room.x = kHd2dMargin + 32 - 16, room.y = kHd2dMargin - 16, room.number = 0x181;
+    static uint16_t words[64 * 64];
+    static uint8_t attr[64 * 64];
+    for (int y = 0; y < 64; y++)
+      memcpy(&words[y * 64], &r.words[(room.y + y) * r.w + room.x], 128), memcpy(&attr[y * 64], &r.attr[(room.y + y) * r.w + room.x], 64);
+    // The posts in the water west of the camp lie flat, as they do out on the rivers.
+    for (int y = 16 + 12; y < 16 + 26; y++)
+      for (int x = 16 - 4; x < 16 + 4; x++)
+        if (attr[y * 64 + x] == 2) attr[y * 64 + x] = r.attr[(room.y + y) * r.w + room.x + x] = 8;
+    // Where the piers, the tent and the wood of the fire stand is level ground, they are built on it as things of
+    // their own. The screen begins 16 cells into the room.
+    static const int kStanding[][4] = { { 6, 4, 10, 8 }, { 22, 4, 26, 8 }, { 12, 4, 16, 8 }, { 18, 8, 20, 10 } };
+    for (const auto &k : kStanding)
+      for (int y = 16 + k[1]; y < 16 + k[3]; y++)
+        for (int x = 16 + k[0]; x < 16 + k[2]; x++) attr[y * 64 + x] = r.attr[(room.y + y) * r.w + room.x + x] = 0;
+    room.group = room.group2 = Hd2dRoom_Group(words, attr, room.low, 32, 30, 40);
+    return Build(r);
+  }
   w_ = s.w, h_ = s.h, x0_ = s.x0, y0_ = s.y0, dark_ = s.dark_world != 0, falls_ = s.falls;
   feet_.clear();
   const int n = w_ * h_;

@@ -227,6 +227,8 @@ private:
   void AddTub(float x, float y, float width, float dx, float dz, bool stairs, bool gable, float lintel);
   void LeanTubs();
   void PressTubs(std::vector<Vertex> *out, const Vertex *begin, const Vertex *end) const;
+  void EmitCamp(float X, float Z, float U, float V, float deep);  // the solid things of the camp under the bridge
+  static const int kCampDeep = 44;  // the height of the wall under it, as it is drawn: a third more than in the dungeons
   void EmitBalcony(const Hd2dScene &s, const Hd2dRoom &room, int row);
   bool open_sky_ = false;
   std::vector<SkullPot> skull_pots_;  // where the pots of the rooms are skulls
