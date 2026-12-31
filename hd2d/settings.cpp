@@ -20,7 +20,7 @@ extern "C" {
 #include "snes/ppu.h"
 }
 
-Hd2dPrefs g_hd2d_prefs = { 1, 1, 1, 1, 1, 1, 0, 128, 1, 100, 0, 0, 0, 0, {}, 0, 0, 0, 0, 1, 0, {}, 1, 2, 1, 1, 5, 4, -1, 0, 1, 2, 0, 2, 1, 1, 1, 1, 1, 1, 1 };
+Hd2dPrefs g_hd2d_prefs = { 1, 1, 1, 1, 1, 1, 0, 128, 1, 100, 0, 0, 0, 0, {}, 0, 0, 0, 0, 1, 0, {}, 1, 2, 1, 1, 5, 4, -1, 0, 1, 2, 0, 2, 1, 1, 1, 1, 1, 1, 1, 1 };
 
 namespace {
 #if defined(__APPLE__) && !defined(TRY_BORDERLESS)
@@ -43,7 +43,7 @@ enum Item {
   kTube, kTubeShape, kTubeFine,
   kTv, kTune, kVolume = kTune + 5, kPlaces, kMusic,
   kToKeys, kToPad, kItems, kRumble,
-  kGame, kLanguage,
+  kGame, kLanguage, kAchievements,
   // The clock, the year and the rain
   kToTime, kToSky, kToWorld,
   kSeason, kYear, kClock,
@@ -51,84 +51,84 @@ enum Item {
   kLawn, kSand, kTracks, kFigure, kSeeLink, kItemCount
 };
 // [ \ ] stand for the three letters with dots. The second pair says in one line of at most 37 letters what it does.
-struct Entry { const char *name[2], *help[2]; };
+struct Entry { const char *name[3], *help[3]; };
 const Entry kEntries[kItemCount] = {
-  { { "GRAFIK...", "GRAPHICS..." } }, { { "TON...", "SOUND..." } }, { { "STEUERUNG...", "CONTROLS..." } }, { { "SPRACHE...", "LANGUAGE..." } },
-  { { "ALLES ZUR]CKSETZEN", "RESET EVERYTHING" } }, { { "ZUR]CK ZUM SPIEL", "BACK TO THE GAME" } }, { { "ZUR]CK", "BACK" }, { "EINE SEITE ZUR]CK", "ONE PAGE BACK" } },
-  { { "3D-ANSICHT", "3D VIEW" } }, { { "VOLLBILD", "FULL SCREEN" } }, { { "FENSTERGR\\SSE", "WINDOW SIZE" }, { "GR\\SSE DES FENSTERS IN PIXELN", "SIZE OF THE WINDOW IN PIXELS" } }, { { "VSYNC", "VSYNC" } }, { { "3D-AUFL\\SUNG", "3D RESOLUTION" } }, { { "BILDRATE ZEIGEN", "SHOW FRAME RATE" } },
-  { { "KAMERA...", "CAMERA..." } }, { { "EFFEKTE...", "EFFECTS..." } }, { { "BILDFILTER...", "PICTURE FILTERS..." } },
-  { { "KAMERAWINKEL", "CAMERA ANGLE" } }, { { "WANDWINKEL", "WALL ANGLE" }, { "STEILERE W[NDE IN DEN NEUEN R[UMEN", "STEEPER WALLS IN THE NEW ROOMS" } }, { { "BOSS-KAMERA", "BOSS CAMERA" } }, { { "WEICHE KAMERA", "SOFT CAMERA" } },
-  { { "FLIESSENDE OBERWELT", "SEAMLESS OVERWORLD" } },
-  { { "ALLE EFFEKTE", "ALL EFFECTS" }, { "WIE DIE TASTE E", "THE SAME AS THE KEY E" } },
-  { { "LEUCHTEN UND TIEFE", "GLOW AND DEPTH" }, { "WIE DIE TASTE M", "THE SAME AS THE KEY M" } },
-  { { "TAG UND NACHT", "DAY AND NIGHT" }, { "DAS LICHT DRAUSSEN WECHSELT", "THE LIGHT OUTSIDE CHANGES" } },
-  { { "UHRZEIT", "TIME OF DAY" }, { "STELLT DIE UHR UM EINE STUNDE", "MOVES THE CLOCK BY ONE HOUR" } },
-  { { "- LICHT -", "- LIGHT -" } }, { { "- WETTER -", "- WEATHER -" } }, { { "- WELT -", "- WORLD -" } }, { { "- KAMPF -", "- FIGHT -" } },
-  { { "ALLE TEILE EINSCHALTEN", "TURN ALL PARTS ON" }, { "ALLES WIE AM ANFANG", "EVERYTHING AS AT THE START" } },
-  { { "LICHTER UND FEUER", "LIGHTS AND FIRE" }, { "FACKELN, LATERNEN, HELLE FENSTER", "TORCHES, LANTERNS, LIT WINDOWS" } },
-  { { "LICHTSTIMMUNG", "MOOD OF THE LIGHT" }, { "DIE EIGENEN FARBEN JEDES ORTES", "EACH PLACE HAS ITS OWN COLORS" } },
-  { { "LICHTSTRAHLEN", "BEAMS OF LIGHT" }, { "SONNE IM WALD, REGENBOGEN", "SUN IN THE WOODS, RAINBOWS" } },
-  { { "NEBEL UND WOLKEN", "FOG AND CLOUDS" }, { "OHNE: DER NEBEL DES ORIGINALS", "WITHOUT: THE FOG OF THE ORIGINAL" } },
-  { { "WETTER UND WIND", "WEATHER AND WIND" }, { "SCHNEE, SANDSTURM, BLITZE", "SNOW, SANDSTORM, LIGHTNING" } },
-  { { "SPIEGELUNG UND PF]TZEN", "REFLECTIONS AND PUDDLES" }, { "IM WASSER, UND NACH DEM REGEN", "IN THE WATER, AND AFTER THE RAIN" } },
-  { { "TIERE", "ANIMALS" }, { "V\\GEL, FR\\SCHE, SCHMETTERLINGE", "BIRDS, FROGS, BUTTERFLIES" } },
-  { { "BL[TTER UND FUNKEN", "LEAVES AND SPARKS" }, { "BL[TTER, SAMEN, STAUB, GLITZERN", "LEAVES, SEEDS, DUST, GLITTER" } },
-  { { "RAUCH UND KLEINIGKEITEN", "SMOKE AND SMALL THINGS" }, { "SCHORNSTEINE, BLASEN, SEEROSEN", "CHIMNEYS, BUBBLES, WATER LILIES" } },
-  { { "SCHWERT", "SWORD" }, { "SPUR, AUFLADEN, WIRBEL, FUNKEN", "TRAIL, CHARGE, SPIN, SPARKS" } },
-  { { "ANDERE WAFFEN", "OTHER WEAPONS" }, { "BOMBEN, ST[BE, PFEILE, GEGNER", "BOMBS, RODS, ARROWS, ENEMIES" } },
-  { { "GROSSE ZAUBER", "GREAT SPELLS" }, { "BOMBOS, ETHER, BEBEN", "BOMBOS, ETHER, QUAKE" } },
-  { { "GL[TTUNG", "SMOOTHING" }, { "RUNDET DIE KANTEN DER PIXEL AB", "ROUNDS THE EDGES OF THE PIXELS" } },
-  { { "SCANLINES", "SCANLINES" }, { "DUNKLE LINIEN ZWISCHEN DEN ZEILEN", "DARK LINES BETWEEN THE ROWS" } },
-  { { "GRAUSTUFEN", "GRAYSCALE" }, { "DAS BILD OHNE FARBEN", "THE PICTURE WITHOUT COLORS" } },
-  { { "R\\HRE (CRT)...", "TUBE (CRT)..." }, { "DAS GLAS EINES ALTEN FERNSEHERS", "THE GLASS OF AN OLD TELEVISION" } },
-  { { "TV-SIGNAL...", "TV SIGNAL..." }, { "DAS KABEL ZUM ALTEN FERNSEHER", "THE CABLE TO AN OLD TELEVISION" } },
-  { { "FILTER ZUR]CKSETZEN", "RESET FILTERS" }, { "SCHALTET ALLE FILTER AUS", "TURNS ALL FILTERS OFF" } },
-  { { "ST[RKE", "STRENGTH" }, { "LEUCHTPUNKTE UND W\\LBUNG EINER R\\HRE", "GLOWING DOTS AND CURVE OF A TUBE" } },
-  { { "FORMAT", "FORMAT" }, { "GANZES BILD ODER 4:3 WIE FR]HER", "THE WHOLE PICTURE OR 4:3 AS IT WAS" } },
-  { { "PUNKTMUSTER", "DOT PATTERN" }, { "WIE DEUTLICH MAN DIE PUNKTE SIEHT", "HOW CLEARLY THE DOTS SHOW" } },
-  { { "ART", "KIND" }, { "FARBS[UME UND UNSCH[RFE ALTER KABEL", "COLOR FRINGES AND BLUR OF OLD CABLES" } },
-  { { "S[TTIGUNG", "SATURATION" }, { "WIE KR[FTIG DIE FARBEN SIND", "HOW STRONG THE COLORS ARE" } },
-  { { "FARBTON", "HUE" }, { "VERSCHIEBT ALLE FARBEN", "SHIFTS ALL COLORS" } },
-  { { "KONTRAST", "CONTRAST" }, { "UNTERSCHIED VON HELL UND DUNKEL", "BETWEEN LIGHT AND DARK" } },
-  { { "HELLIGKEIT", "BRIGHTNESS" }, { "WIE HELL DAS BILD IST", "HOW BRIGHT THE PICTURE IS" } },
-  { { "SCH[RFE", "SHARPNESS" }, { "WIE SCHARF DIE KANTEN SIND", "HOW SHARP THE EDGES ARE" } },
-  { { "LAUTST[RKE", "VOLUME" } }, { { "KLANG NACH ORT", "SOUND OF THE PLACE" } }, { { "EIGENE MUSIK", "OWN MUSIC" } },
-  { { "TASTEN BELEGEN...", "KEYS..." } }, { { "CONTROLLER BELEGEN...", "CONTROLLER..." } }, { { "ITEMWECHSEL MIT L/R", "SWITCH ITEMS WITH L/R" } }, { { "VIBRATION", "RUMBLE" } },
-  { { "SPRACHE DES SPIELS", "LANGUAGE OF THE GAME" } }, { { "SPRACHE DIESES MEN]S", "LANGUAGE OF THIS MENU" } },
-  { { "UHR UND JAHRESZEITEN...", "CLOCK AND SEASONS..." } }, { { "WETTER...", "WEATHER..." } }, { { "BODEN, LINK...", "GROUND, LINK..." } },
-  { { "JAHRESZEIT", "SEASON" } }, { { "EIN JAHR DAUERT", "A YEAR TAKES" } }, { { "UHR ANZEIGEN", "SHOW THE TIME" } },
-  { { "REGENSCHAUER UND WIND", "SHOWERS AND WIND" } }, { { "WIE OFT", "HOW OFTEN" } }, { { "ST[RKE", "STRENGTH" } }, { { "DUNKLER HIMMEL", "DARK SKY" } }, { { "WIND UND LAUB", "WIND AND LEAVES" } },
-  { { "BLITZE", "LIGHTNING" } }, { { "DONNER", "THUNDER" } }, { { "REGENGER[USCH", "SOUND OF THE RAIN" } }, { { "PF]TZEN", "PUDDLES" } }, { { "JETZT REGNEN", "LET IT RAIN NOW" } },
-  { { "KURZES GRAS (3D)", "SHORT GRASS (3D)" }, { "HALME AUF DEN GR]NEN FL[CHEN", "BLADES ON THE GREEN GROUND" } },
-  { { "SANDWEGE (3D)", "SANDY PATHS (3D)" }, { "K\\RNER UND STEINCHEN", "GRAINS AND SMALL STONES" } },
-  { { "FUSSSPUREN", "FOOTPRINTS" }, { "SPUREN IM SAND ODER AUCH IM GRAS", "TRACKS IN THE SAND OR IN GRASS TOO" } },
-  { { "LINK-FIGUR", "LOOK OF LINK" }, { "GILT F]R DIESEN SPIELSTAND", "FOR THIS SAVED GAME" } },
-  { { "DURCHBLICK AUF LINK", "SEE LINK THROUGH THINGS" } },
+  { { "GRAFIK...", "GRAPHICS...", "GRAFICOS..." } }, { { "TON...", "SOUND...", "SONIDO..." } }, { { "STEUERUNG...", "CONTROLS...", "CONTROLES..." } }, { { "SPRACHE...", "LANGUAGE...", "IDIOMA..." } },
+  { { "ALLES ZUR]CKSETZEN", "RESET EVERYTHING", "RESTABLECER TODO" } }, { { "ZUR]CK ZUM SPIEL", "BACK TO THE GAME", "VOLVER AL JUEGO" } }, { { "ZUR]CK", "BACK", "ATRAS" }, { "EINE SEITE ZUR]CK", "ONE PAGE BACK", "UNA PAGINA ATRAS" } },
+  { { "3D-ANSICHT", "3D VIEW", "VISTA 3D" } }, { { "VOLLBILD", "FULL SCREEN", "PANTALLA COMPLETA" } }, { { "FENSTERGR\\SSE", "WINDOW SIZE", "TAMANO DE VENTANA" }, { "GR\\SSE DES FENSTERS IN PIXELN", "SIZE OF THE WINDOW IN PIXELS", "TAMANO DE LA VENTANA EN PIXELES" } }, { { "VSYNC", "VSYNC", "VSYNC" } }, { { "3D-AUFL\\SUNG", "3D RESOLUTION", "RESOLUCION 3D" } }, { { "BILDRATE ZEIGEN", "SHOW FRAME RATE", "MOSTRAR FPS" } },
+  { { "KAMERA...", "CAMERA...", "CAMARA..." } }, { { "EFFEKTE...", "EFFECTS...", "EFECTOS..." } }, { { "BILDFILTER...", "PICTURE FILTERS...", "FILTROS DE IMAGEN..." } },
+  { { "KAMERAWINKEL", "CAMERA ANGLE", "ANGULO DE CAMARA" } }, { { "WANDWINKEL", "WALL ANGLE", "ANGULO DE PAREDES" }, { "STEILERE W[NDE IN DEN NEUEN R[UMEN", "STEEPER WALLS IN THE NEW ROOMS", "PAREDES MAS VERTICALES EN SALAS NUEVAS" } }, { { "BOSS-KAMERA", "BOSS CAMERA", "CAMARA DE JEFE" } }, { { "WEICHE KAMERA", "SOFT CAMERA", "CAMARA SUAVE" } },
+  { { "FLIESSENDE OBERWELT", "SEAMLESS OVERWORLD", "MUNDO CONTINUO" } },
+  { { "ALLE EFFEKTE", "ALL EFFECTS", "TODOS LOS EFECTOS" }, { "WIE DIE TASTE E", "THE SAME AS THE KEY E", "IGUAL QUE LA TECLA E" } },
+  { { "LEUCHTEN UND TIEFE", "GLOW AND DEPTH", "BRILLO Y PROFUNDIDAD" }, { "WIE DIE TASTE M", "THE SAME AS THE KEY M", "IGUAL QUE LA TECLA M" } },
+  { { "TAG UND NACHT", "DAY AND NIGHT", "DIA Y NOCHE" }, { "DAS LICHT DRAUSSEN WECHSELT", "THE LIGHT OUTSIDE CHANGES", "LA LUZ EXTERIOR CAMBIA" } },
+  { { "UHRZEIT", "TIME OF DAY", "HORA DEL DIA" }, { "STELLT DIE UHR UM EINE STUNDE", "MOVES THE CLOCK BY ONE HOUR", "ADELANTA EL RELOJ UNA HORA" } },
+  { { "- LICHT -", "- LIGHT -", "- LUZ -" } }, { { "- WETTER -", "- WEATHER -", "- CLIMA -" } }, { { "- WELT -", "- WORLD -", "- MUNDO -" } }, { { "- KAMPF -", "- FIGHT -", "- COMBATE -" } },
+  { { "ALLE TEILE EINSCHALTEN", "TURN ALL PARTS ON", "ACTIVAR TODO" }, { "ALLES WIE AM ANFANG", "EVERYTHING AS AT THE START", "TODO COMO AL PRINCIPIO" } },
+  { { "LICHTER UND FEUER", "LIGHTS AND FIRE", "LUCES Y FUEGO" }, { "FACKELN, LATERNEN, HELLE FENSTER", "TORCHES, LANTERNS, LIT WINDOWS", "ANTORCHAS, FAROLES, VENTANAS" } },
+  { { "LICHTSTIMMUNG", "MOOD OF THE LIGHT", "AMBIENTE DE LUZ" }, { "DIE EIGENEN FARBEN JEDES ORTES", "EACH PLACE HAS ITS OWN COLORS", "CADA LUGAR TIENE SUS COLORES" } },
+  { { "LICHTSTRAHLEN", "BEAMS OF LIGHT", "RAYOS DE LUZ" }, { "SONNE IM WALD, REGENBOGEN", "SUN IN THE WOODS, RAINBOWS", "SOL EN EL BOSQUE, ARCOIRIS" } },
+  { { "NEBEL UND WOLKEN", "FOG AND CLOUDS", "NIEBLA Y NUBES" }, { "OHNE: DER NEBEL DES ORIGINALS", "WITHOUT: THE FOG OF THE ORIGINAL", "SIN ESTO: LA NIEBLA ORIGINAL" } },
+  { { "WETTER UND WIND", "WEATHER AND WIND", "CLIMA Y VIENTO" }, { "SCHNEE, SANDSTURM, BLITZE", "SNOW, SANDSTORM, LIGHTNING", "NIEVE, TORMENTA DE ARENA, RAYOS" } },
+  { { "SPIEGELUNG UND PF]TZEN", "REFLECTIONS AND PUDDLES", "REFLEJOS Y CHARCOS" }, { "IM WASSER, UND NACH DEM REGEN", "IN THE WATER, AND AFTER THE RAIN", "EN EL AGUA Y TRAS LA LLUVIA" } },
+  { { "TIERE", "ANIMALS", "ANIMALES" }, { "V\\GEL, FR\\SCHE, SCHMETTERLINGE", "BIRDS, FROGS, BUTTERFLIES", "AVES, RANAS, MARIPOSAS" } },
+  { { "BL[TTER UND FUNKEN", "LEAVES AND SPARKS", "HOJAS Y CHISPAS" }, { "BL[TTER, SAMEN, STAUB, GLITZERN", "LEAVES, SEEDS, DUST, GLITTER", "HOJAS, SEMILLAS, POLVO, BRILLO" } },
+  { { "RAUCH UND KLEINIGKEITEN", "SMOKE AND SMALL THINGS", "HUMO Y DETALLES" }, { "SCHORNSTEINE, BLASEN, SEEROSEN", "CHIMNEYS, BUBBLES, WATER LILIES", "CHIMENEAS, BURBUJAS, NENUFAR" } },
+  { { "SCHWERT", "SWORD", "ESPADA" }, { "SPUR, AUFLADEN, WIRBEL, FUNKEN", "TRAIL, CHARGE, SPIN, SPARKS", "ESTELA, CARGA, GIRO, CHISPAS" } },
+  { { "ANDERE WAFFEN", "OTHER WEAPONS", "OTRAS ARMAS" }, { "BOMBEN, ST[BE, PFEILE, GEGNER", "BOMBS, RODS, ARROWS, ENEMIES", "BOMBAS, VARAS, FLECHAS, ENEMIGOS" } },
+  { { "GROSSE ZAUBER", "GREAT SPELLS", "GRANDES MAGIAS" }, { "BOMBOS, ETHER, BEBEN", "BOMBOS, ETHER, QUAKE", "BOMBOS, ETHER, TEMBLOR" } },
+  { { "GL[TTUNG", "SMOOTHING", "SUAVIZADO" }, { "RUNDET DIE KANTEN DER PIXEL AB", "ROUNDS THE EDGES OF THE PIXELS", "SUAVIZA LOS BORDES DE LOS PIXELES" } },
+  { { "SCANLINES", "SCANLINES", "SCANLINES" }, { "DUNKLE LINIEN ZWISCHEN DEN ZEILEN", "DARK LINES BETWEEN THE ROWS", "LINEAS OSCURAS ENTRE FILAS" } },
+  { { "GRAUSTUFEN", "GRAYSCALE", "ESCALA DE GRISES" }, { "DAS BILD OHNE FARBEN", "THE PICTURE WITHOUT COLORS", "LA IMAGEN SIN COLORES" } },
+  { { "R\\HRE (CRT)...", "TUBE (CRT)...", "TUBO (CRT)..." }, { "DAS GLAS EINES ALTEN FERNSEHERS", "THE GLASS OF AN OLD TELEVISION", "EL CRISTAL DE UN TELEVISOR ANTIGUO" } },
+  { { "TV-SIGNAL...", "TV SIGNAL...", "SENAL DE TV..." }, { "DAS KABEL ZUM ALTEN FERNSEHER", "THE CABLE TO AN OLD TELEVISION", "EL CABLE DEL TELEVISOR ANTIGUO" } },
+  { { "FILTER ZUR]CKSETZEN", "RESET FILTERS", "RESTABLECER FILTROS" }, { "SCHALTET ALLE FILTER AUS", "TURNS ALL FILTERS OFF", "DESACTIVA TODOS LOS FILTROS" } },
+  { { "ST[RKE", "STRENGTH", "INTENSIDAD" }, { "LEUCHTPUNKTE UND W\\LBUNG EINER R\\HRE", "GLOWING DOTS AND CURVE OF A TUBE", "PUNTOS BRILLANTES Y CURVA DEL TUBO" } },
+  { { "FORMAT", "FORMAT", "FORMATO" }, { "GANZES BILD ODER 4:3 WIE FR]HER", "THE WHOLE PICTURE OR 4:3 AS IT WAS", "IMAGEN COMPLETA O 4:3 COMO ANTES" } },
+  { { "PUNKTMUSTER", "DOT PATTERN", "PATRON DE PUNTOS" }, { "WIE DEUTLICH MAN DIE PUNKTE SIEHT", "HOW CLEARLY THE DOTS SHOW", "CUANTO SE VEN LOS PUNTOS" } },
+  { { "ART", "KIND", "TIPO" }, { "FARBS[UME UND UNSCH[RFE ALTER KABEL", "COLOR FRINGES AND BLUR OF OLD CABLES", "BORDES DE COLOR Y DESENFOQUE" } },
+  { { "S[TTIGUNG", "SATURATION", "SATURACION" }, { "WIE KR[FTIG DIE FARBEN SIND", "HOW STRONG THE COLORS ARE", "INTENSIDAD DE LOS COLORES" } },
+  { { "FARBTON", "HUE", "TONO" }, { "VERSCHIEBT ALLE FARBEN", "SHIFTS ALL COLORS", "DESPLAZA TODOS LOS COLORES" } },
+  { { "KONTRAST", "CONTRAST", "CONTRASTE" }, { "UNTERSCHIED VON HELL UND DUNKEL", "BETWEEN LIGHT AND DARK", "DIFERENCIA ENTRE CLARO Y OSCURO" } },
+  { { "HELLIGKEIT", "BRIGHTNESS", "BRILLO" }, { "WIE HELL DAS BILD IST", "HOW BRIGHT THE PICTURE IS", "CUANTO BRILLA LA IMAGEN" } },
+  { { "SCH[RFE", "SHARPNESS", "NITIDEZ" }, { "WIE SCHARF DIE KANTEN SIND", "HOW SHARP THE EDGES ARE", "CUANTO RESALTAN LOS BORDES" } },
+  { { "LAUTST[RKE", "VOLUME", "VOLUMEN" } }, { { "KLANG NACH ORT", "SOUND OF THE PLACE", "SONIDO DEL LUGAR" } }, { { "EIGENE MUSIK", "OWN MUSIC", "MUSICA PROPIA" } },
+  { { "TASTEN BELEGEN...", "KEYS...", "TECLAS..." } }, { { "CONTROLLER BELEGEN...", "CONTROLLER...", "MANDO..." } }, { { "ITEMWECHSEL MIT L/R", "SWITCH ITEMS WITH L/R", "CAMBIAR OBJETO CON L/R" } }, { { "VIBRATION", "RUMBLE", "VIBRACION" } },
+  { { "SPRACHE DES SPIELS", "LANGUAGE OF THE GAME", "IDIOMA DEL JUEGO" } }, { { "SPRACHE DIESES MEN]S", "LANGUAGE OF THIS MENU", "IDIOMA DE ESTE MENU" } }, { { "LOGROS", "ACHIEVEMENTS", "LOGROS" }, { "LOGROS LOCALES DE RETROACHIEVEMENTS", "LOCAL RETROACHIEVEMENTS", "LOGROS LOCALES DE RETROACHIEVEMENTS" } },
+  { { "UHR UND JAHRESZEITEN...", "CLOCK AND SEASONS...", "RELOJ Y ESTACIONES..." } }, { { "WETTER...", "WEATHER...", "CLIMA..." } }, { { "BODEN, LINK...", "GROUND, LINK...", "SUELO, LINK..." } },
+  { { "JAHRESZEIT", "SEASON", "ESTACION" } }, { { "EIN JAHR DAUERT", "A YEAR TAKES", "UN ANO DURA" } }, { { "UHR ANZEIGEN", "SHOW THE TIME", "MOSTRAR LA HORA" } },
+  { { "REGENSCHAUER UND WIND", "SHOWERS AND WIND", "LLUVIAS Y VIENTO" } }, { { "WIE OFT", "HOW OFTEN", "FRECUENCIA" } }, { { "ST[RKE", "STRENGTH", "INTENSIDAD" } }, { { "DUNKLER HIMMEL", "DARK SKY", "CIELO OSCURO" } }, { { "WIND UND LAUB", "WIND AND LEAVES", "VIENTO Y HOJAS" } },
+  { { "BLITZE", "LIGHTNING", "RAYOS" } }, { { "DONNER", "THUNDER", "TRUENOS" } }, { { "REGENGER[USCH", "SOUND OF THE RAIN", "SONIDO DE LA LLUVIA" } }, { { "PF]TZEN", "PUDDLES", "CHARCOS" } }, { { "JETZT REGNEN", "LET IT RAIN NOW", "QUE LLUEVA AHORA" } },
+  { { "KURZES GRAS (3D)", "SHORT GRASS (3D)", "HIERBA CORTA (3D)" }, { "HALME AUF DEN GR]NEN FL[CHEN", "BLADES ON THE GREEN GROUND", "BRIZNAS EN EL SUELO VERDE" } },
+  { { "SANDWEGE (3D)", "SANDY PATHS (3D)", "CAMINOS DE ARENA (3D)" }, { "K\\RNER UND STEINCHEN", "GRAINS AND SMALL STONES", "GRANOS Y PIEDRECITAS" } },
+  { { "FUSSSPUREN", "FOOTPRINTS", "HUELLAS" }, { "SPUREN IM SAND ODER AUCH IM GRAS", "TRACKS IN THE SAND OR IN GRASS TOO", "HUELLAS EN ARENA O TAMBIEN EN HIERBA" } },
+  { { "LINK-FIGUR", "LOOK OF LINK", "ASPECTO DE LINK" }, { "GILT F]R DIESEN SPIELSTAND", "FOR THIS SAVED GAME", "PARA ESTA PARTIDA GUARDADA" } },
+  { { "DURCHBLICK AUF LINK", "SEE LINK THROUGH THINGS", "VER A LINK A TRAVES" } },
 };
 // The pages. A low one shows three lines at the edge of the picture, so that what changes stays in view.
 enum Page { kMain, kGraphics, kCameraPage, kEffectsPage, kFiltersPage, kTubePage, kTvPage, kSoundPage, kControlPage, kLanguagePage, kKeyList, kPadList, kTimePage, kSkyPage, kWorldPage, kPages };
-const char *const kSeasonNames[4][2] = { { "FR]HLING", "SPRING" }, { "SOMMER", "SUMMER" }, { "HERBST", "AUTUMN" }, { "WINTER", "WINTER" } };
-struct PageOf { const char *title[2]; int parent; bool low; int count; int item[24]; };
+const char *const kSeasonNames[4][3] = { { "FR]HLING", "SPRING", "PRIMAVERA" }, { "SOMMER", "SUMMER", "VERANO" }, { "HERBST", "AUTUMN", "OTONO" }, { "WINTER", "WINTER", "INVIERNO" } };
+struct PageOf { const char *title[3]; int parent; bool low; int count; int item[24]; };
 const PageOf kPage[kPages] = {
-  { { "EINSTELLUNGEN", "SETTINGS" }, -1, false, 10, { kToFilters, kToTime, kToSky, kToWorld, kToGraphics, kToSound, kToControls, kToLanguage, kDefaults, kQuit } },
-  { { "GRAFIK", "GRAPHICS" }, kMain, false, 9, { kView, kFull, kWindow, kVsync, kSharp, kFps, kToCamera, kToEffects, kBack } },
-  { { "KAMERA", "CAMERA" }, kGraphics, false, 7, { kAngle, kWallAngle, kCamera, kSoft, kSeamless, kSeeLink, kBack } },
-  { { "EFFEKTE", "EFFECTS" }, kGraphics, true, 20, { kAll, kGlow,
+  { { "EINSTELLUNGEN", "SETTINGS", "AJUSTES" }, -1, false, 10, { kToFilters, kToTime, kToSky, kToWorld, kToGraphics, kToSound, kToControls, kToLanguage, kDefaults, kQuit } },
+  { { "GRAFIK", "GRAPHICS", "GRAFICOS" }, kMain, false, 9, { kView, kFull, kWindow, kVsync, kSharp, kFps, kToCamera, kToEffects, kBack } },
+  { { "KAMERA", "CAMERA", "CAMARA" }, kGraphics, false, 7, { kAngle, kWallAngle, kCamera, kSoft, kSeamless, kSeeLink, kBack } },
+  { { "EFFEKTE", "EFFECTS", "EFECTOS" }, kGraphics, true, 20, { kAll, kGlow,
       kHeadLight, kPart + kHd2dFx_Lamps, kPart + kHd2dFx_Mood, kPart + kHd2dFx_Beams,
       kHeadWeather, kPart + kHd2dFx_Fog, kPart + kHd2dFx_Weather, kPart + kHd2dFx_Water,
       kHeadWorld, kPart + kHd2dFx_Animals, kPart + kHd2dFx_Drift, kPart + kHd2dFx_Details,
       kHeadFight, kPart + kHd2dFx_Sword, kPart + kHd2dFx_Weapons, kPart + kHd2dFx_Magic, kAllParts, kBack } },
-  { { "BILDFILTER", "PICTURE FILTERS" }, kMain, true, 7, { kRefine, kScan, kGrey, kToTube, kToTv, kFilterReset, kBack } },
-  { { "R\\HRE (CRT)", "TUBE (CRT)" }, kFiltersPage, true, 4, { kTube, kTubeShape, kTubeFine, kBack } },
-  { { "TV-SIGNAL", "TV SIGNAL" }, kFiltersPage, true, 7, { kTv, kTune, kTune + 1, kTune + 2, kTune + 3, kTune + 4, kBack } },
-  { { "TON", "SOUND" }, kMain, false, 4, { kVolume, kPlaces, kMusic, kBack } },
-  { { "STEUERUNG", "CONTROLS" }, kMain, false, 5, { kToKeys, kToPad, kItems, kRumble, kBack } },
-  { { "SPRACHE", "LANGUAGE" }, kMain, false, 3, { kGame, kLanguage, kBack } },
-  { { "TASTEN", "KEYS" }, kControlPage, false, 13, {} },
-  { { "CONTROLLER", "CONTROLLER" }, kControlPage, false, 13, {} },
-  { { "UHR UND JAHRESZEITEN", "CLOCK AND SEASONS" }, kMain, false, 6, { kSeason, kYear, kDay, kHour, kClock, kBack } },
-  { { "WETTER", "WEATHER" }, kMain, false, 11, { kSkyOn, kSkyOften, kSkyRain, kSkyDark, kSkyWind, kSkyLightning, kSkyThunder, kSkySound, kSkyPuddles, kSkyNow, kBack } },
-  { { "BODEN, LINK", "GROUND, LINK" }, kMain, true, 5, { kFigure, kLawn, kSand, kTracks, kBack } },
+  { { "BILDFILTER", "PICTURE FILTERS", "FILTROS DE IMAGEN" }, kMain, true, 7, { kRefine, kScan, kGrey, kToTube, kToTv, kFilterReset, kBack } },
+  { { "R\\HRE (CRT)", "TUBE (CRT)", "TUBO (CRT)" }, kFiltersPage, true, 4, { kTube, kTubeShape, kTubeFine, kBack } },
+  { { "TV-SIGNAL", "TV SIGNAL", "SENAL DE TV" }, kFiltersPage, true, 7, { kTv, kTune, kTune + 1, kTune + 2, kTune + 3, kTune + 4, kBack } },
+  { { "TON", "SOUND", "SONIDO" }, kMain, false, 4, { kVolume, kPlaces, kMusic, kBack } },
+  { { "STEUERUNG", "CONTROLS", "CONTROLES" }, kMain, false, 5, { kToKeys, kToPad, kItems, kRumble, kBack } },
+  { { "SPRACHE", "LANGUAGE", "IDIOMA" }, kMain, false, 4, { kGame, kLanguage, kAchievements, kBack } },
+  { { "TASTEN", "KEYS", "TECLAS" }, kControlPage, false, 13, {} },
+  { { "CONTROLLER", "CONTROLLER", "MANDO" }, kControlPage, false, 13, {} },
+  { { "UHR UND JAHRESZEITEN", "CLOCK AND SEASONS", "RELOJ Y ESTACIONES" }, kMain, false, 6, { kSeason, kYear, kDay, kHour, kClock, kBack } },
+  { { "WETTER", "WEATHER", "CLIMA" }, kMain, false, 11, { kSkyOn, kSkyOften, kSkyRain, kSkyDark, kSkyWind, kSkyLightning, kSkyThunder, kSkySound, kSkyPuddles, kSkyNow, kBack } },
+  { { "BODEN, LINK", "GROUND, LINK", "SUELO, LINK" }, kMain, true, 5, { kFigure, kLawn, kSand, kTracks, kBack } },
 };
 int PageBehind(int item) {  // the page this entry opens, or -1
   switch (item) {
@@ -156,13 +156,14 @@ bool Live(int item) { return item == kView || item == kSharp || item == kToEffec
 const char *const kEffectKeys[kHd2dFx_Count] = { "fx_lamps", "fx_mood", "fx_beams", "fx_fog", "fx_weather", "fx_water", "fx_animals", "fx_drift", "fx_details", "fx_sword", "fx_weapons", "fx_magic" };  // in the file
 const char *const kSkyKeys[9] = { "showers", "showers_often", "rain", "rain_dark", "rain_wind", "lightning", "thunder", "rain_sound", "puddles" };
 const char *const kRefineNames[] = { nullptr, "INTERPOLATION", "BILINEAR", "2XSAI", "SUPER EAGLE", "SUPER 2XSAI", "HQ2X", "HQ3X", "HQ4X" };
-const char *const kTvNames[][2] = { { nullptr, nullptr }, { "COMPOSITE", "COMPOSITE" }, { "S-VIDEO", "S-VIDEO" }, { "RGB", "RGB" }, { "MONOCHROM", "MONOCHROME" } };
-const char *const kControls[13][2] = {
-  { "NACH OBEN", "UP" }, { "NACH UNTEN", "DOWN" }, { "NACH LINKS", "LEFT" }, { "NACH RECHTS", "RIGHT" }, { "SELECT (KARTE)", "SELECT (MAP)" }, { "START (ITEMS)", "START (ITEMS)" },
-  { "A (HEBEN, LAUFEN)", "A (LIFT, DASH)" }, { "B (SCHWERT)", "B (SWORD)" }, { "X (LANDKARTE)", "X (WORLD MAP)" }, { "Y (ITEM)", "Y (ITEM)" }, { "L (ITEM ZUR]CK)", "L (ITEM BEFORE)" }, { "R (ITEM VOR)", "R (NEXT ITEM)" },
-  { "ZUR]CK", "BACK" },
+const char *const kTvNames[][3] = { { nullptr, nullptr, nullptr }, { "COMPOSITE", "COMPOSITE", "COMPUESTO" }, { "S-VIDEO", "S-VIDEO", "S-VIDEO" }, { "RGB", "RGB", "RGB" }, { "MONOCHROM", "MONOCHROME", "MONOCROMO" } };
+const char *const kControls[13][3] = {
+  { "NACH OBEN", "UP", "ARRIBA" }, { "NACH UNTEN", "DOWN", "ABAJO" }, { "NACH LINKS", "LEFT", "IZQUIERDA" }, { "NACH RECHTS", "RIGHT", "DERECHA" }, { "SELECT (KARTE)", "SELECT (MAP)", "SELECT (MAPA)" }, { "START (ITEMS)", "START (ITEMS)", "START (OBJETOS)" },
+  { "A (HEBEN, LAUFEN)", "A (LIFT, DASH)", "A (LEVANTAR, CORRER)" }, { "B (SCHWERT)", "B (SWORD)", "B (ESPADA)" }, { "X (LANDKARTE)", "X (WORLD MAP)", "X (MAPA MUNDO)" }, { "Y (ITEM)", "Y (ITEM)", "Y (OBJETO)" }, { "L (ITEM ZUR]CK)", "L (ITEM BEFORE)", "L (OBJETO ANTERIOR)" }, { "R (ITEM VOR)", "R (NEXT ITEM)", "R (OBJETO SIGUIENTE)" },
+  { "ZUR]CK", "BACK", "ATRAS" },
 };
-const char *T(const char *de, const char *en) { return g_hd2d_prefs.german ? de : en; }
+const char *T(const char *de, const char *en, const char *es) { return g_hd2d_prefs.german == 1 ? de : g_hd2d_prefs.german == 2 ? es : en; }
+static inline int Lang() { return g_hd2d_prefs.german == 1 ? 0 : g_hd2d_prefs.german == 2 ? 2 : 1; }
 
 void Capitals(const char *c, char *to, size_t size) {  // as the letters of the menu have them
   size_t n = 0;
@@ -210,10 +211,10 @@ void Back() {
 // Whether it can be changed, and if not what has to be turned on first.
 const char *Needs(int item) {
   const Hd2dPrefs &p = g_hd2d_prefs;
-  if (item >= kPart && item < kPart + kHd2dFx_Count && !Hd2d_IsOn(2)) return T("ERST ALLE EFFEKTE EINSCHALTEN", "TURN ON ALL EFFECTS FIRST");
-  if ((item == kTubeShape || item == kTubeFine) && !p.tube) return T("ERST DIE R\\HRE EINSCHALTEN", "TURN ON THE TUBE FIRST");
+  if (item >= kPart && item < kPart + kHd2dFx_Count && !Hd2d_IsOn(2)) return T("ERST ALLE EFFEKTE EINSCHALTEN", "TURN ON ALL EFFECTS FIRST", "ACTIVA PRIMERO TODOS LOS EFECTOS");
+  if ((item == kTubeShape || item == kTubeFine) && !p.tube) return T("ERST DIE R\\HRE EINSCHALTEN", "TURN ON THE TUBE FIRST", "ACTIVA PRIMERO EL TUBO");
   if (item > kSkyOn && item <= kSkyNow && !p.weather) return "";
-  if (item >= kTune && item < kTune + 5 && !p.tv) return T("ERST DAS TV-SIGNAL EINSCHALTEN", "TURN ON THE TV SIGNAL FIRST");
+  if (item >= kTune && item < kTune + 5 && !p.tv) return T("ERST DAS TV-SIGNAL EINSCHALTEN", "TURN ON THE TV SIGNAL FIRST", "ACTIVA PRIMERO LA SENAL DE TV");
   return nullptr;
 }
 void Change(int item, int by) {  // by 0: the main button
@@ -281,7 +282,8 @@ void Change(int item, int by) {  // by 0: the main button
   case kRumble: flip(p.rumble); break;
   case kItems: flip(p.item_switch), ApplyItems(); break;
   case kGame: Hd2dLanguage_Step(by); return;
-  case kLanguage: flip(p.german); break;
+  case kLanguage: p.german = (p.german + (by < 0 ? 2 : 1)) % 3; break;
+  case kAchievements: flip(p.achievements); break;
   case kDefaults: {
     if (by) return;
     const int german = p.german, full = p.fullscreen, game = p.game_language;
@@ -289,7 +291,7 @@ void Change(int item, int by) {  // by 0: the main button
     const int window = p.window_h;
     int figures[3];  // the other files keep theirs
     memcpy(figures, p.figure_of, sizeof(figures));
-    p = Hd2dPrefs{ 1, 1, 1, 1, 1, 1, full, 128, german, 100, 0, 0, 0, 0, {}, 0, 0, 0, 0, 1, 0, {}, 1, 2, 1, 1, 5, 4, game, 0, 1, 2, 0, 2, 1, 1, 1, 1, 1, 1, 1 };
+    p = Hd2dPrefs{ 1, 1, 1, 1, 1, 1, full, 128, german, 100, 0, 0, 0, 0, {}, 0, 0, 0, 0, 1, 0, {}, 1, 2, 1, 1, 5, 4, game, 0, 1, 2, 0, 2, 1, 1, 1, 1, 1, 1, 1, 1 };
     p.window_h = window;
     if (!music) SwitchMusic();
     memcpy(p.figure_of, figures, sizeof(figures)), *LinkFigures_Chosen() = 0, LinkFigures_Use(0);
@@ -308,14 +310,14 @@ const char *FigureName(const char *file) {
 }
 void ValueOf(int item, char *to, size_t size) {
   const Hd2dPrefs &p = g_hd2d_prefs;
-  const char *const on = T("AN", "ON"), *const off = T("AUS", "OFF");
+  const char *const on = T("AN", "ON", "SI"), *const off = T("AUS", "OFF", "NO");
   const char *text = nullptr;
   to[0] = 0;
   if (item >= kPart && item < kPart + kHd2dFx_Count) text = !Hd2d_IsOn(2) ? "-" : Hd2d_Shows(item - kPart) ? on : off;
   else if (item >= kTune && item < kTune + 5) { snprintf(to, size, p.tv ? p.tune[item - kTune] ? "%+d" : "0" : "-", p.tune[item - kTune]); return; }
   else switch (item) {
   case kView: text = Hd2d_IsOn(0) ? on : off; break;
-  case kFull: text = p.fullscreen == 2 ? T("RANDLOS", "BORDERLESS") : p.fullscreen ? on : off; break;
+  case kFull: text = p.fullscreen == 2 ? T("RANDLOS", "BORDERLESS", "SIN BORDES") : p.fullscreen ? on : off; break;
   case kWindow: {
     int w, h;
     if (Hd2dWindow_Size(&w, &h)) { snprintf(to, size, "%dX%d", w, h); return; }
@@ -323,68 +325,69 @@ void ValueOf(int item, char *to, size_t size) {
     break;
   }
   case kVsync: text = p.vsync ? on : off; break;
-  case kSharp: snprintf(to, size, "%d%%%s", p.sharp, p.sharp < 100 ? T(" (SCHNELLER)", " (FASTER)") : ""); return;
+  case kSharp: snprintf(to, size, "%d%%%s", p.sharp, p.sharp < 100 ? T(" (SCHNELLER)", " (FASTER)", " (MAS RAPIDO)") : ""); return;
   case kFps: text = Hd2d_IsOn(3) ? on : off; break;
   case kToEffects: {
     int parts = 0;
     for (int i = 0; i < kHd2dFx_Count; i++) parts += Hd2d_Shows(i);
-    if (Hd2d_IsOn(2) && parts < kHd2dFx_Count) { snprintf(to, size, "%d %s %d", parts, T("VON", "OF"), (int)kHd2dFx_Count); return; }
+    if (Hd2d_IsOn(2) && parts < kHd2dFx_Count) { snprintf(to, size, "%d %s %d", parts, T("VON", "OF", "DE"), (int)kHd2dFx_Count); return; }
     text = Hd2d_IsOn(2) ? on : off;
     break;
   }
   case kAll: text = Hd2d_IsOn(2) ? on : off; break;
-  case kAngle: snprintf(to, size, "%d %s", kHd2dAngle_Usual + p.angle, T("GRAD", "DEGREES")); return;
-  case kWallAngle: snprintf(to, size, "%d %s", kHd2dWall_Most - p.wall_less, T("GRAD", "DEGREES")); return;
+  case kAngle: snprintf(to, size, "%d %s", kHd2dAngle_Usual + p.angle, T("GRAD", "DEGREES", "GRADOS")); return;
+  case kWallAngle: snprintf(to, size, "%d %s", kHd2dWall_Most - p.wall_less, T("GRAD", "DEGREES", "GRADOS")); return;
   case kCamera: text = p.camera ? on : off; break;
   case kSoft: text = p.soft ? on : off; break;
   case kSeamless: text = p.seamless ? on : off; break;
   case kGlow: text = Hd2d_IsOn(1) ? on : off; break;
-  case kDay: text = hd2d::ClockMode() == 2 ? T("ECHTE UHRZEIT", "REAL TIME") : hd2d::ClockOn() ? on : off; break;
+  case kDay: text = hd2d::ClockMode() == 2 ? T("ECHTE UHRZEIT", "REAL TIME", "HORA REAL") : hd2d::ClockOn() ? on : off; break;
   case kSeason: {
-    const int now = hd2d::SeasonNow(), de = p.german ? 0 : 1;
-    if (p.season >= hd2d::kSeason_Date && now >= 0) { snprintf(to, size, "%s: %s", p.season == hd2d::kSeason_Date ? T("NACH DATUM", "BY DATE") : T("IM WECHSEL", "IN TURN"), kSeasonNames[now][de]); return; }
-    text = p.season ? kSeasonNames[(p.season - 1) & 3][de] : off;
+    const int now = hd2d::SeasonNow(); (void)now;
+    if (p.season >= hd2d::kSeason_Date && now >= 0) { snprintf(to, size, "%s: %s", p.season == hd2d::kSeason_Date ? T("NACH DATUM", "BY DATE", "POR FECHA") : T("IM WECHSEL", "IN TURN", "POR TURNOS"), kSeasonNames[now][Lang()]); return; }
+    text = p.season ? kSeasonNames[(p.season - 1) & 3][Lang()] : off;
     break;
   }
   case kYear:
-    if (p.season == hd2d::kSeason_Date) text = T("WIE IN ECHT", "AS IT REALLY DOES");
+    if (p.season == hd2d::kSeason_Date) text = T("WIE IN ECHT", "AS IT REALLY DOES", "COMO EN LA REALIDAD");
     else if (p.season != hd2d::kSeason_Turns) text = "-";
-    else { const int m = hd2d::kYearMinutes[p.year]; snprintf(to, size, m == 60 ? T("1 STUNDE", "1 HOUR") : m > 60 ? T("%d STUNDEN", "%d HOURS") : T("%d MINUTEN", "%d MINUTES"), m > 60 ? m / 60 : m); return; }
+    else { const int m = hd2d::kYearMinutes[p.year]; snprintf(to, size, m == 60 ? T("1 STUNDE", "1 HOUR", "1 HORA") : m > 60 ? T("%d STUNDEN", "%d HOURS", "%d HORAS") : T("%d MINUTEN", "%d MINUTES", "%d MINUTOS"), m > 60 ? m / 60 : m); return; }
     break;
-  case kClock: text = p.clock == 1 ? hd2d::ClockOn() ? T("ZEIT IM SPIEL", "TIME IN THE GAME") : T("IMMER TAG", "ALWAYS DAY") : p.clock ? T("ECHTE UHRZEIT", "REAL TIME") : off; break;
+  case kClock: text = p.clock == 1 ? hd2d::ClockOn() ? T("ZEIT IM SPIEL", "TIME IN THE GAME", "HORA DEL JUEGO") : T("IMMER TAG", "ALWAYS DAY", "SIEMPRE DE DIA") : p.clock ? T("ECHTE UHRZEIT", "REAL TIME", "HORA REAL") : off; break;
   case kSkyOn: text = p.weather ? on : off; break;
-  case kSkyOften: text = !p.weather ? "-" : p.weather_often == 1 ? T("SELTEN", "RARELY") : p.weather_often == 2 ? T("AB UND ZU", "NOW AND THEN") : p.weather_often == 3 ? T("OFT", "OFTEN") : T("DAUERREGEN", "ALL THE TIME"); break;
-  case kSkyRain: text = !p.weather ? "-" : p.rain == 1 ? T("LEICHT", "LIGHT") : p.rain == 2 ? T("NORMAL", "MEDIUM") : p.rain ? T("STARK", "HEAVY") : T("NACH JAHRESZEIT", "BY SEASON"); break;
-  case kSkyDark: text = !p.weather ? "-" : p.weather_dark == 1 ? T("WENIG", "A LITTLE") : p.weather_dark == 2 ? T("NORMAL", "MEDIUM") : p.weather_dark ? T("STARK", "VERY") : off; break;
+  case kSkyOften: text = !p.weather ? "-" : p.weather_often == 1 ? T("SELTEN", "RARELY", "RARA VEZ") : p.weather_often == 2 ? T("AB UND ZU", "NOW AND THEN", "A VECES") : p.weather_often == 3 ? T("OFT", "OFTEN", "A MENUDO") : T("DAUERREGEN", "ALL THE TIME", "SIEMPRE"); break;
+  case kSkyRain: text = !p.weather ? "-" : p.rain == 1 ? T("LEICHT", "LIGHT", "LIGERA") : p.rain == 2 ? T("NORMAL", "MEDIUM", "NORMAL") : p.rain ? T("STARK", "HEAVY", "FUERTE") : T("NACH JAHRESZEIT", "BY SEASON", "POR ESTACION"); break;
+  case kSkyDark: text = !p.weather ? "-" : p.weather_dark == 1 ? T("WENIG", "A LITTLE", "POCO") : p.weather_dark == 2 ? T("NORMAL", "MEDIUM", "NORMAL") : p.weather_dark ? T("STARK", "VERY", "MUCHO") : off; break;
   case kSkyWind: text = !p.weather ? "-" : p.weather_wind ? on : off; break;
   case kSkyLightning: text = !p.weather ? "-" : p.lightning ? on : off; break;
   case kSkyThunder: text = !p.weather ? "-" : p.thunder ? on : off; break;
   case kSkySound: text = !p.weather ? "-" : p.rain_sound ? on : off; break;
   case kSkyPuddles: text = !p.weather ? "-" : p.puddles ? on : off; break;
-  case kSkyNow: text = !p.weather ? "-" : hd2d::WeatherWinter() ? T("NICHT IM WINTER", "NOT IN WINTER") : hd2d::WeatherRains() ? T("ES REGNET", "IT RAINS") : T("TROCKEN", "DRY"); break;
-  case kLawn: text = p.lawn == 1 ? T("DEZENT", "SUBTLE") : p.lawn ? T("DICHT", "DENSE") : off; break;
-  case kSand: text = p.sand == 1 ? T("DEZENT", "SUBTLE") : p.sand ? T("KR[FTIG", "STRONG") : off; break;
-  case kTracks: text = p.tracks == 1 ? T("NUR IM SAND", "ONLY IN SAND") : p.tracks ? T("SAND UND GRAS", "SAND AND GRASS") : off; break;
+  case kSkyNow: text = !p.weather ? "-" : hd2d::WeatherWinter() ? T("NICHT IM WINTER", "NOT IN WINTER", "NO EN INVIERNO") : hd2d::WeatherRains() ? T("ES REGNET", "IT RAINS", "ESTA LLOVIENDO") : T("TROCKEN", "DRY", "SECO"); break;
+  case kLawn: text = p.lawn == 1 ? T("DEZENT", "SUBTLE", "SUTIL") : p.lawn ? T("DICHT", "DENSE", "DENSO") : off; break;
+  case kSand: text = p.sand == 1 ? T("DEZENT", "SUBTLE", "SUTIL") : p.sand ? T("KR[FTIG", "STRONG", "FUERTE") : off; break;
+  case kTracks: text = p.tracks == 1 ? T("NUR IM SAND", "ONLY IN SAND", "SOLO EN ARENA") : p.tracks ? T("SAND UND GRAS", "SAND AND GRASS", "ARENA Y HIERBA") : off; break;
   case kSeeLink: text = p.see_link ? on : off; break;
   case kFigure:
     if (const char *name = LinkFigures_Name(LinkFigures_Find(*LinkFigures_Chosen()))) { Capitals(FigureName(name), to, std::min(size, (size_t)22)); return; }
-    text = LinkFigures_Count() > 1 ? "ORIGINAL" : T("KEINE DATEIEN", "NO FILES");
+    text = LinkFigures_Count() > 1 ? "ORIGINAL" : T("KEINE DATEIEN", "NO FILES", "SIN ARCHIVOS");
     break;
   case kHour: { const float h = hd2d::ClockHour(); snprintf(to, size, "%02d:%02d", (int)h % 24, (int)(h * 60) % 60); return; }
   case kRefine: text = p.refine ? kRefineNames[p.refine] : off; break;
-  case kScan: text = p.scan == 1 ? "25%" : p.scan == 2 ? "50%" : p.scan ? T("VOLL", "FULL") : p.tube ? T("WIE R\\HRE", "LIKE THE TUBE") : off; break;
+  case kScan: text = p.scan == 1 ? "25%" : p.scan == 2 ? "50%" : p.scan ? T("VOLL", "FULL", "COMPLETO") : p.tube ? T("WIE R\\HRE", "LIKE THE TUBE", "COMO EL TUBO") : off; break;
   case kGrey: text = p.grey ? on : off; break;
-  case kToTube: case kTube: text = p.tube == 1 ? T("FLACH", "FLAT") : p.tube == 2 ? T("GEW\\LBT", "CURVED") : p.tube ? T("STARK GEW\\LBT", "VERY CURVED") : off; break;
-  case kTubeShape: text = !p.tube ? "-" : p.tube_old ? "4:3" : T("GANZES BILD", "WHOLE PICTURE"); break;
-  case kTubeFine: text = !p.tube ? "-" : p.tube_fine ? T("FEIN", "FINE") : T("KR[FTIG", "STRONG"); break;
-  case kToTv: case kTv: text = p.tv ? kTvNames[p.tv][p.german ? 0 : 1] : off; break;
+  case kToTube: case kTube: text = p.tube == 1 ? T("FLACH", "FLAT", "PLANO") : p.tube == 2 ? T("GEW\\LBT", "CURVED", "CURVO") : p.tube ? T("STARK GEW\\LBT", "VERY CURVED", "MUY CURVO") : off; break;
+  case kTubeShape: text = !p.tube ? "-" : p.tube_old ? "4:3" : T("GANZES BILD", "WHOLE PICTURE", "IMAGEN COMPLETA"); break;
+  case kTubeFine: text = !p.tube ? "-" : p.tube_fine ? T("FEIN", "FINE", "FINO") : T("KR[FTIG", "STRONG", "FUERTE"); break;
+  case kToTv: case kTv: text = p.tv ? kTvNames[p.tv][Lang()] : off; break;
   case kVolume: snprintf(to, size, "%d%%", (p.volume * 100 + 64) / 128); return;
   case kPlaces: text = p.place_sound ? on : off; break;
-  case kMusic: text = !MusicFiles() ? T("KEINE DATEIEN", "NO FILES") : p.own_music ? on : off; break;
+  case kMusic: text = !MusicFiles() ? T("KEINE DATEIEN", "NO FILES", "SIN ARCHIVOS") : p.own_music ? on : off; break;
   case kRumble: text = p.rumble ? on : off; break;
   case kItems: text = p.item_switch ? on : off; break;
   case kGame: text = Hd2dLanguage_Name(Hd2dLanguage_Now()); break;
-  case kLanguage: text = T("DEUTSCH", "ENGLISH"); break;
+  case kLanguage: text = p.german == 1 ? "DEUTSCH" : p.german == 2 ? "ESPANOL" : "ENGLISH"; break;
+  case kAchievements: text = p.achievements ? on : off; break;
   default: return;
   }
   snprintf(to, size, "%s", text);
@@ -402,7 +405,9 @@ extern "C" void Hd2dSettings_Load(void) {
   p.item_switch = (g_config.features0 & kFeatures0_SwitchLR) != 0;
   p.fullscreen = g_config.fullscreen != 0;
   SDL_Locale *l = SDL_GetPreferredLocales();
-  p.german = l && l->language && !strcmp(l->language, "de");
+  p.german = 0;
+  if (l && l->language && !strcmp(l->language, "de")) p.german = 1;
+  if (l && l->language && !strcmp(l->language, "es")) p.german = 2;
   SDL_free(l);
   if (getenv("HD2D_DEV") && !getenv("KEEPSETTINGS")) { p.german = 1, p.vsync = 0; return; }  // checks have nothing to do with what the player chose
   if (FILE *f = fopen(kFile, "r")) {
@@ -412,6 +417,7 @@ extern "C" void Hd2dSettings_Load(void) {
       int *const at[] = { &p.camera, &p.soft, &p.rumble, &p.place_sound, &p.own_music, &p.item_switch, &p.fullscreen, &p.german };
       const char *const names[] = { "camera", "soft", "rumble", "places", "music", "items", "fullscreen", "german" };
       for (int i = 0; i < 8; i++) if (!strcmp(name, names[i])) *at[i] = v != 0;
+      if (!strcmp(name, "german") || !strcmp(name, "menu_language")) p.german = std::min(std::max(v, 0), 2);
       if (!strcmp(name, "fullscreen")) p.fullscreen = std::min(std::max(v, 0), kScreens - 1);
       if (!strcmp(name, "window")) p.window_h = std::min(std::max(v, 0), 4320);
       if (!strcmp(name, "volume")) p.volume = std::min(std::max(v, 0), 128);
@@ -493,6 +499,7 @@ extern "C" void Hd2dSettings_Save(void) {
   fprintf(f, "walls %d\n", kHd2dWall_Most - p.wall_less);
   fprintf(f, "seelink %d\nfigure_new %d\nfigure_1 %d\nfigure_2 %d\nfigure_3 %d\n", p.see_link, p.figure, p.figure_of[0], p.figure_of[1], p.figure_of[2]);
   fprintf(f, "vsync %d\nseamless %d\n", p.vsync, p.seamless);
+  fprintf(f, "achievements %d\n", p.achievements);
   for (int i = 0; i < kHd2dFx_Count; i++) if (p.effects_off >> i & 1) fprintf(f, "%s 0\n", kEffectKeys[i]);
   if (p.game_language >= 0) fprintf(f, "game_language %d\n", p.game_language);
   for (int i = 0; i < 5; i++) fprintf(f, "tune%d %d\n", i, p.tune[i]);
@@ -559,7 +566,7 @@ extern "C" void Hd2dSettings_Draw(unsigned *pixels, int width, int height, int r
         if (!corner) pixels[(y0 + y) * width + x0 + x] = rim ? gold : dark;
       }
   };
-  const int tongue = g_hd2d_prefs.german ? 0 : 1;
+  const int tongue = Lang();
   const PageOf &page = kPage[g_page];
   const int here_item = Binding() ? -1 : page.item[g_row];
   // The bars lie at the lower edge, or at the upper one where Link would be below them.
@@ -613,17 +620,17 @@ extern "C" void Hd2dSettings_Draw(unsigned *pixels, int width, int height, int r
     if (!keys) ValueOf(page.item[i], value, sizeof(value));
     else if (i < 12) pad ? ButtonText(i, value, sizeof(value)) : KeyText(i, value, sizeof(value));
     if (here) for (int k = -2; k < 9; k++) for (int x = 4; x < w - 4; x++) pixels[(y + k) * width + x0 + x] = bar;
-    if (here && g_wait >= 0) snprintf(value, sizeof(value), "%s", g_taken ? T("SCHON BELEGT", "ALREADY USED") : pad ? T("KNOPF DR]CKEN", "PRESS A BUTTON") : T("TASTE DR]CKEN", "PRESS A KEY"));
+    if (here && g_wait >= 0) snprintf(value, sizeof(value), "%s", g_taken ? T("SCHON BELEGT", "ALREADY USED", "YA EN USO") : pad ? T("KNOPF DR]CKEN", "PRESS A BUTTON", "PULSA UN BOTON") : T("TASTE DR]CKEN", "PRESS A KEY", "PULSA UNA TECLA"));
     hd2d::Text(pixels, width, x0 + 10, y, keys ? kControls[i][tongue] : kEntries[page.item[i]].name[tongue], here ? white : grey);
     hd2d::Text(pixels, width, x0 + w - 10 - (int)strlen(value) * 6, y, value, here ? bright : grey);
   }
   const char *told = Hd2d_TextShown(), *help = told;
   if (!help) {
-    if (keys) help = g_wait >= 0 ? pad ? T("L3: DOCH NICHT", "L3: KEEP IT") : T("ESC: DOCH NICHT", "ESC: KEEP IT") : pad ? T("BEST[TIGEN: NEUER KNOPF  ESC: ZUR]CK", "CONFIRM: NEW BUTTON   ESC: BACK") : T("ENTER: NEUE TASTE   ESC: ZUR]CK", "ENTER: NEW KEY   ESC: BACK");
-    else if (here_item == kGame) help = Hd2dLanguage_Others() ? T("WEITERE: ROM INS FENSTER ZIEHEN", "MORE: DROP A ROM ONTO THE WINDOW") : T("ANDERE: ROM INS FENSTER ZIEHEN", "OTHERS: DROP A ROM ONTO THE WINDOW");
-    else if (g_page == kMain) help = T("ENTER: \\FFNEN   ESC: SCHLIESSEN", "ENTER: OPEN   ESC: CLOSE");
-    else if (PageBehind(here_item) >= 0) help = T("ENTER: \\FFNEN   ESC: ZUR]CK", "ENTER: OPEN   ESC: BACK");
-    else help = T("PFEILE: [NDERN   ESC: ZUR]CK", "ARROWS: CHANGE   ESC: BACK");
+    if (keys) help = g_wait >= 0 ? pad ? T("L3: DOCH NICHT", "L3: KEEP IT", "L3: CANCELAR") : T("ESC: DOCH NICHT", "ESC: KEEP IT", "ESC: CANCELAR") : pad ? T("BEST[TIGEN: NEUER KNOPF  ESC: ZUR]CK", "CONFIRM: NEW BUTTON   ESC: BACK", "CONFIRMAR: NUEVO BOTON  ESC: ATRAS") : T("ENTER: NEUE TASTE   ESC: ZUR]CK", "ENTER: NEW KEY   ESC: BACK", "ENTER: NUEVA TECLA   ESC: ATRAS");
+    else if (here_item == kGame) help = Hd2dLanguage_Others() ? T("WEITERE: ROM INS FENSTER ZIEHEN", "MORE: DROP A ROM ONTO THE WINDOW", "MAS: ARRASTRA UNA ROM A LA VENTANA") : T("ANDERE: ROM INS FENSTER ZIEHEN", "OTHERS: DROP A ROM ONTO THE WINDOW", "OTRAS: ARRASTRA UNA ROM A LA VENTANA");
+    else if (g_page == kMain) help = T("ENTER: \\FFNEN   ESC: SCHLIESSEN", "ENTER: OPEN   ESC: CLOSE", "ENTER: ABRIR   ESC: CERRAR");
+    else if (PageBehind(here_item) >= 0) help = T("ENTER: \\FFNEN   ESC: ZUR]CK", "ENTER: OPEN   ESC: BACK", "ENTER: ABRIR   ESC: ATRAS");
+    else help = T("PFEILE: [NDERN   ESC: ZUR]CK", "ARROWS: CHANGE   ESC: BACK", "FLECHAS: CAMBIAR   ESC: ATRAS");
   }
   hd2d::Text(pixels, width, x0 + (w - (int)strlen(help) * 6) / 2, y0 + h - 10, help, colour(0x80, 0x80, 0x90));
 }

@@ -31,7 +31,7 @@ static const char kRedux2[] = "9325C22EB0A2A1F0017157C8B620BC3A605CEDE1";  // th
 static MemBlk g_files[kLanguage_Count];
 static int g_now, g_wanted;
 
-static const char *T(const char *de, const char *en) { return g_hd2d_prefs.german ? de : en; }
+static const char *T(const char *de, const char *en, const char *es) { return g_hd2d_prefs.german == 1 ? de : g_hd2d_prefs.german == 2 ? es : en; }
 
 int Hd2dLanguage_OfRom(const char *path) {
   char sum[41];
@@ -137,9 +137,9 @@ void Hd2dLanguage_Frame(void) {
     if (done == 1 && g_files[language].ptr) {
       Hd2dLanguage_Choose(language);
       if (g_now == language) g_now = -1;  // the same once more, from the new file
-      snprintf(text, sizeof(text), "%s%s", T("SPRACHE DES SPIELS: ", "LANGUAGE OF THE GAME: "), kLanguages[language].name);
+      snprintf(text, sizeof(text), "%s%s", T("SPRACHE DES SPIELS: ", "LANGUAGE OF THE GAME: ", "IDIOMA DEL JUEGO: "), kLanguages[language].name);
       Hd2d_ShowText(text);
-    } else Hd2d_ShowText(T("NICHT GEKLAPPT. SIEHE FIRST_START.LOG", "DID NOT WORK. SEE FIRST_START.LOG"));
+    } else Hd2d_ShowText(T("NICHT GEKLAPPT. SIEHE FIRST_START.LOG", "DID NOT WORK. SEE FIRST_START.LOG", "DID NOT WORK. SEE FIRST_START.LOG"));
     return;
   }
   if (!g_waiting) return;
@@ -152,9 +152,9 @@ void Hd2dLanguage_Frame(void) {
     SDL_Thread *t = SDL_CreateThread(MakeIt, "language", path);
     if (!t) { SDL_AtomicSet(&g_done, 2); return; }
     SDL_DetachThread(t);
-    snprintf(text, sizeof(text), T("%s WIRD HINZUGEF]GT", "ADDING %s"), T(kLanguages[language].de, kLanguages[language].en));
+    snprintf(text, sizeof(text), T("%s WIRD HINZUGEF]GT", "ADDING %s", "ANADIENDO %s"), kLanguages[language].name);
     Hd2d_ShowText(text);
   } else
-    Hd2d_ShowText(language == kLanguage_Usa ? T("DIESE FASSUNG IST SCHON IM SPIEL", "THIS VERSION IS IN THE GAME ALREADY") :
-                  language == kLanguage_None ? T("DIESE DATEI KENNT DAS SPIEL NICHT", "THE GAME DOES NOT KNOW THIS FILE") : T("DIE DATEI L[SST SICH NICHT LESEN", "THE FILE CANNOT BE READ"));
+    Hd2d_ShowText(language == kLanguage_Usa ? T("DIESE FASSUNG IST SCHON IM SPIEL", "THIS VERSION IS IN THE GAME ALREADY", "THIS VERSION IS IN THE GAME ALREADY") :
+                  language == kLanguage_None ? T("DIESE DATEI KENNT DAS SPIEL NICHT", "THE GAME DOES NOT KNOW THIS FILE", "THE GAME DOES NOT KNOW THIS FILE") : T("DIE DATEI L[SST SICH NICHT LESEN", "THE FILE CANNOT BE READ", "THE FILE CANNOT BE READ"));
 }

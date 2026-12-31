@@ -35,6 +35,7 @@
 #include "hd2d/drama.h"
 #include "hd2d/figures.h"
 #include "hd2d/teleport.h"
+#include "hd_achievements.h"
 static SDL_GameController *g_gamepad;  // the last one that was plugged in
 
 static bool g_run_without_emu = 0;
@@ -508,6 +509,7 @@ int main(int argc, char** argv) {
   if (g_hd2d_prefs.game_language >= 0) Hd2dSettings_Save();  // chosen at the first start, when there was no folder yet
 
   ZeldaReadSram();
+  HdAchievements_Init();
 
   for (int i = 0; i < SDL_NumJoysticks(); i++)
     OpenOneGamepad(i);
@@ -606,6 +608,7 @@ int main(int argc, char** argv) {
 
     SDL_LockMutex(g_audio_mutex);
     bool is_replay = ZeldaRunFrame(inputs);
+    HdAchievements_OnFrame();
     Hd2dDrama_Frame();
     Hd2dSound_Frame();
     int rumble_ms;

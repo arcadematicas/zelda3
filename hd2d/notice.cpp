@@ -156,8 +156,13 @@ extern "C" void Hd2d_DrawNotice(unsigned *pixels, int width, int height, int red
   if (Hd2dSettings_Open()) { Hd2dSettings_Draw(pixels, width, height, red_shift); return; }
   if (std::chrono::steady_clock::now() >= g_until || height < 40 || width < 160) return;
   const unsigned gold = 0xff000000u | 0xd8u << red_shift | 0xa8u << 8 | 0x30u << (16 - red_shift);
-  const bool de = g_hd2d_prefs.german != 0;
-  const char *text = g_text[0] ? g_text : g_hint ? (de ? "ESC: EINSTELLUNGEN" : "ESC: SETTINGS") : g_effects ? (de ? g_on ? "EFFEKTE: AN" : "EFFEKTE: AUS" : g_on ? "EFFECTS: ON" : "EFFECTS: OFF") :
-    g_filter ? (de ? g_on ? "LEUCHTEN: AN" : "LEUCHTEN: AUS" : g_on ? "GLOW: ON" : "GLOW: OFF") : !g_on ? (de ? "3D: AUS" : "3D: OFF") : de ? "3D: AN" : "3D: ON";
+  const int lang = g_hd2d_prefs.german; // 0=en,1=de,2=es
+  const char *text;
+  if (g_text[0]) text = g_text;
+  else if (g_hint) text = lang == 1 ? "ESC: EINSTELLUNGEN" : lang == 2 ? "ESC: AJUSTES" : "ESC: SETTINGS";
+  else if (g_effects) text = lang == 1 ? (g_on ? "EFFEKTE: AN" : "EFFEKTE: AUS") : lang == 2 ? (g_on ? "EFECTOS: SI" : "EFECTOS: NO") : (g_on ? "EFFECTS: ON" : "EFFECTS: OFF");
+  else if (g_filter) text = lang == 1 ? (g_on ? "LEUCHTEN: AN" : "LEUCHTEN: AUS") : lang == 2 ? (g_on ? "BRILLO: SI" : "BRILLO: NO") : (g_on ? "GLOW: ON" : "GLOW: OFF");
+  else if (!g_on) text = lang == 1 ? "3D: AUS" : lang == 2 ? "3D: NO" : "3D: OFF";
+  else text = lang == 1 ? "3D: AN" : lang == 2 ? "3D: SI" : "3D: ON";
   Box(pixels, width, (width - (int)strlen(text) * 6 - 7) / 2, height - 24, text, gold, 0xfff8f8f8u);
 }
