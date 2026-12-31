@@ -5324,7 +5324,6 @@ handle_62:
       if (dungeon_room_index == 0x65)
         dung_savegame_state_bits |= 0x1000;
       Point16U pt;
-      printf("Wtf is R6\n");
       ThievesAttic_DrawLightenedHole(0, 0, &pt);
       sound_effect_2 = 0x1b;
       return;
@@ -6641,6 +6640,14 @@ void Module_PreDungeon() {  // 82821e
     COLDATA_copy2 = 0x80;
     dung_want_lights_out = dung_want_lights_out_copy = 0;
     Link_TuckIntoBed();
+  } else if ((enhanced_features0 & kFeatures0_MiscBugFixes) && sram_progress_indicator &&
+             !link_item_moon_pearl && savegame_is_darkworld) {
+    // MiscBugFixes, as in the GBA version: dying in a dungeon as a permabunny
+    // and continuing turned the bunny back into Link. The overworld does the
+    // same check when it loads (PreOverworld_LoadProperties)
+    link_is_bunny = link_is_bunny_mirror = 1;
+    link_player_handler_state = kPlayerState_PermaBunny;
+    LoadGearPalettes_bunny();
   }
   saved_module_for_menu = 7;
   main_module_index = 7;
@@ -9251,3 +9258,9 @@ void CrystalCutscene_SpawnMaiden() {  // 9ecd48
   dung_hdr_collision_2_mirror = 1;
 }
 
+// Rewind only (zelda_rtl.c Rewind_FrameIO): the pushable blocks of the room, the light cone
+void Dungeon_RewindIO(SaveLoadFunc *func, void *ctx) {
+#define F(v) func(ctx, &v, sizeof(v));
+  F(g_first_pushable_block) F(g_lamp_cone_idx)
+#undef F
+}

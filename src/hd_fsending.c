@@ -764,7 +764,7 @@ static void Garnish(bool upper) {
 static int g_fsend_running = -1;
 
 // As the GBA: full inside its screen (size n), down to 0 at 128 pixels out
-static int FadeOut(int v, int n) {
+int SfxFadeOut(int v, int n) {
   return v < -128 || v > n + 128 ? 0 : v < 0 ? v + 128 : v > n ? n + 128 - v : 128;
 }
 
@@ -779,7 +779,7 @@ int FsEnding_SfxVolume(int k) {
     gy -= FsEndShiftY(i);
   else
     gx -= 8, gy -= 32;
-  return FadeOut(gx, 240) * FadeOut(gy, 160) >> 7;
+  return SfxFadeOut(gx, 240) * SfxFadeOut(gy, 160) >> 7;
 }
 
 static void RunSceneChars(int k);

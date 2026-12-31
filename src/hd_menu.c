@@ -39,6 +39,7 @@
 #include "nmi.h"
 #include "hd_fspalace.h"
 #include "hd_cave.h"
+#include "hd_par.h"
 #include "messaging.h"
 
 void ZeldaApuLock();
@@ -407,6 +408,14 @@ static int g_draw_bri = 15;
 // Opacity of what is drawn (1 = solid): the achievement card fades with it
 static float g_draw_alpha = 1.0f;
 
+// The w x h pixels at x, y of the picture are of what is drawn here
+static void Canvas_Cover(int x, int y, int w, int h) {
+  if (HdView_Active())
+    HdView_Cover(x, y, w, h);
+  else
+    HdTri_MenuCover(x, y, w, h);  // the sharp Triforce stays under it
+}
+
 static void Canvas_Pixel(Canvas *cv, int x, int y, uint32 color) {
   if (!cv)
     return;  // only measuring (TextWidth)
@@ -427,16 +436,30 @@ static void Canvas_Pixel(Canvas *cv, int x, int y, uint32 color) {
       row[x * s + xx] = c | 0x02000000;  // alpha 2 = layer HUD: lo shader non lo dipinge
     }
   }
-  if (HdView_Active())
-    HdView_Cover(x * s, y * s, s);
-  else
-    HdTri_MenuCover(x * s, y * s, s);  // the sharp Triforce stays under it
+  Canvas_Cover(x * s, y * s, s, s);
 }
 
 static void Canvas_Rect(Canvas *cv, int x, int y, int w, int h, uint32 color) {
-  for (int yy = y; yy < y + h; yy++)
-    for (int xx = x; xx < x + w; xx++)
-      Canvas_Pixel(cv, xx, yy, color);
+  if (g_draw_alpha < 1.0f) {
+    for (int yy = y; yy < y + h; yy++)
+      for (int xx = x; xx < x + w; xx++)
+        Canvas_Pixel(cv, xx, yy, color);
+    return;
+  }
+  // solid: whole rows at once
+  int x1 = IntMin(x + w, cv->width), y1 = IntMin(y + h, cv->height), s = cv->scale;
+  x = IntMax(x, 0), y = IntMax(y, 0);
+  if (x >= x1 || y >= y1)
+    return;
+  if (g_draw_bri < 15)
+    color = HdFx_DimRgb(color, g_draw_bri) & 0xffffff;
+  color |= 0x02000000;  // layer HUD, as Canvas_Pixel
+  for (int yy = y * s; yy < y1 * s; yy++) {
+    uint32 *row = (uint32 *)(cv->pixels + yy * cv->pitch);
+    for (int xx = x * s; xx < x1 * s; xx++)
+      row[xx] = color;
+  }
+  Canvas_Cover(x * s, y * s, (x1 - x) * s, (y1 - y) * s);
 }
 
 // The Spanish dialogue font has no X and no w (e and o acute take their
@@ -705,6 +728,10 @@ static const char *ShortLabel(const char *s) {
     { "Schnell mit gehaltenem A oder B", "Schnell mit A oder B" },
     { "Optionsmen\xc3\xbc", "Men\xc3\xbc" },
     { "Zur\xc3\xbc" "ckspulen", "R\xc3\xbc" "cklauf" },
+    { "Zoom: ingrandisci", "Zoom +" }, { "Zoom: riduci", "Zoom -" },
+    { "Zoom: acercar", "Zoom +" }, { "Zoom: alejar", "Zoom -" },
+    { "Zoom avant", "Zoom +" }, { "Zoom arri\xc3\xa8re", "Zoom -" },
+    { "Zoom: vergr\xc3\xb6\xc3\x9f" "ern", "Zoom +" }, { "Zoom: verkleinern", "Zoom -" },
   };
   for (int i = 0; i < countof(kShort); i++)
     if (strcmp(s, kShort[i][0]) == 0)
@@ -852,14 +879,16 @@ void HdMenu_ShowAchievement(const char *name) {
   }
 }
 
-void HdMenu_AfterFrame(void) {
+// drawn: false for the game frames the turbo does not show: the messages and
+// the achievement cards stay on the screen their time also with it
+void HdMenu_AfterFrame(bool drawn) {
   UpdateDungeonName();
   HdAchievements_OnFrame();
-  if (g_message_timer)
+  if (drawn && g_message_timer)
     g_message_timer--;
   HdAch_Frame();
   HdStats_Frame();
-  if (g_ach_count && --g_ach_timer <= 0) {
+  if (drawn && g_ach_count && --g_ach_timer <= 0) {
     g_ach_count--;
     memmove(g_ach_names, g_ach_names + 1, sizeof(g_ach_names[0]) * g_ach_count);
     if (g_ach_count) {
@@ -1027,6 +1056,8 @@ static const char *Tr(const char *it) {
     { "Menu opzioni", "Options menu" },
     { "Ripristina tasti predefiniti", "Restore default keys" },
     { "Riavvolgi", "Rewind" },
+    { "Zoom: ingrandisci", "Zoom in" },
+    { "Zoom: riduci", "Zoom out" },
     { "Riavvolgimento", "Rewinding" },
     { "Vibrazione del controller", "Controller rumble" },
     { "Azione sugli slot", "Slot action" },
@@ -1220,6 +1251,8 @@ static const char *Tr(const char *it) {
     { "Menu opzioni", "Men\xc3\xba de opciones" },
     { "Ripristina tasti predefiniti", "Restaurar teclas predeterminadas" },
     { "Riavvolgi", "Rebobinar" },
+    { "Zoom: ingrandisci", "Zoom: acercar" },
+    { "Zoom: riduci", "Zoom: alejar" },
     { "Riavvolgimento", "Rebobinando" },
     { "Vibrazione del controller", "Vibraci\xc3\xb3n del mando" },
     { "Azione sugli slot", "Acci\xc3\xb3n en la ranura" },
@@ -1417,6 +1450,8 @@ static const char *Tr(const char *it) {
     { "Menu opzioni", "Menu des options" },
     { "Ripristina tasti predefiniti", "R\xc3\xa9tablir les touches par d\xc3\xa9" "faut" },
     { "Riavvolgi", "Rembobiner" },
+    { "Zoom: ingrandisci", "Zoom avant" },
+    { "Zoom: riduci", "Zoom arri\xc3\xa8re" },
     { "Riavvolgimento", "Rembobinage" },
     { "Vibrazione del controller", "Vibrations de la manette" },
     { "Azione sugli slot", "Action sur l'emplacement" },
@@ -1614,6 +1649,8 @@ static const char *Tr(const char *it) {
     { "Menu opzioni", "Optionsmen\xc3\xbc" },
     { "Ripristina tasti predefiniti", "Standardtasten wiederherstellen" },
     { "Riavvolgi", "Zur\xc3\xbc" "ckspulen" },
+    { "Zoom: ingrandisci", "Zoom: vergr\xc3\xb6\xc3\x9f" "ern" },
+    { "Zoom: riduci", "Zoom: verkleinern" },
     { "Riavvolgimento", "Spule zur\xc3\xbc" "ck" },
     { "Vibrazione del controller", "Controller-Vibration" },
     { "Azione sugli slot", "Aktion f\xc3\xbcr Speicherplatz" },
@@ -1735,6 +1772,15 @@ static void AddIniStr(IniValue *v, int *n, const char *section, const char *key,
   v[*n].key = key;
   snprintf(v[*n].value, sizeof(v[*n].value), "%s", value);
   (*n)++;
+}
+
+// A command with its keys and pad buttons
+static void AddIniCommand(IniValue *v, int *n, const char *key, int cmd) {
+  char names[160];
+  Config_KeyNamesForCmd(cmd, names, sizeof(names));
+  AddIniStr(v, n, "[KeyMap]", key, names);
+  Config_PadNamesForCmd(cmd, names, sizeof(names));
+  AddIniStr(v, n, "[GamepadMap]", key, names);
 }
 
 // Comma separated names of the 12 game controls (keys or pad buttons)
@@ -1989,11 +2035,18 @@ static void SaveSettings() {
     AddIniStr(v, &n, "[GamepadMap]", "Controls", buf);
     int b = Config_GetPadButtonForCmd(kKeys_HdMenu);
     AddIniStr(v, &n, "[GamepadMap]", "HdMenu", b >= 0 ? Config_PadButtonName(b) : "");
-    int rk = Config_GetKeyForCmd(kKeys_Rewind);
-    Config_KeyName(rk, name, sizeof(name));
-    AddIniStr(v, &n, "[KeyMap]", "Rewind", rk ? name : "");
-    b = Config_GetPadButtonForCmd(kKeys_Rewind);
-    AddIniStr(v, &n, "[GamepadMap]", "Rewind", b >= 0 ? Config_PadButtonName(b) : "");
+    AddIniCommand(v, &n, "Rewind", kKeys_Rewind);
+    AddIniCommand(v, &n, "ZoomIn", kKeys_ZoomIn);
+    AddIniCommand(v, &n, "ZoomOut", kKeys_ZoomOut);
+    // The commands only the launcher shows (Reset, Pause...) whose controller
+    // button went to another one here: their line of the ini changes too, or
+    // the button would be theirs again at the next start
+    for (int cmd = kKeys_CheatLife; cmd < kKeys_Rewind; cmd++) {
+      if (cmd == kKeys_HdMenu || !Config_PadButtonLost(cmd))
+        continue;
+      Config_PadNamesForCmd(cmd, buf, sizeof(buf));
+      AddIniStr(v, &n, "[GamepadMap]", Config_CmdName(cmd), buf);
+    }
     for (int t = 0; t < 2; t++) {
       int k = Config_GetKeyForCmd(kKeys_LT + t);
       Config_KeyName(k, name, sizeof(name));
@@ -2258,6 +2311,7 @@ static void AddGfx(int id, int off) {
 }
 
 static void BuildItemsRaw(void);
+static int CaptureCmd(int id);
 
 static void BuildItems() {
   BuildItemsRaw();
@@ -2513,11 +2567,20 @@ static void BuildItemsRaw(void) {
     if (snprintf(buf, sizeof(buf), "%s   -   %s", buf2, Host_PadButtonLabel(Config_GetPadButtonForCmd(kKeys_HdMenu))) < 0)
       buf[0] = 0;
     AddItem(12, "Menu opzioni", buf);
-    // rewind as in the emulators: held, the game goes back (up to a minute)
-    Config_KeyName(Config_GetKeyForCmd(kKeys_Rewind), buf2, sizeof(buf2));
-    if (snprintf(buf, sizeof(buf), "%s   -   %s", buf2, Host_PadButtonLabel(Config_GetPadButtonForCmd(kKeys_Rewind))) < 0)
-      buf[0] = 0;
-    AddItem(15, "Riavvolgi", buf);
+    // held: rewind as in the emulators (up to a minute), and the zoom of the
+    // continuous world. The key alone when there is no pad button: the zoom's
+    // is the same - that stands for none
+    for (int i = 0; i < 3; i++) {
+      static const uint8 kIds[3] = { 15, 18, 19 };
+      static const char *const kNames[3] = { "Riavvolgi", "Zoom: ingrandisci", "Zoom: riduci" };
+      int cmd = CaptureCmd(kIds[i]), b = Config_GetPadButtonForCmd(cmd);
+      Config_KeyName(Config_GetKeyForCmd(cmd), buf2, sizeof(buf2));
+      if (b < 0)
+        snprintf(buf, sizeof(buf), "%s", buf2);
+      else if (snprintf(buf, sizeof(buf), "%s   -   %s", buf2, Host_PadButtonLabel(b)) < 0)
+        buf[0] = 0;
+      AddItem(kIds[i], kNames[i], buf);
+    }
     AddItem(14, "Vibrazione del controller", kLevelNames[g_config.rumble & 3]);
     AddItem(13, "Ripristina tasti predefiniti", NULL);
     break;
@@ -2858,6 +2921,9 @@ static void FixCursor(int *cur, int dir) {
 enum { kAct_None, kAct_Up, kAct_Down, kAct_Left, kAct_Right, kAct_Ok, kAct_Back, kAct_Close };
 
 static void DoAction(int act) {
+  // any action but going up and down can change what is under the menu
+  if (act > kAct_Down)
+    HdMenu_UnderChanged();
   BuildItems();
   int *cur = &g_cursor[g_page];
   FixCursor(cur, 1);
@@ -2889,6 +2955,19 @@ bool HdMenu_IsOpen() {
   return g_menu_open;
 }
 
+// Draws of the game since something under the menu could change. Its darkening
+// and blur take kUnderFade draws to come and go
+enum { kUnderFade = 8 };
+static int g_under_draws;
+
+bool HdMenu_UnderStill(void) {
+  return g_menu_open && g_under_draws >= kUnderFade;
+}
+
+void HdMenu_UnderChanged(void) {
+  g_under_draws = 0;
+}
+
 uint32 HdMenu_Features0() {
   return g_menu_open ? g_wanted_zelda_features : enhanced_features0;
 }
@@ -2901,6 +2980,7 @@ void HdMenu_Open() {
   g_scroll = 0;
   g_capture = -1;
   g_open_anim = 0;
+  HdMenu_UnderChanged();
   HdChime_Play(kChime_MenuOpen);
   Font_Load();
   Host_ClearInputs();
@@ -2930,7 +3010,7 @@ void HdMenu_SetContinuousWorld(bool on) {
 // Command of the Controls row waiting for a key or button
 static int CaptureCmd(int id) {
   return id == 12 ? kKeys_HdMenu : id == 15 ? kKeys_Rewind : id == 16 ? kKeys_LT : id == 17 ? kKeys_RT :
-         kKeys_Controls + id;
+         id == 18 ? kKeys_ZoomIn : id == 19 ? kKeys_ZoomOut : kKeys_Controls + id;
 }
 
 // LT and RT rows: the keyboard key can be removed (Delete)
@@ -2946,6 +3026,8 @@ static const char *OwnerName(int cmd) {
     return Tr("Menu opzioni");
   if (cmd == kKeys_Rewind)
     return Tr("Riavvolgi");
+  if (cmd >= kKeys_ZoomIn && cmd <= kKeys_ZoomOut_Last)
+    return Tr(cmd < kKeys_ZoomOut ? "Zoom: ingrandisci" : "Zoom: riduci");
   if (cmd == kKeys_LT || cmd == kKeys_RT)
     return Host_PadButtonLabel(cmd == kKeys_LT ? kGamepadBtn_LT : kGamepadBtn_RT);
   return Config_CmdName(cmd);
@@ -2955,10 +3037,17 @@ bool HdMenu_LastInputPad(void) {
   return g_last_input_pad;
 }
 
+// The buttons written on the item menu are those of the keyboard or of the pad
+static void SetLastInputPad(bool pad) {
+  if (pad != g_last_input_pad)
+    HdMenu_UnderChanged();
+  g_last_input_pad = pad;
+}
+
 bool HdMenu_HandleKey(int code, int mod, bool pressed) {
   int cmd = FindCmdForSdlKey(code, mod);
   if (pressed)
-    g_last_input_pad = false;
+    SetLastInputPad(false);
   if (!g_menu_open) {
     if (cmd == kKeys_HdMenu && pressed) {
       HdMenu_Open();
@@ -2969,6 +3058,7 @@ bool HdMenu_HandleKey(int code, int mod, bool pressed) {
   if (!pressed)
     return true;
   if (g_capture >= 0) {
+    HdMenu_UnderChanged();
     if (code == SDLK_ESCAPE) {
       g_capture = -1;
     } else if (code == SDLK_DELETE && CaptureKeyboardOnly()) {
@@ -3016,12 +3106,13 @@ bool HdMenu_HandleKey(int code, int mod, bool pressed) {
 
 bool HdMenu_HandlePadButton(int button, bool pressed) {
   if (pressed)
-    g_last_input_pad = true;
+    SetLastInputPad(true);
   if (!g_menu_open)
     return false;
   if (!pressed)
     return true;
   if (g_capture >= 0) {
+    HdMenu_UnderChanged();
     // an SNES-style pad has no LT and RT: their rows take only keyboard keys
     if (button == kGamepadBtn_Back || (CaptureKeyboardOnly() && !Host_PadHasTriggers())) {
       g_capture = -1;
@@ -3050,7 +3141,7 @@ bool HdMenu_HandlePadButton(int button, bool pressed) {
 
 void HdMenu_HandleStick(uint8 dir_bits) {
   if (dir_bits)
-    g_last_input_pad = true;
+    SetLastInputPad(true);
   if (!g_menu_open || g_capture >= 0) {
     g_last_stick = dir_bits;
     return;
@@ -3257,6 +3348,25 @@ static void BlendPixel(Canvas *cv, int x, int y, uint32 c, float a) {
 
 enum { kBtn_Dpad = -1, kBtn_Select = 4, kBtn_Start = 5, kBtn_A = 6, kBtn_B = 7, kBtn_X = 8, kBtn_Y = 9, kBtn_L = 10 };
 
+// Name of a key (SDL's, in English) in the language of the menus
+static const char *KeyNameTr(const char *k) {
+  // English name, then Italian, Spanish, French and German
+  static const char *const kNames[][5] = {
+    { "Return", "Invio", "Intro", "Entr\xc3\xa9" "e", "Eingabe" },
+    { "Right Shift", "Maiusc dx", "May\xc3\xba" "s dcha", "Maj dr.", "Umschalt re." },
+    { "Left Shift", "Maiusc sx", "May\xc3\xba" "s izda", "Maj g.", "Umschalt li." },
+    { "Space", "Spazio", "Espacio", "Espace", "Leertaste" },
+    { "Backspace", "Canc", "Retroceso", "Retour arr.", "R\xc3\xbc" "cktaste" },
+    { "Right Ctrl", "Ctrl dx", "Ctrl dcha", "Ctrl dr.", "Strg re." },
+    { "Left Ctrl", "Ctrl sx", "Ctrl izda", "Ctrl g.", "Strg li." },
+  };
+  int lang = HudIt_Active() ? 1 : HudEs_Active() ? 2 : HudFr_Active() ? 3 : HudDe_Active() ? 4 : 0;
+  for (int i = 0; i < countof(kNames); i++)
+    if (!strcmp(k, kNames[i][0]))
+      return kNames[i][lang];
+  return k;
+}
+
 static void ButtonName(int btn, char *buf, size_t size) {
   // Nel menu' il pad conferma con A e torna con B (HdMenu_HandlePadButton
   // usa direttamente kGamepadBtn_A/B), non il mappato del gioco.
@@ -3284,25 +3394,9 @@ static void ButtonName(int btn, char *buf, size_t size) {
   }
   char k[48];
   Config_KeyName(Config_GetKeyForCmd(kKeys_Controls + btn), k, sizeof(k));
-  // English name, then Italian, Spanish, French and German
-  static const char *const kNames[][5] = {
-    { "Return", "Invio", "Intro", "Entr\xc3\xa9" "e", "Eingabe" },
-    { "Right Shift", "Maiusc dx", "May\xc3\xba" "s dcha", "Maj dr.", "Umschalt re." },
-    { "Left Shift", "Maiusc sx", "May\xc3\xba" "s izda", "Maj g.", "Umschalt li." },
-    { "Space", "Spazio", "Espacio", "Espace", "Leertaste" },
-    { "Backspace", "Canc", "Retroceso", "Retour arr.", "R\xc3\xbc" "cktaste" },
-    { "Right Ctrl", "Ctrl dx", "Ctrl dcha", "Ctrl dr.", "Strg re." },
-    { "Left Ctrl", "Ctrl sx", "Ctrl izda", "Ctrl g.", "Strg li." },
-  };
-  int lang = HudIt_Active() ? 1 : HudEs_Active() ? 2 : HudFr_Active() ? 3 : HudDe_Active() ? 4 : 0;
-  for (int i = 0; i < countof(kNames) && lang; i++)
-    if (!strcmp(k, kNames[i][0])) {
-      snprintf(buf, size, "%s", kNames[i][lang]);
-      return;
-    }
   if (k[0] && !k[1] && k[0] >= 'a' && k[0] <= 'z')
     k[0] -= 32;  // lettere in maiuscolo, come sui tasti
-  snprintf(buf, size, "%s", k);
+  snprintf(buf, size, "%s", KeyNameTr(k));
 }
 
 typedef struct Hint {
@@ -3327,29 +3421,60 @@ static void DrawKeyCap(Canvas *cv, int x, int y, int kw, const char *name) {
   DrawText(cv, x + 4, y - 2, name, 0xf8f8f8);
 }
 
+// Width of the hints a to b - 1 on one row, gap pixels between them
+static int HintsWidth(const Hint *h, char names[][48], int a, int b, int gap) {
+  int w = (b - a - 1) * gap;
+  for (int i = a; i < b; i++)
+    w += TextWidth(names[i]) + 8 + 4 + TextWidth(Tr(h[i].label));
+  return w;
+}
+
+// The hints on one row; on two when the names of the keys are too long for the
+// screen, split where the wider row is the shortest
 static void DrawHints(Canvas *cv, const Hint *h, int n, int bottom) {
+  enum { kGap = 14, kMinGap = 4, kRowH = 15 };
   char names[8][48];
-  int total = 0;
-  for (int i = 0; i < n; i++) {
+  int split = n, room = cv->width - 2;
+  for (int i = 0; i < n; i++)
     ButtonName(h[i].btn, names[i], sizeof(names[i]));
-    total += TextWidth(names[i]) + 8 + 4 + TextWidth(Tr(h[i].label));
+  if (HintsWidth(h, names, 0, n, kMinGap) > room) {
+    for (int pass = 0; pass < 2; pass++) {
+      int best = 1 << 30;
+      for (int k = 1; k < n; k++) {
+        int w = IntMax(HintsWidth(h, names, 0, k, kMinGap), HintsWidth(h, names, k, n, kMinGap));
+        if (w < best)
+          best = w, split = k;
+      }
+      if (best <= room || !g_menu_open || g_last_input_pad)
+        break;
+      // still too long: the keys that always work in the options menu
+      // (HdMenu_HandleKey), whatever the controls are
+      for (int i = 0; i < n; i++)
+        snprintf(names[i], sizeof(names[i]), "%s", h[i].btn == kBtn_Dpad ? Tr("Frecce") :
+                 h[i].btn == kBtn_A ? KeyNameTr("Return") : "Esc");
+    }
   }
-  // spazio fra i suggerimenti: piu' stretto se la riga non entra nello schermo
-  // (16:10 o 4:3 con nomi dei tasti lunghi)
-  int gap = 14;
-  if (n > 1 && total + (n - 1) * gap + 16 > cv->width)
-    gap = IntMax(4, (cv->width - 16 - total) / (n - 1));
-  total += (n - 1) * gap;
-  int x = (cv->width - total) / 2, y = cv->height - bottom;
-  DrawPanel(cv, x - 8, y - 2, total + 16, 20, 0x101020, 0.70f);
-  g_hints_top = y - 2;
+  int rows = split < n ? 2 : 1, widest = 0;
+  // two rows end on the last line of the screen, clear of the options panel
+  int y = rows == 2 ? cv->height - 2 * kRowH : cv->height - bottom;
+  int gap[2], x0[2];
+  for (int r = 0; r < rows; r++) {
+    int a = r ? split : 0, b = r || rows == 1 ? n : split;
+    // a narrower space between the hints when the row would not fit
+    int w = HintsWidth(h, names, a, b, 0);
+    gap[r] = b - a > 1 ? IntMax(kMinGap, IntMin(kGap, (cv->width - 16 - w) / (b - a - 1))) : 0;
+    w += (b - a - 1) * gap[r];
+    x0[r] = (cv->width - w) / 2;
+    widest = IntMax(widest, w);
+  }
+  int top = rows == 2 ? y - 1 : y - 2;
+  DrawPanel(cv, (cv->width - widest) / 2 - 8, top, widest + 16, rows == 2 ? 2 * kRowH + 1 : 20, 0x101020, 0.70f);
+  g_hints_top = top;
   for (int i = 0; i < n; i++) {
-    if (i)
-      x += gap;
+    int r = i >= split, x = x0[r], ky = rows == 2 ? y + r * kRowH : y + 1;
     int kw = TextWidth(names[i]) + 8;
-    DrawKeyCap(cv, x, y + 1, kw, names[i]);
-    x += kw + 4;
-    x = DrawText(cv, x, y - 1, Tr(h[i].label), 0xf8e070);
+    DrawKeyCap(cv, x, ky, kw, names[i]);
+    x0[r] = DrawText(cv, x + kw + 4, ky - 2, Tr(h[i].label), 0xf8e070) + gap[r];
   }
 }
 
@@ -3904,6 +4029,15 @@ static void DrawHudTile(Canvas *cv, int x, int y, int t, int pal) {
   }
 }
 
+// The colour (0-3) of tile t when all its pixels have the same, else -1
+static int HudTileSolid(int t) {
+  const uint8 *d = g_hud_gfx + t * 16;
+  for (int i = 0; i < 16; i++)
+    if (d[i] != d[i & 1] || (d[i] != 0 && d[i] != 0xff))
+      return -1;
+  return (d[0] & 1) | (d[1] & 1) << 1;
+}
+
 // Colore del fondo del riquadro (per coprire il bordo dietro il titolo)
 static uint32 HudFrameFill(void) {
   HudGfx_Load();
@@ -3914,12 +4048,16 @@ static uint32 HudFrameFill(void) {
 
 static void DrawHudFrame(Canvas *cv, int x, int y, int cols, int rows) {
   HudGfx_Load();
+  int solid = HudTileSolid(0xf5);
+  if (solid > 0)
+    Canvas_Rect(cv, x, y, cols * 8, rows * 8, HudColor(kFillPal, solid));
   for (int r = 0; r < rows; r++)
     for (int c = 0; c < cols; c++) {
       int px = x + c * 8, py = y + r * 8;
       bool l = c == 0, rt = c == cols - 1, tp = r == 0, bt = r == rows - 1;
       // sotto il bordo il fondo, come nel gioco (BG3 con caselle trasparenti)
-      DrawHudTile(cv, px, py, 0xf5, kFillPal);
+      if (solid < 0)
+        DrawHudTile(cv, px, py, 0xf5, kFillPal);
       if ((l || rt) && (tp || bt))
         DrawHudTile(cv, px, py, 0xfb | (rt ? 0x4000 : 0) | (bt ? 0x8000 : 0), kFramePal);
       else if (l || rt)
@@ -4042,11 +4180,39 @@ static int RowH(int i) {
   return g_items[i].id == kHeaderId ? kHeaderH : kRowHeight;
 }
 
-static int g_menu_dim;  // 0-8: fade of darkening and blur under the options menu
+static int g_menu_dim;  // 0-kUnderFade: fade of darkening and blur under the options menu
+
+typedef struct DimJob {
+  uint8 *pixels;
+  int pitch, width, keep_hud, keep_game;
+} DimJob;
+
+static void DimRowsPause(void *ctx, int part, int y0, int y1) {
+  const DimJob *j = (const DimJob *)ctx;
+  for (int y = y0; y < y1; y++) {
+    uint32 *row = (uint32 *)(j->pixels + y * j->pitch);
+    for (int x = 0; x < j->width; x++)
+      row[x] = ((row[x] >> 1 & 0x7f7f7f) - (row[x] >> 3 & 0x1f1f1f)) | (row[x] & 0xff000000);
+  }
+}
+
+static void DimRowsMenu(void *ctx, int part, int y0, int y1) {
+  const DimJob *j = (const DimJob *)ctx;
+  for (int y = y0; y < y1; y++) {
+    uint32 *row = (uint32 *)(j->pixels + y * j->pitch);
+    for (int x = 0; x < j->width; x++) {
+      uint32 c = row[x];
+      int keep = (c >> 24) == 2 ? j->keep_hud : j->keep_game;
+      row[x] = (c & 0xff000000) | ((c >> 16 & 0xff) * keep >> 8) << 16 |
+               ((c >> 8 & 0xff) * keep >> 8) << 8 | ((c & 0xff) * keep >> 8);
+    }
+  }
+}
 
 // Darkening and blur of the game and the interface under the options menu and
 // in the dimmed pause
 static void DimUnderMenu(uint8 *pixels, int pitch, int width, int height, int menu_dim, bool pause_dim) {
+  DimJob j = { pixels, pitch, width, 0, 0 };
   // the blur under the options menu takes the interface too: HUD, item
   // menu and dialogues go out of focus with the game
   if (menu_dim && g_config.fx_menu_blur)
@@ -4054,33 +4220,20 @@ static void DimUnderMenu(uint8 *pixels, int pitch, int width, int height, int me
   // Dimmed pause (P): game, HUD and texts keep 3/8 of their colour, and the
   // options menu opened during the pause adds no darkening of its own: the
   // game behind it stays as dark as the pause, the menu is drawn on top
-  if (pause_dim) {
-    for (int y = 0; y < height; y++) {
-      uint32 *row = (uint32 *)(pixels + y * pitch);
-      for (int x = 0; x < width; x++)
-        row[x] = ((row[x] >> 1 & 0x7f7f7f) - (row[x] >> 3 & 0x1f1f1f)) | (row[x] & 0xff000000);
-    }
-  }
+  if (pause_dim)
+    HdPar_For(DimRowsPause, &j, height);
   if (menu_dim && !pause_dim) {
     // keep 1/2 of the colour with the blur, 1/4 without, at full darkening
-    int keep_hud = 256 - menu_dim * (g_config.fx_menu_blur ? 128 : 192) / 8;
+    j.keep_hud = 256 - menu_dim * (g_config.fx_menu_blur ? 128 : 192) / 8;
     // the game already darkened under the inventory (HdFx_MenuBlur) only
     // goes down to the same level, not twice
-    int keep_game = IntMin((int)(keep_hud / HdFx_GameDark()), 256);
-    for (int y = 0; y < height; y++) {
-      uint32 *row = (uint32 *)(pixels + y * pitch);
-      for (int x = 0; x < width; x++) {
-        uint32 c = row[x];
-        int keep = (c >> 24) == 2 ? keep_hud : keep_game;
-        row[x] = (c & 0xff000000) | ((c >> 16 & 0xff) * keep >> 8) << 16 |
-                 ((c >> 8 & 0xff) * keep >> 8) << 8 | ((c & 0xff) * keep >> 8);
-      }
-    }
+    j.keep_game = IntMin((int)(j.keep_hud / HdFx_GameDark()), 256);
+    HdPar_For(DimRowsMenu, &j, height);
   }
 }
 
-void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
-  Canvas cv = { pixels, pitch, width / scale, height / scale, scale };
+void HdMenu_DrawUnder(uint8 *pixels, int pitch, int width, int height, int scale) {
+  g_under_draws = IntMin(g_under_draws + 1, kUnderFade);
   HdText_Draw(pixels, pitch, width, height, scale);
   // under the options menu too, darkened with the game like the classic HUD
   // (with the GBA view already drawn in the game's frame, HdView_BeginUi)
@@ -4088,14 +4241,9 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
     HdHud_Draw(pixels, pitch, width, height, scale);
   // modern item menu (START), over the game and the HUD
   HdInv_Draw(pixels, pitch, width, height, scale);
-  if (!g_font_data)
-    Font_Load();
-  // the same font everywhere, also before the options menu is first opened
-  g_menu_modern = g_config.modern_text;
-  g_hints_top = -1;
   // Darkening of the game under the options menu (less with the blur): it
   // fades in and out in 8 draws like the blur, not at once
-  int menu_dim = g_menu_dim = g_menu_open ? IntMin(g_menu_dim + 1, 8) : IntMax(g_menu_dim - 1, 0);
+  int menu_dim = g_menu_dim = g_menu_open ? IntMin(g_menu_dim + 1, kUnderFade) : IntMax(g_menu_dim - 1, 0);
   // the sharp Triforce, drawn later over the frame, goes with the game
   {
     int p = pitch;
@@ -4112,7 +4260,10 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
     uint8 *base = HdView_Base(&p);
     DimUnderMenu(base, p, width, height, menu_dim, pause_dim);
     uint8 *scene = HdView_Scene(&tri_pitch);
-    DimUnderMenu(scene, tri_pitch, width, height, menu_dim, pause_dim);
+    int scene_w, scene_h;
+    HdView_SceneSize(&scene_w, &scene_h);
+    DimUnderMenu(scene, tri_pitch, scene_w, scene_h, menu_dim, pause_dim);
+    HdView_DimHud(pause_dim ? 96 : 256 - menu_dim * (g_config.fx_menu_blur ? 128 : 192) / 8);
     tri_frame = scene;
   }
   {
@@ -4127,6 +4278,15 @@ void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
     HdTri_MenuDimEnd(tri_frame, tri_pitch, keep, blur);
     HdFx_VeilDark(keep);
   }
+}
+
+void HdMenu_Draw(uint8 *pixels, int pitch, int width, int height, int scale) {
+  Canvas cv = { pixels, pitch, width / scale, height / scale, scale };
+  if (!g_font_data)
+    Font_Load();
+  // the same font everywhere, also before the options menu is first opened
+  g_menu_modern = g_config.modern_text;
+  g_hints_top = -1;
   if (!g_menu_open) {
     // what belongs to the game screen fades in and out with it
     Ppu *ppu = g_zenv.ppu;
@@ -4386,4 +4546,19 @@ const uint32 *HdText_Scale4x(const uint8 *src, int src_pitch, int x, int y, int 
   Scale2x(tmp0, w, h, tmp1);
   Scale2x(tmp1, w * 2, h * 2, dst);
   return dst;
+}
+
+// Rewind (zelda_rtl.c Rewind_Step): what HdMenu_AfterFrame did in the game
+// after the frame loaded, before the next one is played again
+void HdMenu_RewindFrame(void) {
+  UpdateDungeonName();
+  HdStats_Frame();
+}
+
+// Rewind only (zelda_rtl.c Rewind_FrameIO): the name of the dungeon, which pauses the game
+void HdMenu_RewindIO(SaveLoadFunc *func, void *ctx) {
+#define F(v) func(ctx, &v, sizeof(v));
+  F(g_dungeon_name) F(g_dungeon_name_armed) F(g_dungeon_name_tick) F(g_dungeon_name_low)
+  F(g_dungeon_name_closing) F(g_dungeon_name_prev_inputs)
+#undef F
 }

@@ -754,6 +754,13 @@ void AnimateMirrorWarp() {  // 80d864
     DecompressAnimatedOverworldTiles(t == 3 || t == 5 || t == 7 ? 0x58 : 0x5a);
     break;
   case 11:
+    // Bug in the original: leaving the Haunted Grove (0x2a, now 0x6a) through
+    // the mirror or a portal did not stop the flute boy's looping flute, as
+    // leaving it by an edge does (0x80, see the area transition): it played on
+    // forever in the Dark World. Stopped as in the GBA version, 80 frames after
+    // the warp begins (measured there), with the screen almost white
+    if ((enhanced_features0 & kFeatures0_MiscBugFixes) && BYTE(overworld_screen_index) == 0x6a)
+      sound_effect_ambient = 0x80;
     t = overworld_screen_index;
     TS_copy = (t == 0 || t == 0x70 || t == 0x40 || t == 0x5b || t == 3 || t == 5 || t == 7 || t == 0x43 || t == 0x45 || t == 0x47);
     Do3To4High16Bit(&g_ram[0x10000], GetCompSpritePtr(kVariousPacks[xt + 6]), 64);
@@ -2442,7 +2449,7 @@ void GbaFlash_RainStep(void) {
 uint8 GbaFlash_RainBlend(void) {
   if (!(enhanced_features0 & kFeatures0_DimFlashesGba) || main_module_index != 9 || !Overworld_RainActive())
     return 0;
-  return g_config.fx_rain ? 10 : g_gba_rain_blend;
+  return HdFx_RainOn() ? 10 : g_gba_rain_blend;
 }
 
 // Night at the start (Link's house before the uncle leaves): the SNES takes
@@ -2530,3 +2537,9 @@ void HandleScreenFlash() {  // 9de9b6
   flag_update_cgram_in_nmi++;
 }
 
+// Rewind only (zelda_rtl.c Rewind_FrameIO): the flash of the GBA rain
+void GbaFlash_RewindIO(SaveLoadFunc *func, void *ctx) {
+#define F(v) func(ctx, &v, sizeof(v));
+  F(g_gba_rain_blend)
+#undef F
+}

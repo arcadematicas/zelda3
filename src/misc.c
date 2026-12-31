@@ -1,5 +1,6 @@
 #include "misc.h"
 #include "variables.h"
+#include "zelda_rtl.h"
 #include "hud.h"
 #include "dungeon.h"
 #include "hd_fspalace.h"
@@ -994,6 +995,42 @@ void SpriteSfx_QueueSfx3WithPan(int k, uint8 a) {  // 8dbb8a
     sound_effect_2 = a | Sprite_CalculateSfxPan(k);
     g_sfx_vol[1] = v & 0x7f;
   }
+}
+
+// Where enemy k is in the shown part of the room, as in the GBA version: its
+// screen is 240 pixels wide, 8 in from each side of the original one; on a wide
+// screen it reaches as far as the shown bands of the room
+static int ShooterScreenX(int k, int *width) {
+  extern int g_cam_dx;
+  int xt = Sprite_WideMargin();
+  int xl = IntMin(xt, IntMax(g_zenv.ppu->extraLeftCur - g_cam_dx, 0));
+  int xr = IntMin(xt, IntMax(g_zenv.ppu->extraRightCur + g_cam_dx, 0));
+  *width = 240 + xl + xr;
+  return (int16)(Sprite_GetX(k) - BG2HOFS_copy2) - 8 + xl;
+}
+
+// Enemies that shoot without looking where Link is (Medusa, laser eyes), with
+// MiscBugFixes as in the GBA version: still from 64 pixels out of its screen,
+// so the ones just beyond the west wall do not shoot
+bool Sprite_ShooterInactive(int k) {
+  int width;
+  return Sprite_ReturnIfInactive(k) ||
+    player_is_indoors && (enhanced_features0 & kFeatures0_MiscBugFixes) && ShooterScreenX(k, &width) < -64;
+}
+
+// ... and heard by where they are: full on the screen, down to nothing at 128
+// pixels out of it
+void SpriteSfx_QueueSfx3ByPlace(int k, uint8 a) {
+  if (player_is_indoors && (enhanced_features0 & kFeatures0_MiscBugFixes)) {
+    int width, x = ShooterScreenX(k, &width), y = (int16)(Sprite_GetY(k) - BG2VOFS_copy2);
+    int v = SfxFadeOut(x, width) * SfxFadeOut(y, 224) >> 7;
+    if (sound_effect_2 == 0 && v) {
+      sound_effect_2 = a | Sprite_CalculateSfxPan(k);
+      g_sfx_vol[1] = v & 0x7f;
+    }
+    return;
+  }
+  SpriteSfx_QueueSfx3WithPan(k, a);
 }
 
 uint8 Sprite_CalculateSfxPan(int k) {  // 8dbba1

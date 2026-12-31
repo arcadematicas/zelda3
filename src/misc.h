@@ -68,6 +68,8 @@ uint8 Link_CalculateSfxPan();
 void SpriteSfx_QueueSfx1WithPan(int k, uint8 a);
 void SpriteSfx_QueueSfx2WithPan(int k, uint8 a);
 void SpriteSfx_QueueSfx3WithPan(int k, uint8 a);
+bool Sprite_ShooterInactive(int k);
+void SpriteSfx_QueueSfx3ByPlace(int k, uint8 a);
 uint8 Sprite_CalculateSfxPan(int k);
 uint8 CalculateSfxPan(uint16 x);
 uint8 CalculateSfxPan_Arbitrary(uint8 a);
