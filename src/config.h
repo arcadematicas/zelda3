@@ -118,6 +118,7 @@ bool SetControlKey(int control, SDL_Keycode key);  // false: that key does somet
 bool ControlKeyChanged(int control);
 void ResetControlKeys(void);
 // The same for a controller: the button (kGamepadBtn_*) of each of the twelve, or -1.
+enum { kPadControls = 15 };  // for a controller: the twelve, then quick save, quick load and reset
 int GetControlButton(int control);
 bool SetControlButton(int control, int button);  // false: that button does something else already
 bool ControlButtonChanged(int control);
