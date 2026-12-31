@@ -7,12 +7,13 @@
 #include "types.h"
 #include "variables.h"
 #include "zelda_rtl.h"
+#include "misc.h"
 #include "hd2d/settings.h"
 #include "hd_achievements.h"
 #include "hd_achievements_data.h"
 #include "rc_runtime.h"
 
-void Hd2d_ShowText(const char *text);
+void Hd2d_ShowAchievement(const char *title, int points);
 
 #define kAchievementSave "saves/achievements.dat"
 #define kAchievementMagic "ACH1"
@@ -24,6 +25,7 @@ static int g_unlocked_count;
 static bool g_ready;
 static bool g_debug;
 static unsigned g_frames;
+static int g_test_unlock = -1;  // with HD2D_RA_DEBUG, the index to fake an unlock
 
 static bool IsUnlockedIndex(int index) {
   if (index < 0 || index >= (int)kHdAchievementCount)
@@ -120,24 +122,11 @@ static void OnRuntimeEvent(const rc_runtime_event_t *ev) {
   SetUnlockedIndex(index);
   SaveProgress();
 
-  char buf[40];
   const char *title = kHdAchievementDefs[index].title;
   if (g_debug)
     fprintf(stderr, "HdAchievements: DEBUG unlock id=%u frames=%u title=%s\n", ev->id, g_frames, title);
-  int n = 0;
-  const char *prefix = "LOGRO: ";
-  for (int i = 0; prefix[i] && n < (int)sizeof(buf) - 1; i++)
-    buf[n++] = prefix[i];
-  for (int i = 0; title[i] && n < (int)sizeof(buf) - 1; i++) {
-    char c = title[i];
-    if (c >= 'a' && c <= 'z') c = c - 'a' + 'A';
-    if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == ':' || c == '-')
-      buf[n++] = c;
-    else
-      buf[n++] = ' ';
-  }
-  buf[n] = 0;
-  Hd2d_ShowText(buf);
+  Hd2d_ShowAchievement(title, kHdAchievementDefs[index].points);
+  sound_effect_1 = Link_CalculateSfxPan() | 0x1b;
   fprintf(stderr, "HdAchievements: unlocked %u (%s)\n", ev->id, title);
 }
 
@@ -145,6 +134,10 @@ void HdAchievements_Init(void) {
   if (g_ready)
     return;
   g_debug = getenv("HD2D_RA_DEBUG") != NULL;
+  if (g_debug) {
+    const char *test = getenv("HD2D_RA_TEST_UNLOCK");
+    if (test) g_test_unlock = atoi(test);  // to try the toast without playing
+  }
 
   LoadProgress();
 
@@ -177,6 +170,15 @@ void HdAchievements_OnFrame(void) {
   if (!g_hd2d_prefs.achievements)
     return;
   g_frames++;
+  // With HD2D_RA_DEBUG and HD2D_RA_TEST_UNLOCK, a fake unlock once, to try the
+  // toast and the save without playing.
+  if (g_debug && g_test_unlock >= 0 && g_test_unlock < (int)kHdAchievementCount && g_frames == 45) {
+    rc_runtime_event_t ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = RC_RUNTIME_EVENT_ACHIEVEMENT_TRIGGERED;
+    ev.id = kHdAchievementDefs[g_test_unlock].id;
+    OnRuntimeEvent(&ev);
+  }
   rc_runtime_do_frame(g_runtime, OnRuntimeEvent, ReadMemory, NULL, NULL);
   if (g_debug && (g_frames == 1 || g_frames % 120 == 0)) {
     uint8_t aa1[4], f359, f34a, d40c, d010, d0a0;

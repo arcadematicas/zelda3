@@ -36,6 +36,9 @@ void Hd2d_Switch(int what);
 bool Hd2d_FpsOn(void);
 void Hd2d_NoNotice(void);
 void Hd2d_ShowText(const char *text);   // up to 40 letters
+// The banner of an achievement that was unlocked: the title in the font of the
+// dialogue, the points at the side, for five seconds.
+void Hd2d_ShowAchievement(const char *title, int points);
 const char *Hd2d_TextShown(void);       // or NULL
 void Hd2d_ShowHint(void);   // how to come to the settings
 float Hd2d_Hour(void);      // of the day outside, 12 if it is always day
