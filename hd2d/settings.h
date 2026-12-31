@@ -10,7 +10,7 @@ typedef struct Hd2dPrefs {
   int rumble, place_sound, own_music, item_switch;
   int fullscreen;   // 1 full screen, 2 a window without a frame as large as the screen
   int volume;       // 0 to 128
-  int german;
+  int menu_language;  // kMenu_*
   int sharp;        // of the 3D picture in percent, less is faster
   // Filters like those of the old emulators, see filters.h
   int refine;       // 1 interpolation, 2 bilinear, 3 2xSaI, 4 Super Eagle, 5 Super 2xSaI, 6 to 8 HQ2X to HQ4X

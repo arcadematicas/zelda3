@@ -4,6 +4,7 @@
 #include <SDL.h>
 #include "hd2d/first_start.h"
 #include "hd2d/language.h"
+#include "hd2d/texts.h"
 #include "hd2d/settings.h"
 #ifdef _WIN32
 #include <windows.h>
@@ -42,7 +43,7 @@ static int Close(FILE *f) {
 static const char kData[] = "zelda3_assets.dat";
 enum { kW = 320, kH = 180 };
 
-static const char *T(const char *de, const char *en) { return g_hd2d_prefs.german ? de : en; }
+#define T Hd2d_T
 
 static bool Exists(const char *path) {
   FILE *f = fopen(path, "rb");
@@ -210,7 +211,7 @@ int Hd2dFirstStart_Silent(int argc, char **argv, bool ready) {
 }
 
 static void Center(unsigned *px, int y, const char *text, unsigned ink) {
-  Hd2dText(px, kW, (kW - (int)strlen(text) * 6) / 2, y, text, ink);
+  Hd2dText(px, kW, (kW - Hd2dTextWidth(text)) / 2, y, text, ink);
 }
 
 bool Hd2dFirstStart(void) {
@@ -303,7 +304,7 @@ bool Hd2dFirstStart(void) {
       Center(px, 158, T("DAS GEHT AUCH SP[TER, IM LAUFENDEN SPIEL.", "THIS ALSO WORKS LATER, WHILE YOU PLAY."), 0xff808090);
     } else {
       if (other[0]) {
-        char text[80];
+        char text[200];
         snprintf(text, sizeof(text), T("%s ERKANNT. ES FEHLT NOCH DIE USA-FASSUNG.", "%s FOUND. THE USA VERSION IS STILL MISSING."), Hd2dLanguage_Name(language));
         Center(px, 134, text, 0xff80f080);
       }

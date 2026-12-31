@@ -155,7 +155,7 @@ The filters are off by default. The "Before" pictures are the original 2D view w
 - Ambient sound: wind, water, birds, crickets, echo in caves and dungeons
 - Quick item switching, controller rumble, support for MSU-1 music
 - A tube television (CRT) with curved glass and glowing dots, and picture filters like those of classic emulators
-- Settings menu inside the game, in English and German
+- Settings menu inside the game, in English, German, French, Spanish, Italian, Portuguese, Dutch, Polish, Russian, Japanese, Korean and Chinese
 - The story in [your language](#other-languages), taken from your own copy in that language
 
 ## What you need
@@ -275,11 +275,11 @@ Settings
 | **Sound of the place** | on | Wind, water, birds and crickets outside, echo in caves and dungeons |
 | **Own music** | on | Plays [your own tracks](#your-own-music) instead of the original music. Shows *No files* if there are none |
 | **Keys** | | Gives every button of the game a new key. **Enter**, then press the key. Keys that are already taken are refused |
-| **Controller** | | Gives every button of the game a new controller button. Choose a line, confirm, then press the button. Two that are swapped change places; the left stick press cancels and the left stick always walks |
+| **Controller** | | Gives every button of the game a new controller button. Choose a line, confirm, then press the button. Two that are swapped change places; the left stick press cancels and the left stick always walks. Below them, **Quick save**, **Quick load** (both the slot of F1) and **Reset game** can each be put on a free button, such as LT, RT or the right stick press. They start empty; pressing the same button again frees it |
 | **Switch items with L/R** | on | Changes the item without opening the item screen |
 | **Rumble** | on | Vibration of the controller |
 | **Language of the game** | English | Every [language you have added](#other-languages). Applies from the next text on |
-| **Language of this menu** | your system | English or German |
+| **Language of this menu** | your system | English, German, French, Spanish, Italian, Portuguese, Dutch, Polish, Russian, Japanese, Korean or Chinese (simplified). The Japanese, Korean and Chinese letters are from [Fusion Pixel Font](https://github.com/TakWolf/fusion-pixel-font) ([OFL](hd2d/menu_font_LICENSE.txt)) |
 | **Reset everything** | | Back to the defaults, including keys, effects and picture filters. Language and full screen stay as they are |
 
 ## Effects

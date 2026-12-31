@@ -12,6 +12,7 @@
 #include "hd2d/notice.h"
 #include "hd2d/settings.h"
 #include "hd2d/states.h"
+#include "hd2d/texts.h"
 extern "C" {
 #include "src/config.h"
 #include "src/features.h"
@@ -128,7 +129,7 @@ const PageOf kPage[kPages] = {
   { { "STEUERUNG", "CONTROLS" }, kMain, false, 5, { kToKeys, kToPad, kItems, kRumble, kBack } },
   { { "SPRACHE", "LANGUAGE" }, kMain, false, 3, { kGame, kLanguage, kBack } },
   { { "TASTEN", "KEYS" }, kControlPage, false, 13, {} },
-  { { "CONTROLLER", "CONTROLLER" }, kControlPage, false, 13, {} },
+  { { "CONTROLLER", "CONTROLLER" }, kControlPage, false, kPadControls + 1, {} },
   { { "UHR UND JAHRESZEITEN", "CLOCK AND SEASONS" }, kMain, false, 6, { kSeason, kYear, kDay, kHour, kClock, kBack } },
   { { "WETTER", "WEATHER" }, kMain, false, 11, { kSkyOn, kSkyOften, kSkyRain, kSkyDark, kSkyWind, kSkyLightning, kSkyThunder, kSkySound, kSkyPuddles, kSkyNow, kBack } },
   { { "BODEN, LINK", "GROUND, LINK" }, kMain, true, 5, { kFigure, kLawn, kSand, kTracks, kBack } },
@@ -170,7 +171,10 @@ const char *const kControls[13][2] = {
   { "A (HEBEN, LAUFEN)", "A (LIFT, DASH)" }, { "B (SCHWERT)", "B (SWORD)" }, { "X (LANDKARTE)", "X (WORLD MAP)" }, { "Y (ITEM)", "Y (ITEM)" }, { "L (ITEM ZUR]CK)", "L (ITEM BEFORE)" }, { "R (ITEM VOR)", "R (NEXT ITEM)" },
   { "ZUR]CK", "BACK" },
 };
-const char *T(const char *de, const char *en) { return g_hd2d_prefs.german ? de : en; }
+const char *const kBesides[kPadControls - 12][2] = { { "SCHNELL SPEICHERN", "QUICK SAVE" }, { "SCHNELL LADEN", "QUICK LOAD" }, { "SPIEL NEU STARTEN", "RESET GAME" } };
+int BindRows() { return g_page == kPadList ? (int)kPadControls : 12; }  // below them: back
+const char *T(const char *de, const char *en) { return Hd2d_T(de, en); }
+const char *Say(const char *const two[2]) { return two[0] ? T(two[0], two[1]) : ""; }  // of a pair in a table
 
 void Capitals(const char *c, char *to, size_t size) {  // as the letters of the menu have them
   size_t n = 0;
@@ -179,7 +183,9 @@ void Capitals(const char *c, char *to, size_t size) {  // as the letters of the 
     if (u == 0xc3) {  // the three letters with dots
       u = (unsigned char)*++c;
       if (!u) break;
-      u = u == 0xa4 || u == 0x84 ? '[' : u == 0xb6 || u == 0x96 ? '\\' : u == 0xbc || u == 0x9c ? ']' : '?';
+      const char dots = u == 0xa4 || u == 0x84 ? '[' : u == 0xb6 || u == 0x96 ? '\\' : u == 0xbc || u == 0x9c ? ']' : 0;
+      if (dots) u = dots;
+      else if (n + 2 < size) to[n++] = (char)0xc3;
     }
     to[n++] = u >= 'a' && u <= 'z' ? u - 32 : u;
   }
@@ -289,15 +295,15 @@ void Change(int item, int by) {  // by 0: the main button
   case kRumble: flip(p.rumble); break;
   case kItems: flip(p.item_switch), ApplyItems(); break;
   case kGame: Hd2dLanguage_Step(by); return;
-  case kLanguage: flip(p.german); break;
+  case kLanguage: step(p.menu_language, kMenu_Count); break;
   case kDefaults: {
     if (by) return;
-    const int german = p.german, full = p.fullscreen, game = p.game_language;
+    const int menu = p.menu_language, full = p.fullscreen, game = p.game_language;
     const bool music = p.own_music != 0;
     const int window = p.window_h;
     int figures[3];  // the other files keep theirs
     memcpy(figures, p.figure_of, sizeof(figures));
-    p = Hd2dPrefs{ 1, 1, 1, 1, 1, 1, full, 128, german, 100, 0, 0, 0, 0, {}, 0, 0, 0, 0, 1, 0, {}, 1, 2, 1, 1, 5, 4, game, 0, 1, 2, 0, 2, 1, 1, 1, 1, 1, 1, 1 };
+    p = Hd2dPrefs{ 1, 1, 1, 1, 1, 1, full, 128, menu, 100, 0, 0, 0, 0, {}, 0, 0, 0, 0, 1, 0, {}, 1, 2, 1, 1, 5, 4, game, 0, 1, 2, 0, 2, 1, 1, 1, 1, 1, 1, 1 };
     p.window_h = window;
     if (!music) SwitchMusic();
     memcpy(p.figure_of, figures, sizeof(figures)), *LinkFigures_Chosen() = 0, LinkFigures_Use(0);
@@ -311,7 +317,7 @@ void Change(int item, int by) {  // by 0: the main button
 // The figures are called like their files. Those that come with the game have German names.
 const char *FigureName(const char *file) {
   static const char *const kOurs[][2] = { { "Link-blond", "Link blond" }, { "Link-dunkelblond", "Link dark blond" }, { "Link-rotblond", "Link strawberry blond" }, { "Link-rotbraun", "Link auburn" } };
-  if (!g_hd2d_prefs.german) for (auto &n : kOurs) if (!strcmp(file, n[0])) return n[1];
+  for (auto &n : kOurs) if (!strcmp(file, n[0])) return Say(n);
   return file;
 }
 void ValueOf(int item, char *to, size_t size) {
@@ -349,9 +355,9 @@ void ValueOf(int item, char *to, size_t size) {
   case kGlow: text = Hd2d_IsOn(1) ? on : off; break;
   case kDay: text = hd2d::ClockMode() == 2 ? T("ECHTE UHRZEIT", "REAL TIME") : hd2d::ClockOn() ? on : off; break;
   case kSeason: {
-    const int now = hd2d::SeasonNow(), de = p.german ? 0 : 1;
-    if (p.season >= hd2d::kSeason_Date && now >= 0) { snprintf(to, size, "%s: %s", p.season == hd2d::kSeason_Date ? T("NACH DATUM", "BY DATE") : T("IM WECHSEL", "IN TURN"), kSeasonNames[now][de]); return; }
-    text = p.season ? kSeasonNames[(p.season - 1) & 3][de] : off;
+    const int now = hd2d::SeasonNow();
+    if (p.season >= hd2d::kSeason_Date && now >= 0) { snprintf(to, size, "%s: %s", p.season == hd2d::kSeason_Date ? T("NACH DATUM", "BY DATE") : T("IM WECHSEL", "IN TURN"), Say(kSeasonNames[now])); return; }
+    text = p.season ? Say(kSeasonNames[(p.season - 1) & 3]) : off;
     break;
   }
   case kYear:
@@ -375,7 +381,7 @@ void ValueOf(int item, char *to, size_t size) {
   case kTracks: text = p.tracks == 1 ? T("NUR IM SAND", "ONLY IN SAND") : p.tracks ? T("SAND UND GRAS", "SAND AND GRASS") : off; break;
   case kSeeLink: text = p.see_link ? on : off; break;
   case kFigure:
-    if (const char *name = LinkFigures_Name(LinkFigures_Find(*LinkFigures_Chosen()))) { Capitals(FigureName(name), to, std::min(size, (size_t)22)); return; }
+    if (const char *name = LinkFigures_Name(LinkFigures_Find(*LinkFigures_Chosen()))) { Capitals(FigureName(name), to, size); return; }
     text = LinkFigures_Count() > 1 ? "ORIGINAL" : T("KEINE DATEIEN", "NO FILES");
     break;
   case kHour: { const float h = hd2d::ClockHour(); snprintf(to, size, "%02d:%02d", (int)h % 24, (int)(h * 60) % 60); return; }
@@ -385,14 +391,14 @@ void ValueOf(int item, char *to, size_t size) {
   case kToTube: case kTube: text = p.tube == 1 ? T("FLACH", "FLAT") : p.tube == 2 ? T("GEW\\LBT", "CURVED") : p.tube ? T("STARK GEW\\LBT", "VERY CURVED") : off; break;
   case kTubeShape: text = !p.tube ? "-" : p.tube_old ? "4:3" : T("GANZES BILD", "WHOLE PICTURE"); break;
   case kTubeFine: text = !p.tube ? "-" : p.tube_fine ? T("FEIN", "FINE") : T("KR[FTIG", "STRONG"); break;
-  case kToTv: case kTv: text = p.tv ? kTvNames[p.tv][p.german ? 0 : 1] : off; break;
+  case kToTv: case kTv: text = p.tv ? Say(kTvNames[p.tv]) : off; break;
   case kVolume: snprintf(to, size, "%d%%", (p.volume * 100 + 64) / 128); return;
   case kPlaces: text = p.place_sound ? on : off; break;
   case kMusic: text = !MusicFiles() ? T("KEINE DATEIEN", "NO FILES") : p.own_music ? on : off; break;
   case kRumble: text = p.rumble ? on : off; break;
   case kItems: text = p.item_switch ? on : off; break;
   case kGame: text = Hd2dLanguage_Name(Hd2dLanguage_Now()); break;
-  case kLanguage: text = T("DEUTSCH", "ENGLISH"); break;
+  case kLanguage: text = Hd2dMenu_Name(p.menu_language); break;
   default: return;
   }
   snprintf(to, size, "%s", text);
@@ -410,16 +416,21 @@ extern "C" void Hd2dSettings_Load(void) {
   p.item_switch = (g_config.features0 & kFeatures0_SwitchLR) != 0;
   p.fullscreen = g_config.fullscreen != 0;
   SDL_Locale *l = SDL_GetPreferredLocales();
-  p.german = l && l->language && !strcmp(l->language, "de");
+  p.menu_language = Hd2dMenu_OfLocale(l ? l->language : nullptr);
   SDL_free(l);
-  if (getenv("HD2D_DEV") && !getenv("KEEPSETTINGS")) { p.german = 1, p.vsync = 0; return; }  // checks have nothing to do with what the player chose
+  if (getenv("HD2D_DEV") && !getenv("KEEPSETTINGS")) {
+    p.menu_language = getenv("MENU_LANGUAGE") ? atoi(getenv("MENU_LANGUAGE")) % kMenu_Count : kMenu_De, p.vsync = 0;
+    return;
+  }  // checks have nothing to do with what the player chose
   if (FILE *f = fopen(kFile, "r")) {
     char name[32];
     int v;
     while (fscanf(f, "%31s %d", name, &v) == 2) {
-      int *const at[] = { &p.camera, &p.soft, &p.rumble, &p.place_sound, &p.own_music, &p.item_switch, &p.fullscreen, &p.german };
-      const char *const names[] = { "camera", "soft", "rumble", "places", "music", "items", "fullscreen", "german" };
-      for (int i = 0; i < 8; i++) if (!strcmp(name, names[i])) *at[i] = v != 0;
+      int *const at[] = { &p.camera, &p.soft, &p.rumble, &p.place_sound, &p.own_music, &p.item_switch, &p.fullscreen };
+      const char *const names[] = { "camera", "soft", "rumble", "places", "music", "items", "fullscreen" };
+      for (int i = 0; i < 7; i++) if (!strcmp(name, names[i])) *at[i] = v != 0;
+      if (!strcmp(name, "german")) p.menu_language = v ? kMenu_De : kMenu_En;  // from when there were two
+      if (!strcmp(name, "menu_language")) p.menu_language = std::min(std::max(v, 0), kMenu_Count - 1);
       if (!strcmp(name, "fullscreen")) p.fullscreen = std::min(std::max(v, 0), kScreens - 1);
       if (!strcmp(name, "window")) p.window_h = std::min(std::max(v, 0), 4320);
       if (!strcmp(name, "volume")) p.volume = std::min(std::max(v, 0), 128);
@@ -459,7 +470,7 @@ extern "C" void Hd2dSettings_Load(void) {
       if (!strcmp(name, "fps")) SetPicture(3, v != 0);
       int k;
       if (sscanf(name, "key%d", &k) == 1 && k >= 0 && k < 12) SetControlKey(k, v);
-      if (sscanf(name, "pad%d", &k) == 1 && k >= 0 && k < 12) SetControlButton(k, v);
+      if (sscanf(name, "pad%d", &k) == 1 && k >= 0 && k < kPadControls) SetControlButton(k, v);
     }
     fclose(f);
   }
@@ -491,7 +502,7 @@ extern "C" void Hd2dSettings_Save(void) {
   if (!f) return;
   const Hd2dPrefs &p = g_hd2d_prefs;
   fprintf(f, "view %d\nfilters %d\neffects %d\nfps %d\n", Hd2d_IsOn(0), Hd2d_IsOn(1), Hd2d_IsOn(2), Hd2d_IsOn(3));
-  fprintf(f, "camera %d\nsoft %d\nrumble %d\nplaces %d\nmusic %d\nitems %d\nfullscreen %d\ngerman %d\nvolume %d\nsharp %d\n", p.camera, p.soft, p.rumble, p.place_sound, p.own_music, p.item_switch, p.fullscreen, p.german, p.volume, p.sharp);
+  fprintf(f, "camera %d\nsoft %d\nrumble %d\nplaces %d\nmusic %d\nitems %d\nfullscreen %d\nmenu_language %d\nvolume %d\nsharp %d\n", p.camera, p.soft, p.rumble, p.place_sound, p.own_music, p.item_switch, p.fullscreen, p.menu_language, p.volume, p.sharp);
   fprintf(f, "window %d\n", p.window_h);
   fprintf(f, "refine %d\ntv %d\nscan %d\ngrey %d\ntube %d\ntube_old %d\ntube_fine %d\n", p.refine, p.tv, p.scan, p.grey, p.tube, p.tube_old, p.tube_fine);
   fprintf(f, "footprints %d\nshortgrass %d\nsandpaths %d\nclock %d\nseason %d\nyear %d\n", p.tracks, p.lawn, p.sand, p.clock, p.season, p.year);
@@ -505,7 +516,7 @@ extern "C" void Hd2dSettings_Save(void) {
   if (p.game_language >= 0) fprintf(f, "game_language %d\n", p.game_language);
   for (int i = 0; i < 5; i++) fprintf(f, "tune%d %d\n", i, p.tune[i]);
   for (int i = 0; i < 12; i++) if (ControlKeyChanged(i)) fprintf(f, "key%d %d\n", i, GetControlKey(i));
-  for (int i = 0; i < 12; i++) if (ControlButtonChanged(i)) fprintf(f, "pad%d %d\n", i, GetControlButton(i));
+  for (int i = 0; i < kPadControls; i++) if (ControlButtonChanged(i)) fprintf(f, "pad%d %d\n", i, GetControlButton(i));
   fclose(f);
 }
 
@@ -521,6 +532,7 @@ extern "C" bool Hd2dSettings_Open(void) {
 extern "C" bool Hd2dSettings_WantsButton(void) { return g_open && g_page == kPadList && g_wait >= 0; }
 extern "C" void Hd2dSettings_Button(int button) {
   if (button == kGamepadBtn_L3 || button == kGamepadBtn_Guide) { g_wait = -1, g_taken = 0; return; }  // these leave it as it is
+  if (g_wait >= 12 && GetControlButton(g_wait) == button) button = -1;  // its own button once more: free again
   g_taken = !SetControlButton(g_wait, button);
   if (!g_taken) g_wait = -1, Hd2dSettings_Save();
 }
@@ -566,7 +578,7 @@ extern "C" void Hd2dSettings_Key(int key, int cmd) {
     if (!Binding()) Change(page.item[g_row], is(SDLK_LEFT, 2) ? -1 : 1);
   } else if (is(SDLK_RETURN, 5) || (cmd && c == 6) || key == SDLK_KP_ENTER || key == SDLK_SPACE) {
     if (!Binding()) Change(page.item[g_row], 0);
-    else if (g_row == 12) Back();
+    else if (g_row == BindRows()) Back();
     else if (g_page == kPadList || key) g_wait = g_row;
   }
 }
@@ -583,18 +595,17 @@ extern "C" void Hd2dSettings_Draw(unsigned *pixels, int width, int height, int r
         if (!corner) pixels[(y0 + y) * width + x0 + x] = rim ? gold : dark;
       }
   };
-  const int tongue = g_hd2d_prefs.german ? 0 : 1;
   const PageOf &page = kPage[g_page];
   if (Slots()) {  // the chosen slot large, all ten below it
     const int w = 252, h = 216, x0 = (width - w) / 2, y0 = (height - h) / 2;
     frame(x0, y0, w, h, 14);
-    auto middle = [&](int x, int y, const char *text, unsigned ink) { hd2d::Text(pixels, width, x - (int)strlen(text) * 3, y, text, ink); };
+    auto middle = [&](int x, int y, const char *text, unsigned ink) { hd2d::Text(pixels, width, x - hd2d::TextWidth(text) / 2, y, text, ink); };
     auto box = [&](int x, int y, int bw, int bh, unsigned rim) {  // a frame around a place for a picture
       for (int v = -1; v <= bh; v++)
         for (int u = -1; u <= bw; u++) pixels[(y + v) * width + x + u] = u < 0 || v < 0 || u == bw || v == bh ? rim : colour(0, 0, 0);
     };
-    middle(x0 + w / 2, y0 + 4, page.title[tongue], bright);
-    char when[24], line[48];
+    middle(x0 + w / 2, y0 + 4, Say(page.title), bright);
+    char when[24], line[128];
     const bool used = Hd2dStates_Time(g_row, when, sizeof(when));
     const int bx = x0 + (w - 160) / 2, by = y0 + 19;
     box(bx, by, 160, 90, gold);
@@ -623,12 +634,12 @@ extern "C" void Hd2dSettings_Draw(unsigned *pixels, int width, int height, int r
     const bool wall = here_item == kWallAngle, slides = here_item == kAngle || wall;
     const int w = 184, h = slides ? 27 : 17, x0 = (width - w) / 2, y0 = above ? 4 : height - h - 4, most = wall ? kHd2dWall_Most - kHd2dWall_Least : kHd2dAngle_Most - kHd2dAngle_Least, at = wall ? most - g_hd2d_prefs.wall_less : kHd2dAngle_Usual + g_hd2d_prefs.angle - kHd2dAngle_Least;
     frame(x0, y0, w, h, 0);
-    char value[40], name[40];
+    char value[96], name[96];
     ValueOf(here_item, value, sizeof(value));
-    snprintf(name, sizeof(name), "%s", kEntries[here_item].name[tongue]);
+    snprintf(name, sizeof(name), "%s", Say(kEntries[here_item].name));
     if (char *dots = strstr(name, "...")) *dots = 0;
     hd2d::Text(pixels, width, x0 + 9, y0 + 5, name, white);
-    hd2d::Text(pixels, width, x0 + w - 9 - (int)strlen(value) * 6, y0 + 5, value, bright);
+    hd2d::Text(pixels, width, x0 + w - 9 - hd2d::TextWidth(value), y0 + 5, value, bright);
     if (!slides) return;
     const int long_ = w - 20, knob = at * (long_ - 4) / most, usual = wall ? long_ - 4 : (kHd2dAngle_Usual - kHd2dAngle_Least) * (long_ - 4) / most;
     for (int x = 0; x < long_; x++) for (int y = 18; y < 20; y++) pixels[(y0 + y) * width + x0 + 10 + x] = x < knob ? gold : bar;
@@ -640,37 +651,37 @@ extern "C" void Hd2dSettings_Draw(unsigned *pixels, int width, int height, int r
     const int count = page.count;
     const int w = 248, h = 60, x0 = (width - w) / 2, y0 = above ? 4 : height - h - 4;
     frame(x0, y0, w, h, 14);
-    hd2d::Text(pixels, width, x0 + (w - (int)strlen(page.title[tongue]) * 6) / 2, y0 + 4, page.title[tongue], bright);
+    hd2d::Text(pixels, width, x0 + (w - hd2d::TextWidth(Say(page.title))) / 2, y0 + 4, Say(page.title), bright);
     for (int x = 1; x < w - 1; x++) pixels[(y0 + 46) * width + x0 + x] = gold;
     for (int k = -1; k <= 1; k++) {
       const int i = page.item[(g_row + k + count) % count], y = y0 + 26 + k * 10;
-      char value[40], shown[48];
+      char value[96], shown[128];
       ValueOf(i, value, sizeof(value));
       if (!k) for (int v = -2; v < 9; v++) for (int x = 4; x < w - 4; x++) pixels[(y + v) * width + x0 + x] = bar;
       const bool opens = PageBehind(i) >= 0;
       snprintf(shown, sizeof(shown), !k && !opens && value[0] && strcmp(value, "-") ? "< %s >" : "%s", value);
-      hd2d::Text(pixels, width, x0 + 10, y, kEntries[i].name[tongue], Heading(i) ? gold : k ? grey : white);
-      hd2d::Text(pixels, width, x0 + w - 10 - (int)strlen(shown) * 6, y, shown, k ? grey : bright);
+      hd2d::Text(pixels, width, x0 + 10, y, Say(kEntries[i].name), Heading(i) ? gold : k ? grey : white);
+      hd2d::Text(pixels, width, x0 + w - 10 - hd2d::TextWidth(shown), y, shown, k ? grey : bright);
     }
     const char *does = Needs(here_item);
-    if (!does) does = PageBehind(here_item) >= 0 && here_item != kToTube && here_item != kToTv ? "" : kEntries[here_item].help[tongue];
-    hd2d::Text(pixels, width, x0 + (w - (int)strlen(does) * 6) / 2, y0 + 50, does, grey);
+    if (!does) does = PageBehind(here_item) >= 0 && here_item != kToTube && here_item != kToTv ? "" : Say(kEntries[here_item].help);
+    hd2d::Text(pixels, width, x0 + (w - hd2d::TextWidth(does)) / 2, y0 + 50, does, grey);
     return;
   }
   const bool keys = Binding(), pad = g_page == kPadList;
   const int rows = page.count, step = 10, w = 224, h = rows * step + 32, x0 = (width - w) / 2, y0 = g_page == kTimePage || g_page == kSkyPage ? height - h - 6 : (height - h) / 2;  // the seasons change behind it, Link stays in sight
   frame(x0, y0, w, h, 14);
-  hd2d::Text(pixels, width, x0 + (w - (int)strlen(page.title[tongue]) * 6) / 2, y0 + 4, page.title[tongue], bright);
+  hd2d::Text(pixels, width, x0 + (w - hd2d::TextWidth(Say(page.title))) / 2, y0 + 4, Say(page.title), bright);
   for (int i = 0; i < rows; i++) {
     const int y = y0 + 19 + i * step;
     const bool here = i == g_row;
-    char value[40] = "";
+    char value[96] = "";
     if (!keys) ValueOf(page.item[i], value, sizeof(value));
-    else if (i < 12) pad ? ButtonText(i, value, sizeof(value)) : KeyText(i, value, sizeof(value));
+    else if (i < BindRows()) pad ? ButtonText(i, value, sizeof(value)) : KeyText(i, value, sizeof(value));
     if (here) for (int k = -2; k < 9; k++) for (int x = 4; x < w - 4; x++) pixels[(y + k) * width + x0 + x] = bar;
     if (here && g_wait >= 0) snprintf(value, sizeof(value), "%s", g_taken ? T("SCHON BELEGT", "ALREADY USED") : pad ? T("KNOPF DR]CKEN", "PRESS A BUTTON") : T("TASTE DR]CKEN", "PRESS A KEY"));
-    hd2d::Text(pixels, width, x0 + 10, y, keys ? kControls[i][tongue] : kEntries[page.item[i]].name[tongue], here ? white : grey);
-    hd2d::Text(pixels, width, x0 + w - 10 - (int)strlen(value) * 6, y, value, here ? bright : grey);
+    hd2d::Text(pixels, width, x0 + 10, y, keys ? i >= BindRows() ? Say(kControls[12]) : i >= 12 ? Say(kBesides[i - 12]) : Say(kControls[i]) : Say(kEntries[page.item[i]].name), here ? white : grey);
+    hd2d::Text(pixels, width, x0 + w - 10 - hd2d::TextWidth(value), y, value, here ? bright : grey);
   }
   const char *told = Hd2d_TextShown(), *help = told;
   if (!help) {
@@ -680,5 +691,5 @@ extern "C" void Hd2dSettings_Draw(unsigned *pixels, int width, int height, int r
     else if (PageBehind(here_item) >= 0) help = T("ENTER: \\FFNEN   ESC: ZUR]CK", "ENTER: OPEN   ESC: BACK");
     else help = T("PFEILE: [NDERN   ESC: ZUR]CK", "ARROWS: CHANGE   ESC: BACK");
   }
-  hd2d::Text(pixels, width, x0 + (w - (int)strlen(help) * 6) / 2, y0 + h - 10, help, colour(0x80, 0x80, 0x90));
+  hd2d::Text(pixels, width, x0 + (w - hd2d::TextWidth(help)) / 2, y0 + h - 10, help, colour(0x80, 0x80, 0x90));
 }
