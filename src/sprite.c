@@ -1,6 +1,7 @@
 #include "hd2d/seamless.h"
 #include "hd2d/scene.h"
 #include "sprite.h"
+#include "hd_cheats.h"
 #include "dungeon.h"
 #include "hud.h"
 #include "load_gfx.h"
@@ -779,7 +780,7 @@ void SpriteModule_Burn(int k) {
 void Sprite_HitTimer31(int k) {
   if (sprite_type[k] != 0x7a || is_in_dark_world)
     return;
-  if (sprite_health[k] <= sprite_give_damage[k]) {
+  if (sprite_health[k] <= sprite_give_damage[k] || Cheats_OneHitKill() && sprite_give_damage[k]) {
     dialogue_message_index = 0x140;
     Sprite_ShowMessageMinimal();
   }
@@ -2420,6 +2421,9 @@ void Sprite_MiniMoldorm_Recoil(int k) {  // 86eec8
   }
 
   int t = sprite_health[k] - sprite_give_damage[k];
+  // cheat "Instant kill": a hit that deals damage kills
+  if (Cheats_OneHitKill() && sprite_give_damage[k])
+    t = 0;
   sprite_health[k] = t;
   sprite_give_damage[k] = 0;
   if (t > 0)

@@ -1,6 +1,7 @@
 #include "hd2d/seamless.h"
 #include "hd2d/scene.h"
 #include "zelda_rtl.h"
+#include "hd_cheats.h"
 #include "hud.h"
 #include "variables.h"
 #include "misc.h"
@@ -753,12 +754,14 @@ bool ZeldaRunFrame(int inputs) {
     EmuSyncMemoryRegion(&g_ram[kRam_CrystalRotateCounter], 1);
   }
 
+  Cheats_BeforeFrame();
   if (g_emu_runframe == NULL || enhanced_features0 != 0 || g_zenv.dialogue_flags) {
     // can't compare against real impl when running with extra features.
     ZeldaRunFrameInternal(inputs, run_what);
   } else {
     g_emu_runframe(inputs, run_what);
   }
+  Cheats_AfterFrame();
 
   LinkFigures_Frame();
   ZeldaPushApuState();

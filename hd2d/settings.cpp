@@ -20,7 +20,7 @@ extern "C" {
 #include "snes/ppu.h"
 }
 
-Hd2dPrefs g_hd2d_prefs = { 1, 1, 1, 1, 1, 1, 0, 128, 1, 100, 0, 0, 0, 0, {}, 0, 0, 0, 0, 1, 0, {}, 1, 2, 1, 1, 5, 4, -1, 0, 1, 2, 0, 2, 1, 1, 1, 1, 1, 1, 1 };
+Hd2dPrefs g_hd2d_prefs = { 1, 1, 1, 1, 1, 1, 0, 128, 1, 100, 0, 0, 0, 0, {}, 0, 0, 0, 0, 1, 0, {}, 1, 2, 1, 1, 5, 4, -1, 0, 1, 2, 0, 2, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 
 namespace {
 #if defined(__APPLE__) && !defined(TRY_BORDERLESS)
@@ -48,7 +48,10 @@ enum Item {
   kToTime, kToSky, kToWorld,
   kSeason, kYear, kClock,
   kSkyOn, kSkyOften, kSkyRain, kSkyDark, kSkyWind, kSkyLightning, kSkyThunder, kSkySound, kSkyPuddles, kSkyNow,
-  kLawn, kSand, kTracks, kFigure, kSeeLink, kItemCount
+  kLawn, kSand, kTracks, kFigure, kSeeLink,
+  // The cheats, all off to start
+  kToCheats, kCheatsLife, kCheatsOneHit, kCheatsMagic, kCheatsBombs, kCheatsArrows, kCheatsRupees, kCheatsClip, kCheatsKill, kCheatsRefill, kCheatsKey,
+  kItemCount
 };
 // [ \ ] stand for the three letters with dots. The second pair says in one line of at most 37 letters what it does.
 struct Entry { const char *name[3], *help[3]; };
@@ -107,13 +110,21 @@ const Entry kEntries[kItemCount] = {
   { { "FUSSSPUREN", "FOOTPRINTS", "HUELLAS" }, { "SPUREN IM SAND ODER AUCH IM GRAS", "TRACKS IN THE SAND OR IN GRASS TOO", "HUELLAS EN ARENA O TAMBIEN EN HIERBA" } },
   { { "LINK-FIGUR", "LOOK OF LINK", "ASPECTO DE LINK" }, { "GILT F]R DIESEN SPIELSTAND", "FOR THIS SAVED GAME", "PARA ESTA PARTIDA GUARDADA" } },
   { { "DURCHBLICK AUF LINK", "SEE LINK THROUGH THINGS", "VER A LINK A TRAVES" } },
+  { { "CHEATS...", "CHEATS...", "TRUCOS..." } },
+  { { "UNBEGRENZTE LEBEN", "UNLIMITED LIFE", "VIDA ILIMITADA" } }, { { "JEDER TREFFER TOTET", "ONE-HIT KILL", "MUERTE INSTANTANEA" } },
+  { { "UNBEGRENZTE MAGIE", "UNLIMITED MAGIC", "MAGIA ILIMITADA" } }, { { "UNBEGRENZTE BOMBEN", "UNLIMITED BOMBS", "BOMBAS ILIMITADAS" } },
+  { { "UNBEGRENZTE PFEILE", "UNLIMITED ARROWS", "FLECHAS ILIMITADAS" } }, { { "UNBEGRENZTE RUPEE", "UNLIMITED RUPEE", "RUPIAS ILIMITADAS" } },
+  { { "DURCH W[NDE GEHEN", "WALK THROUGH WALLS", "CRUZAR MUROS" }, { "MIT DER TASTE STRG+E", "WITH THE CTRL+E KEY", "CON LA TECLA CTRL+E" } },
+  { { "LINK T\\TEN", "KILL LINK", "MATAR A LINK" }, { "MIT DER TASTE STRG+K", "WITH THE CTRL+K KEY", "CON LA TECLA CTRL+K" } },
+  { { "AUFF]LLEN", "REFILL", "RELLENAR" }, { "HERZ, MAGIE, BOMBEN, PFEILE, RUPEE", "HEARTS, MAGIC, BOMBS, ARROWS, RUPEES", "VIDA, MAGIA, BOMBAS, FLECHAS, RUPIAS" } },
+  { { "SCHL]SSEL", "GIVE KEYS", "LLAVES" }, { "TASTE O GIBT EINEN", "THE O KEY GIVES A KEY", "LA TECLA O DA UNA LLAVE" } },
 };
 // The pages. A low one shows three lines at the edge of the picture, so that what changes stays in view.
-enum Page { kMain, kGraphics, kCameraPage, kEffectsPage, kFiltersPage, kTubePage, kTvPage, kSoundPage, kControlPage, kLanguagePage, kKeyList, kPadList, kTimePage, kSkyPage, kWorldPage, kPages };
+enum Page { kMain, kGraphics, kCameraPage, kEffectsPage, kFiltersPage, kTubePage, kTvPage, kSoundPage, kControlPage, kLanguagePage, kKeyList, kPadList, kTimePage, kSkyPage, kWorldPage, kCheatsPage, kPages };
 const char *const kSeasonNames[4][3] = { { "FR]HLING", "SPRING", "PRIMAVERA" }, { "SOMMER", "SUMMER", "VERANO" }, { "HERBST", "AUTUMN", "OTONO" }, { "WINTER", "WINTER", "INVIERNO" } };
 struct PageOf { const char *title[3]; int parent; bool low; int count; int item[24]; };
 const PageOf kPage[kPages] = {
-  { { "EINSTELLUNGEN", "SETTINGS", "AJUSTES" }, -1, false, 11, { kToFilters, kToTime, kToSky, kToWorld, kToGraphics, kToSound, kToControls, kToLanguage, kAchievements, kDefaults, kQuit } },
+  { { "EINSTELLUNGEN", "SETTINGS", "AJUSTES" }, -1, false, 12, { kToFilters, kToTime, kToSky, kToWorld, kToGraphics, kToSound, kToControls, kToLanguage, kAchievements, kToCheats, kDefaults, kQuit } },
   { { "GRAFIK", "GRAPHICS", "GRAFICOS" }, kMain, false, 11, { kView, kFull, kWindow, kVsync, kAspect, kHighRefresh, kSharp, kFps, kToCamera, kToEffects, kBack } },
   { { "KAMERA", "CAMERA", "CAMARA" }, kGraphics, false, 7, { kAngle, kWallAngle, kCamera, kSoft, kSeamless, kSeeLink, kBack } },
   { { "EFFEKTE", "EFFECTS", "EFECTOS" }, kGraphics, true, 20, { kAll, kGlow,
@@ -132,6 +143,7 @@ const PageOf kPage[kPages] = {
   { { "UHR UND JAHRESZEITEN", "CLOCK AND SEASONS", "RELOJ Y ESTACIONES" }, kMain, false, 6, { kSeason, kYear, kDay, kHour, kClock, kBack } },
   { { "WETTER", "WEATHER", "CLIMA" }, kMain, false, 11, { kSkyOn, kSkyOften, kSkyRain, kSkyDark, kSkyWind, kSkyLightning, kSkyThunder, kSkySound, kSkyPuddles, kSkyNow, kBack } },
   { { "BODEN, LINK", "GROUND, LINK", "SUELO, LINK" }, kMain, true, 5, { kFigure, kLawn, kSand, kTracks, kBack } },
+  { { "CHEATS", "CHEATS", "TRUCOS" }, kMain, false, 11, { kCheatsLife, kCheatsOneHit, kCheatsMagic, kCheatsBombs, kCheatsArrows, kCheatsRupees, kCheatsClip, kCheatsKill, kCheatsRefill, kCheatsKey, kBack } },
 };
 int PageBehind(int item) {  // the page this entry opens, or -1
   switch (item) {
@@ -292,6 +304,16 @@ void Change(int item, int by) {  // by 0: the main button
   case kItemOnX: flip(p.item_on_x); break;
   case kItemOnLR: flip(p.item_on_lr); break;
   case kExtendedInv: flip(p.extended_inventory), ApplyItems(); break;
+  case kCheatsLife: flip(p.cheat_life); break;
+  case kCheatsOneHit: flip(p.cheat_onehit); break;
+  case kCheatsMagic: flip(p.cheat_magic); break;
+  case kCheatsBombs: flip(p.cheat_bombs); break;
+  case kCheatsArrows: flip(p.cheat_arrows); break;
+  case kCheatsRupees: flip(p.cheat_rupees); break;
+  case kCheatsClip: flip(p.cheat_clip); break;
+  case kCheatsKill: flip(p.cheat_kill); break;
+  case kCheatsRefill: flip(p.cheat_refill); break;
+  case kCheatsKey: flip(p.cheat_key); break;
   case kGame: Hd2dLanguage_Step(by); return;
   case kLanguage: p.german = (p.german + (by < 0 ? 2 : 1)) % 3; break;
   case kAchievements: flip(p.achievements); break;
@@ -302,7 +324,7 @@ void Change(int item, int by) {  // by 0: the main button
     const int window = p.window_h;
     int figures[3];  // the other files keep theirs
     memcpy(figures, p.figure_of, sizeof(figures));
-    p = Hd2dPrefs{ 1, 1, 1, 1, 1, 1, full, 128, german, 100, 0, 0, 0, 0, {}, 0, 0, 0, 0, 1, 0, {}, 1, 2, 1, 1, 5, 4, game, 0, 1, 2, 0, 2, 1, 1, 1, 1, 1, 1, 1 };
+    p = Hd2dPrefs{ 1, 1, 1, 1, 1, 1, full, 128, german, 100, 0, 0, 0, 0, {}, 0, 0, 0, 0, 1, 0, {}, 1, 2, 1, 1, 5, 4, game, 0, 1, 2, 0, 2, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
     p.window_h = window;
     p.aspect = aspect;
     p.high_refresh = refresh;
@@ -405,6 +427,16 @@ void ValueOf(int item, char *to, size_t size) {
   case kItemOnX: text = p.item_on_x ? on : off; break;
   case kItemOnLR: text = p.item_on_lr ? on : off; break;
   case kExtendedInv: text = p.extended_inventory ? on : off; break;
+  case kCheatsLife: text = p.cheat_life ? on : off; break;
+  case kCheatsOneHit: text = p.cheat_onehit ? on : off; break;
+  case kCheatsMagic: text = p.cheat_magic ? on : off; break;
+  case kCheatsBombs: text = p.cheat_bombs ? on : off; break;
+  case kCheatsArrows: text = p.cheat_arrows ? on : off; break;
+  case kCheatsRupees: text = p.cheat_rupees ? on : off; break;
+  case kCheatsClip: text = p.cheat_clip ? on : off; break;
+  case kCheatsKill: text = p.cheat_kill ? on : off; break;
+  case kCheatsRefill: text = p.cheat_refill ? on : off; break;
+  case kCheatsKey: text = p.cheat_key ? on : off; break;
   case kGame: text = Hd2dLanguage_Name(Hd2dLanguage_Now()); break;
   case kLanguage: text = p.german == 1 ? "DEUTSCH" : p.german == 2 ? "ESPANOL" : "ENGLISH"; break;
   case kAchievements: text = p.achievements ? on : off; break;
@@ -443,6 +475,16 @@ extern "C" void Hd2dSettings_Load(void) {
       if (!strcmp(name, "items_x")) p.item_on_x = v != 0;
       if (!strcmp(name, "items_lr")) p.item_on_lr = v != 0;
       if (!strcmp(name, "extended_inventory")) p.extended_inventory = v != 0;
+      if (!strcmp(name, "cheat_life")) p.cheat_life = v != 0;
+      if (!strcmp(name, "cheat_onehit")) p.cheat_onehit = v != 0;
+      if (!strcmp(name, "cheat_magic")) p.cheat_magic = v != 0;
+      if (!strcmp(name, "cheat_bombs")) p.cheat_bombs = v != 0;
+      if (!strcmp(name, "cheat_arrows")) p.cheat_arrows = v != 0;
+      if (!strcmp(name, "cheat_rupees")) p.cheat_rupees = v != 0;
+      if (!strcmp(name, "cheat_clip")) p.cheat_clip = v != 0;
+      if (!strcmp(name, "cheat_kill")) p.cheat_kill = v != 0;
+      if (!strcmp(name, "cheat_refill")) p.cheat_refill = v != 0;
+      if (!strcmp(name, "cheat_key")) p.cheat_key = v != 0;
       if (!strcmp(name, "german") || !strcmp(name, "menu_language")) p.german = std::min(std::max(v, 0), 2);
       if (!strcmp(name, "fullscreen")) p.fullscreen = std::min(std::max(v, 0), kScreens - 1);
       if (!strcmp(name, "window")) p.window_h = std::min(std::max(v, 0), 4320);
@@ -542,6 +584,7 @@ extern "C" void Hd2dSettings_Save(void) {
   fprintf(f, "seelink %d\nfigure_new %d\nfigure_1 %d\nfigure_2 %d\nfigure_3 %d\n", p.see_link, p.figure, p.figure_of[0], p.figure_of[1], p.figure_of[2]);
   fprintf(f, "vsync %d\nseamless %d\naspect %d\nhigh_refresh %d\n", p.vsync, p.seamless, p.aspect, p.high_refresh);
   fprintf(f, "achievements %d\n", p.achievements);
+  fprintf(f, "cheat_life %d\ncheat_onehit %d\ncheat_magic %d\ncheat_bombs %d\ncheat_arrows %d\ncheat_rupees %d\ncheat_clip %d\ncheat_kill %d\ncheat_refill %d\ncheat_key %d\n", p.cheat_life, p.cheat_onehit, p.cheat_magic, p.cheat_bombs, p.cheat_arrows, p.cheat_rupees, p.cheat_clip, p.cheat_kill, p.cheat_refill, p.cheat_key);
   for (int i = 0; i < kHd2dFx_Count; i++) if (p.effects_off >> i & 1) fprintf(f, "%s 0\n", kEffectKeys[i]);
   if (p.game_language >= 0) fprintf(f, "game_language %d\n", p.game_language);
   for (int i = 0; i < 5; i++) fprintf(f, "tune%d %d\n", i, p.tune[i]);

@@ -47,6 +47,14 @@ typedef struct Hd2dPrefs {
   int high_refresh; // draw at the refresh rate of the screen above 60 Hz
   int item_on_x, item_on_lr; // the X key, and the L and R keys, can be given items in the item menu
   int extended_inventory;    // the inventory of 6 columns with 24 items, instead of the 5 of 20
+  // Cheats, all off to start (see hd_cheats.c): the key ones work only when on
+  int cheat_life;    // Link does not lose hearts
+  int cheat_onehit;  // any hit kills the enemy
+  int cheat_magic, cheat_bombs, cheat_arrows, cheat_rupees;  // always full
+  int cheat_clip;    // walk through walls (key Ctrl+E)
+  int cheat_kill;    // the Ctrl+K key kills Link
+  int cheat_refill;  // the W key fills hearts, magic, bombs, arrows and rupees
+  int cheat_key;     // the O key gives a key
 } Hd2dPrefs;
 enum { kHd2dAngle_Usual = 41, kHd2dAngle_Least = 40, kHd2dAngle_Most = 55 };
 enum { kHd2dWall_Least = 45, kHd2dWall_Most = 60 };

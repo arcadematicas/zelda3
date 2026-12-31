@@ -1,5 +1,6 @@
 #include "hd2d/scene.h"
 #include "overworld.h"
+#include "hd_cheats.h"
 #include "tile_detect.h"
 #include "hud.h"
 #include "load_gfx.h"
@@ -410,6 +411,8 @@ void MirrorWarp_BuildDewavingHDMATable() {  // 80ff2f
 void TakeDamageFromPit() {  // 81ffd9
   link_visibility_status = 12;
   submodule_index = player_is_indoors ? 20 : 42;
+  if (Cheats_InfiniteLife())
+    return;
   link_health_current -= 8;
   if (link_health_current >= 0xa8)
     link_health_current = 0;

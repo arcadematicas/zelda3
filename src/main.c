@@ -36,6 +36,7 @@
 #include "hd2d/figures.h"
 #include "hd2d/teleport.h"
 #include "hd_achievements.h"
+#include "hd_cheats.h"
 static SDL_GameController *g_gamepad;  // the last one that was plugged in
 
 static bool g_run_without_emu = 0;
@@ -855,10 +856,12 @@ static void HandleCommand_Locked(uint32 j, bool pressed) {
     SaveLoadSlot(kSaveLoad_Replay, 256 + j - kKeys_ReplayRef);
   } else {
     switch (j) {
-    case kKeys_CheatLife: PatchCommand('w'); break;
-    case kKeys_CheatEquipment: PatchCommand('W'); break;
-    case kKeys_CheatKeys: PatchCommand('o'); break;
-    case kKeys_CheatWalkThroughWalls: PatchCommand('E'); break;
+    // cheats: the keys work only when turned on in the settings menu
+    case kKeys_CheatLife: if (g_hd2d_prefs.cheat_refill) PatchCommand('w'); break;
+    case kKeys_CheatEquipment: if (g_hd2d_prefs.cheat_refill) PatchCommand('W'); break;
+    case kKeys_CheatKeys: if (g_hd2d_prefs.cheat_key) PatchCommand('o'); break;
+    case kKeys_CheatWalkThroughWalls: if (g_hd2d_prefs.cheat_clip) PatchCommand('E'); break;
+    case kKeys_CheatKillLink: Cheats_RequestKill(); break;
     case kKeys_ClearKeyLog: PatchCommand('k'); break;
     case kKeys_StopReplay: PatchCommand('l'); break;
     case kKeys_Settings: Hd2dSettings_Ask(); break;

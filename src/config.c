@@ -41,8 +41,8 @@ static const uint16 kDefaultKbdControls[kKeys_Total] = {
   N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N,
   // Replay Ref State
   N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N,
-  // CheatLife, CheatKeys, CheatEquipment, CheatWalkThroughWalls
-  _(SDLK_w), _(SDLK_o), S(SDLK_w), C(SDLK_e),
+  // CheatLife, CheatKeys, CheatEquipment, CheatWalkThroughWalls, CheatKillLink
+  _(SDLK_w), _(SDLK_o), S(SDLK_w), C(SDLK_e), C(SDLK_k),
   // ClearKeyLog, StopReplay, Fullscreen, Reset, Pause, PauseDimmed, Turbo, ReplayTurbo, WindowBigger, WindowSmaller, DisplayPerf, ToggleRenderer
   _(SDLK_k), _(SDLK_l), A(SDLK_RETURN), C(SDLK_r), S(SDLK_p), _(SDLK_p), _(SDLK_TAB), _(SDLK_t), N, N, _(SDLK_f), _(SDLK_r),
   // VolumeUp, VolumeDown, ToggleHd2d, ToggleHd2dFilters, ToggleHd2dEffects
@@ -64,7 +64,7 @@ typedef struct KeyNameId {
 static const KeyNameId kKeyNameId[] = {
   {"Null", kKeys_Null, 65535},
   M(Controls), M(Load), M(Save), M(Replay), M(LoadRef), M(ReplayRef),
-  S(CheatLife), S(CheatKeys), S(CheatEquipment), S(CheatWalkThroughWalls),
+  S(CheatLife), S(CheatKeys), S(CheatEquipment), S(CheatWalkThroughWalls), S(CheatKillLink),
   S(ClearKeyLog), S(StopReplay), S(Fullscreen), S(Reset),
   S(Pause), S(PauseDimmed), S(Turbo), S(ReplayTurbo), S(WindowBigger), S(WindowSmaller), S(VolumeUp), S(VolumeDown), S(DisplayPerf), S(ToggleRenderer), S(ToggleHd2d), S(ToggleHd2dFilters), S(ToggleHd2dEffects), S(Settings),
 };

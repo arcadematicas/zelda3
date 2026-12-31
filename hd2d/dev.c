@@ -24,6 +24,8 @@
 #include "src/audio.h"
 extern int16 g_dsp_effects[534 * 2];
 #include "src/config.h"
+#include "src/variables.h"
+#include "src/hd_cheats.h"
 #include "hd2d/hd2d.h"
 #include "hd2d/scene.h"
 #include "hd2d/seamless.h"
@@ -651,6 +653,55 @@ void Hd2dDev_PressKeys(const char *script) {
 int Hd2dDev_Main(int argc, char **argv) {
   SDL_setenv("HD2D_DEV", "1", 1);  // always the same time of day, unless TIME=<hour>
   const char *mode = argc ? argv[0] : "";
+  if (!strcmp(mode, "cheats") && argc == 1) {  // the cheats follow the prefs, and nothing else
+    int bad = 0;
+    printf("loaded: life %d onehit %d magic %d bombs %d arrows %d rupees %d clip %d kill %d refill %d key %d\n",
+      g_hd2d_prefs.cheat_life, g_hd2d_prefs.cheat_onehit, g_hd2d_prefs.cheat_magic, g_hd2d_prefs.cheat_bombs, g_hd2d_prefs.cheat_arrows, g_hd2d_prefs.cheat_rupees, g_hd2d_prefs.cheat_clip, g_hd2d_prefs.cheat_kill, g_hd2d_prefs.cheat_refill, g_hd2d_prefs.cheat_key);
+    // the getters follow the prefs
+    g_hd2d_prefs.cheat_life = g_hd2d_prefs.cheat_onehit = 0;
+    if (Cheats_InfiniteLife() || Cheats_OneHitKill()) bad |= 1, printf("FAIL: getters on with the prefs off\n");
+    g_hd2d_prefs.cheat_life = g_hd2d_prefs.cheat_onehit = 1;
+    if (!Cheats_InfiniteLife() || !Cheats_OneHitKill()) bad |= 2, printf("FAIL: getters off with the prefs on\n");
+    // the resources with the cheat come back at the end of the frame
+    main_module_index = 7;  // the game runs: the cheats count
+    link_magic_power = 10;
+    Cheats_BeforeFrame();
+    link_magic_power = 3;  // the frame used magic
+    g_hd2d_prefs.cheat_magic = 0;
+    Cheats_AfterFrame();
+    if (link_magic_power != 3) bad |= 4, printf("FAIL: magic came back with the cheat off\n");
+    g_hd2d_prefs.cheat_magic = 1;
+    link_magic_power = 10;  // the start of a frame again
+    Cheats_BeforeFrame();
+    link_magic_power = 3;  // the frame used magic
+    Cheats_AfterFrame();
+    if (link_magic_power != 10) bad |= 8, printf("FAIL: magic did not come back (%d)\n", link_magic_power);
+    // walk through walls off: it does not stay on from a quick save of before
+    g_hd2d_prefs.cheat_clip = 0, cheatWalkThroughWalls = 1;
+    Cheats_AfterFrame();
+    if (cheatWalkThroughWalls != 0) bad |= 16, printf("FAIL: clip stayed on with the cheat off\n");
+    g_hd2d_prefs.cheat_clip = 1, cheatWalkThroughWalls = 1;
+    Cheats_AfterFrame();
+    if (cheatWalkThroughWalls != 1) bad |= 32, printf("FAIL: clip did not stay on with the cheat on\n");
+    // kill Link: once, and only in the game
+    g_hd2d_prefs.cheat_kill = 1, link_health_current = 4;
+    Cheats_RequestKill();
+    if (!Cheats_TakeKill()) bad |= 64, printf("FAIL: the kill did not arrive\n");
+    if (Cheats_TakeKill()) bad |= 128, printf("FAIL: the kill arrived twice\n");
+    g_hd2d_prefs.cheat_kill = 0;
+    Cheats_RequestKill();
+    if (Cheats_TakeKill()) bad |= 256, printf("FAIL: the kill arrived with the cheat off\n");
+    main_module_index = 0;  // outside the game: nothing is asked
+    g_hd2d_prefs.cheat_kill = 1, link_health_current = 4;
+    Cheats_RequestKill();
+    if (Cheats_TakeKill()) bad |= 512, printf("FAIL: the kill arrived outside the game\n");
+    // without hearts, nothing to kill
+    main_module_index = 7, g_hd2d_prefs.cheat_kill = 1, link_health_current = 0;
+    Cheats_RequestKill();
+    if (Cheats_TakeKill()) bad |= 1024, printf("FAIL: the kill arrived without hearts\n");
+    printf(bad ? "cheats FAIL %d\n" : "cheats ok\n", bad);
+    return bad ? 1 : 0;
+  }
   if (!strcmp(mode, "scan") && argc == 5) {
     int frames = atoi(argv[2]), every = atoi(argv[3]), last = -1;
     char name[1024];
