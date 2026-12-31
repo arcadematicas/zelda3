@@ -299,3 +299,70 @@ mazmorras/mundo (Fase 3) o piezas del renderer 2D.
   a 6 columnas (ghost19880)»).
 - Push: `git push fork hd2d-merge` → `68d62ab..21afcb5` a
   `https://github.com/arcadematicas/zelda3.git` (sin force).
+
+### Fase 1 — avance (rewind + cheats)
+
+Cierre de la Fase 1 en la fusión: el rewind y los 10 cheats de
+ghost19880/zelda3, portados a `~/zelda3-hd2d` (rama `hd2d-merge`).
+
+El rewind, como en los emuladores: con la tecla sostenida el juego va un
+frame de vuelta por cada frame mostrado (tiempo real hacia atrás,
+granularidad 1), hasta el último minuto (`kRewindFrames = 60*60`, límite
+`kRewindMaxBytes = 256 MiB`); al soltarla, el juego continúa desde allí.
+Cada frame se guarda y solo se retienen los bytes cambiados desde el
+frame anterior con sus valores viejos (parches incrementales
+`Rewind_MakePatch/ApplyPatch/PutVl/GetVl`, portados de ghost: solo
+dependen de ByteArray). El primer step es un resync (carga el frame
+anterior y reproduce el actual con sus teclas: el emu queda donde
+estaba) y cada step posterior va un frame atrás. Solo va atrás el estado
+de la SNES (`SaveSnesState`, como un quick save): las pictures del
+renderer HD-2D se tiran y crecen desde el estado cargado
+(`Hd2dFar_Forget`, `Seamless_Forget`, `LinkFigures_Again`), como al
+cargar un estado guardado. Los cheats son los 10 de ghost como página
+«TRUCOS» del menú HD-2D, con prefs `cheat_*` en `Hd2dPrefs`
+(`saves/hd2d_settings.txt`), todas apagadas por defecto.
+
+#### Decisiones
+
+| Pieza | Decisión | Motivo |
+|---|---|---|
+| Estáticos de `RewindIO` de ghost | **Excluir** | `g_first_pushable_block`, `g_lamp_cone_idx`, `g_barrier_*`, `g_dw_lightning`, `g_seam_*`, `g_boom_*`, `GbaLightning` no existen en este árbol (base distinta, sin ningún `RewindIO`); el snapshot cubre solo el estado SNES. |
+| Estado HD 2D y sonido al revés | Excluir | `HdState_IO`, `HdAnim`, `HdView`, `HdFx`, `ReverseAudio`, `HdMenu_RewindFrame`, `g_hd_loaded_room`, `UpdateSideSpace`, `g_rewind_frame` no existen aquí; el estado HD-2D se reconstruye por step como al cargar un estado. Limitación documentada en el commit. |
+| Binding del rewind | `kKeys_Rewind`, tecla por defecto `'q'` (libre aquí) vía nueva `Config_GetKeyForCmd` (primera tecla activa de un comando) | En HD-2D el pad no tiene botón para el rewind (`RemapSdlButton` mapea los shoulders a L1/R1): solo tecla, paridad con «no pad button» de ghost; limitación documentada. |
+| `Rewind_Record()` | Dentro de la región con mutex de audio ya sostenida, tras `ZeldaRunFrame` en los dos paths del bucle (HighRefresh y normal), gateado con `RewindBound()` | Como ghost; se descarta el buffer si el juego no ha arrancado (`animated_tile_data_src == 0`) o hay replay (`state_recorder.replay_mode`). |
+| Mutex del hold | `SDL_LockMutex(g_audio_mutex)` alrededor de `Rewind_Step()` por step y de `Rewind_End()` por frame sin hold | Estructura de timing de ghost (`main.c` 1105-1127, sin `ReverseAudio` ni `frameCtr++`); los `ZeldaApuLock()` internos quedan anidados = no-op EDEADLK, patrón existente en Linux. |
+| `Rewind_Clear()` | `ZeldaReset` (primera línea), `LoadSnesState` (primera línea) y rama `'k'` de `PatchCommand` (antes de `StateRecorder_ClearKeyLog`) | Los frames guardados son del juego viejo / del keylog viejo. |
+| Semántica de steps | Portar fiel el off-by-one de ghost (el primer step es resync; el registro pushado en `Record(N)` lleva el keylog de `Record(N-1)`) | Verificado contra el código de ghost; el test dev lo confirma byte a byte. |
+| Cheats | Módulo nuevo `src/hd_cheats.c/h` que lee `g_hd2d_prefs` en vez de `g_config.cheats`; teclas gateadas con prefs; nueva tecla `kKeys_CheatKillLink` = Ctrl+K → `Cheats_RequestKill()` | Sin arrastrar el renderer 2D de ghost ni `hd_menu`; diffs mínimos adaptados al estilo HD-2D; `Cheats_BeforeFrame/AfterFrame` en `ZeldaRunFrame`. |
+| Exposiciones para el módulo | `saveFunc/loadFunc/LoadFuncState`, `SaveSnesState`, `InternalSaveLoad`, `EmuSynchronizeWholeState` y `StateRecorder` (`state_recorder` pasa a no-static) en `zelda_rtl.h` | El rewind de ghost vive en el mismo TU que el estado; aquí `hd_rewind.c` es un módulo separado. Su estático homónimo de `zelda_cpu_infra.c` pasa a `EmuSyncAll` (colisión de nombre, sin efecto externo). |
+
+#### Cambios en `~/zelda3-hd2d` (rama `hd2d-merge`)
+
+Cheats (`5e6799c`, 12 ficheros, +231/−14):
+
+- `src/hd_cheats.c/h` nuevos (portado de ghost, adaptado a `g_hd2d_prefs`).
+- `src/config.h/c`: `kKeys_CheatKillLink` (Ctrl+K).
+- `src/main.c`: gates de las teclas con prefs y el caso de la tecla nueva en `HandleCommand_Locked`.
+- `src/player.c` (`Link_ControlHandler` kill/vida infinita, `DungeonPitDoDamage`), `src/overworld.c` (`TakeDamageFromPit`), `src/sprite.c` (`Sprite_HitTimer31`, `Sprite_GiveDamage`): hooks.
+- `src/zelda_rtl.c`: `Cheats_BeforeFrame/AfterFrame` en `ZeldaRunFrame`.
+- `hd2d/settings.h/cpp`: 10 prefs `cheat_*` + página «TRUCOS» (11 kEntries).
+- `hd2d/dev.c`: modo `cheats`.
+
+Rewind (`43bb735`, 9 ficheros, +417/−29):
+
+- `src/hd_rewind.c/h` nuevos: el módulo (ring de 60*60 frames, límite 256 MiB, parches incrementales).
+- `src/zelda_rtl.h/c`: exposiciones nuevas y `Rewind_Clear()` en los tres puntos.
+- `src/config.h/c`: `kKeys_Rewind`, tecla default `'q'`, `Config_GetKeyForCmd`.
+- `src/main.c`: `g_rewind_held`, `RewindBound()`, bloque hold (hasta 3 steps por frame mostrado) y `Rewind_Record()` tras `ZeldaRunFrame` en los dos paths.
+- `src/zelda_cpu_infra.c`: estático `EmuSynchronizeWholeState` → `EmuSyncAll`.
+- `hd2d/dev.c`: modo `rewind <frames> <steps>`.
+
+#### Verificación, commits y push
+
+- `make -j4`: **OK** con `-Werror` (los dos commits).
+- Smoke: `SDL_AUDIODRIVER=dummy xvfb-run -a timeout 12 ./zelda3` → **EXIT=124** y `HdAchievements: 109 definiciones, 109 activadas, 0 ya desbloqueadas`.
+- Cheats: `./zelda3 --hd2d-dev cheats` → «cheats ok» (getters con las prefs, magia restaurada con cheat on y no con cheat off, cleanup de passa-muri, `RequestKill/TakeKill` una sola vez y solo en módulos 7/9/14, nunca con hearts 0); roundtrip de prefs verificado con `KEEPSETTINGS=1` (Load parsea las 10 líneas y Save las escribe), `saves/hd2d_settings.txt` restaurado después (no tracked).
+- Rewind: `./zelda3 --hd2d-dev rewind 3 2` (con `frames == steps+1` se verifica además el agotamiento: sin nada más atrás, `Rewind_Step` devuelve false), `rewind 5 3` y `rewind 4 1` → «rewind ok»: replay de la ref 0 hasta el gameplay, se corta el replay (`StateRecorder_StopReplay`), 10 frames de asentarse, se graban los frames y se compara **byte a byte** el estado SNES tras volver con el estado esperado (`SaveSnesState` de ambos; la primera diferencia se imprime si la hay).
+- Nota de proceso: el primer intento del commit de cheats (`854136c`) normalizó 6 ficheros CRLF a LF y contaminó el diff; se descartó con `git reset HEAD~1` y se rehízo como `5e6799c` respetando los line-endings de cada fichero (los edit scripts son line-ending aware con asserts de unicidad).
+- Commits: `5e6799c5834fe9e4d04f88d9259170383ab5470e` («Fase 1: los 10 cheats de ghost19880 como opciones del menu HD-2D») y `43bb7359831514780f54f05f6e04b96f40f463af` («Fase 1: el rewind de ghost19880 (un minuto de frames, tecla Q)»).
+- Push: `git push fork hd2d-merge` → `21afcb5..43bb735` a `https://github.com/arcadematicas/zelda3.git` (sin force).
