@@ -199,6 +199,9 @@ private:
 
   int yard_ = -1;  // a cell of plain wall in the yard of the desert palace, -1: not on this map
   int I(int x, int y) const { return y * w_ + x; }
+  bool FitsModel(int x, int y, int w, int h) const {
+    return x >= 0 && y >= 0 && w > 0 && h > 0 && w <= w_ - x && h <= h_ - y;
+  }
   // The wall at the back of that yard and the two along the way out of it: only drawn from above, without a front.
   bool YardBack(int i) const {
     if (yard_ < 0 || from_[i] < 0) return false;
