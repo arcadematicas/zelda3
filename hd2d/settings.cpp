@@ -36,7 +36,7 @@ int g_row, g_page, g_wait = -1, g_taken;   // g_wait: the control that gets a ne
 // Everything the menu can show. kPart and kTune are the first of a run.
 enum Item {
   kToGraphics, kToSound, kToControls, kToLanguage, kDefaults, kQuit, kBack,
-  kView, kFull, kWindow, kVsync, kSharp, kFps, kToCamera, kToEffects, kToFilters,
+  kView, kFull, kWindow, kVsync, kAspect, kSharp, kFps, kToCamera, kToEffects, kToFilters,
   kAngle, kWallAngle, kCamera, kSoft, kSeamless,
   kAll, kGlow, kDay, kHour, kHeadLight, kHeadWeather, kHeadWorld, kHeadFight, kAllParts,
   kPart, kRefine = kPart + kHd2dFx_Count, kScan, kGrey, kToTube, kToTv, kFilterReset,
@@ -55,7 +55,9 @@ struct Entry { const char *name[3], *help[3]; };
 const Entry kEntries[kItemCount] = {
   { { "GRAFIK...", "GRAPHICS...", "GRAFICOS..." } }, { { "TON...", "SOUND...", "SONIDO..." } }, { { "STEUERUNG...", "CONTROLS...", "CONTROLES..." } }, { { "SPRACHE...", "LANGUAGE...", "IDIOMA..." } },
   { { "ALLES ZUR]CKSETZEN", "RESET EVERYTHING", "RESTABLECER TODO" } }, { { "ZUR]CK ZUM SPIEL", "BACK TO THE GAME", "VOLVER AL JUEGO" } }, { { "ZUR]CK", "BACK", "ATRAS" }, { "EINE SEITE ZUR]CK", "ONE PAGE BACK", "UNA PAGINA ATRAS" } },
-  { { "3D-ANSICHT", "3D VIEW", "VISTA 3D" } }, { { "VOLLBILD", "FULL SCREEN", "PANTALLA COMPLETA" } }, { { "FENSTERGR\\SSE", "WINDOW SIZE", "TAMANO DE VENTANA" }, { "GR\\SSE DES FENSTERS IN PIXELN", "SIZE OF THE WINDOW IN PIXELS", "TAMANO DE LA VENTANA EN PIXELES" } }, { { "VSYNC", "VSYNC", "VSYNC" } }, { { "3D-AUFL\\SUNG", "3D RESOLUTION", "RESOLUCION 3D" } }, { { "BILDRATE ZEIGEN", "SHOW FRAME RATE", "MOSTRAR FPS" } },
+  { { "3D-ANSICHT", "3D VIEW", "VISTA 3D" } }, { { "VOLLBILD", "FULL SCREEN", "PANTALLA COMPLETA" } }, { { "FENSTERGR\\SSE", "WINDOW SIZE", "TAMANO DE VENTANA" }, { "GR\\SSE DES FENSTERS IN PIXELN", "SIZE OF THE WINDOW IN PIXELS", "TAMANO DE LA VENTANA EN PIXELES" } }, { { "VSYNC", "VSYNC", "VSYNC" } },
+  { { "SEITENVERH[LTNIS", "ASPECT RATIO", "RELACION DE ASPECTO" }, { "4:3, 16:9, 16:10 ODER 18:9", "4:3, 16:9, 16:10 OR 18:9", "4:3, 16:9, 16:10 O 18:9" } },
+  { { "3D-AUFL\\SUNG", "3D RESOLUTION", "RESOLUCION 3D" } }, { { "BILDRATE ZEIGEN", "SHOW FRAME RATE", "MOSTRAR FPS" } },
   { { "KAMERA...", "CAMERA...", "CAMARA..." } }, { { "EFFEKTE...", "EFFECTS...", "EFECTOS..." } }, { { "BILDFILTER...", "PICTURE FILTERS...", "FILTROS DE IMAGEN..." } },
   { { "KAMERAWINKEL", "CAMERA ANGLE", "ANGULO DE CAMARA" } }, { { "WANDWINKEL", "WALL ANGLE", "ANGULO DE PAREDES" }, { "STEILERE W[NDE IN DEN NEUEN R[UMEN", "STEEPER WALLS IN THE NEW ROOMS", "PAREDES MAS VERTICALES EN SALAS NUEVAS" } }, { { "BOSS-KAMERA", "BOSS CAMERA", "CAMARA DE JEFE" } }, { { "WEICHE KAMERA", "SOFT CAMERA", "CAMARA SUAVE" } },
   { { "FLIESSENDE OBERWELT", "SEAMLESS OVERWORLD", "MUNDO CONTINUO" } },
@@ -111,7 +113,7 @@ const char *const kSeasonNames[4][3] = { { "FR]HLING", "SPRING", "PRIMAVERA" }, 
 struct PageOf { const char *title[3]; int parent; bool low; int count; int item[24]; };
 const PageOf kPage[kPages] = {
   { { "EINSTELLUNGEN", "SETTINGS", "AJUSTES" }, -1, false, 11, { kToFilters, kToTime, kToSky, kToWorld, kToGraphics, kToSound, kToControls, kToLanguage, kAchievements, kDefaults, kQuit } },
-  { { "GRAFIK", "GRAPHICS", "GRAFICOS" }, kMain, false, 9, { kView, kFull, kWindow, kVsync, kSharp, kFps, kToCamera, kToEffects, kBack } },
+  { { "GRAFIK", "GRAPHICS", "GRAFICOS" }, kMain, false, 10, { kView, kFull, kWindow, kVsync, kAspect, kSharp, kFps, kToCamera, kToEffects, kBack } },
   { { "KAMERA", "CAMERA", "CAMARA" }, kGraphics, false, 7, { kAngle, kWallAngle, kCamera, kSoft, kSeamless, kSeeLink, kBack } },
   { { "EFFEKTE", "EFFECTS", "EFECTOS" }, kGraphics, true, 20, { kAll, kGlow,
       kHeadLight, kPart + kHd2dFx_Lamps, kPart + kHd2dFx_Mood, kPart + kHd2dFx_Beams,
@@ -234,6 +236,7 @@ void Change(int item, int by) {  // by 0: the main button
   case kFull: p.fullscreen = (p.fullscreen + (by < 0 ? kScreens - 1 : 1)) % kScreens; break;  // main.c looks at it
   case kWindow: Hd2dWindow_Step(by); break;
   case kVsync: flip(p.vsync); break;
+  case kAspect: step(p.aspect, 4), Hd2dAspect_Apply(); break;
   case kSharp: p.sharp = by < 0 ? p.sharp > 75 ? 75 : 50 : by > 0 ? p.sharp < 75 ? 75 : 100 : p.sharp > 75 ? 75 : p.sharp > 50 ? 50 : 100; break;
   case kFps: Hd2d_Switch(3); break;
   case kToEffects: case kAll: Hd2d_Switch(2); break;
@@ -286,17 +289,18 @@ void Change(int item, int by) {  // by 0: the main button
   case kAchievements: flip(p.achievements); break;
   case kDefaults: {
     if (by) return;
-    const int german = p.german, full = p.fullscreen, game = p.game_language;
+    const int german = p.german, full = p.fullscreen, game = p.game_language, aspect = p.aspect;
     const bool music = p.own_music != 0;
     const int window = p.window_h;
     int figures[3];  // the other files keep theirs
     memcpy(figures, p.figure_of, sizeof(figures));
     p = Hd2dPrefs{ 1, 1, 1, 1, 1, 1, full, 128, german, 100, 0, 0, 0, 0, {}, 0, 0, 0, 0, 1, 0, {}, 1, 2, 1, 1, 5, 4, game, 0, 1, 2, 0, 2, 1, 1, 1, 1, 1, 1, 1 };
     p.window_h = window;
+    p.aspect = aspect;
     p.achievements = 1;
     if (!music) SwitchMusic();
     memcpy(p.figure_of, figures, sizeof(figures)), *LinkFigures_Chosen() = 0, LinkFigures_Use(0);
-    SetPicture(0, true), SetPicture(1, false), SetPicture(2, true), SetPicture(3, false), hd2d::ClockSet(1), ApplyItems(), ResetControlKeys(), ResetControlButtons();
+    SetPicture(0, true), SetPicture(1, false), SetPicture(2, true), SetPicture(3, false), hd2d::ClockSet(1), ApplyItems(), Hd2dAspect_Apply(), ResetControlKeys(), ResetControlButtons();
     break;
   }
   default: return;
@@ -326,6 +330,7 @@ void ValueOf(int item, char *to, size_t size) {
     break;
   }
   case kVsync: text = p.vsync ? on : off; break;
+  case kAspect: text = p.aspect == 0 ? "4:3" : p.aspect == 1 ? "16:9" : p.aspect == 2 ? "16:10" : "18:9"; break;
   case kSharp: snprintf(to, size, "%d%%%s", p.sharp, p.sharp < 100 ? T(" (SCHNELLER)", " (FASTER)", " (MAS RAPIDO)") : ""); return;
   case kFps: text = Hd2d_IsOn(3) ? on : off; break;
   case kToEffects: {
@@ -447,6 +452,7 @@ extern "C" void Hd2dSettings_Load(void) {
       if (!strcmp(name, "figure_new")) p.figure = v;
       for (int i = 0; i < 3; i++) if (!strncmp(name, "figure_", 7) && name[7] == '1' + i && !name[8]) p.figure_of[i] = v;
       if (!strcmp(name, "vsync")) p.vsync = v != 0;
+      if (!strcmp(name, "aspect")) p.aspect = std::min(std::max(v, 0), 3);
       if (!strcmp(name, "seamless")) p.seamless = v != 0;
       if (!strcmp(name, "achievements")) p.achievements = v != 0;
       if (!strcmp(name, "angle")) p.angle = std::min(std::max(v, (int)kHd2dAngle_Least), (int)kHd2dAngle_Most) - kHd2dAngle_Usual;
@@ -464,8 +470,21 @@ extern "C" void Hd2dSettings_Load(void) {
     }
     fclose(f);
   }
+  // Without a saved choice, keep the aspect ratio that zelda3.ini asked for.
+  {
+    const int h = g_config.extend_y ? 240 : 224;
+    int best = abs((int)g_config.extended_aspect_ratio);
+    p.aspect = 0;
+    for (int i = 1; i < 4; i++) {
+      const int widths[3] = { 16 * h / 9, 16 * h / 10, 18 * h / 9 };
+      const int want = UintMin((widths[i - 1] - 256) / 2, kPpuExtraLeftRight);
+      const int d = abs((int)g_config.extended_aspect_ratio - want);
+      if (d < best) best = d, p.aspect = i;
+    }
+  }
   Hd2d_NoNotice();
   ApplyItems();
+  Hd2dAspect_Apply();
   Hd2dSettings_MusicAgain();
 }
 
@@ -501,7 +520,7 @@ extern "C" void Hd2dSettings_Save(void) {
   fprintf(f, "angle %d\n", kHd2dAngle_Usual + p.angle);
   fprintf(f, "walls %d\n", kHd2dWall_Most - p.wall_less);
   fprintf(f, "seelink %d\nfigure_new %d\nfigure_1 %d\nfigure_2 %d\nfigure_3 %d\n", p.see_link, p.figure, p.figure_of[0], p.figure_of[1], p.figure_of[2]);
-  fprintf(f, "vsync %d\nseamless %d\n", p.vsync, p.seamless);
+  fprintf(f, "vsync %d\nseamless %d\naspect %d\n", p.vsync, p.seamless, p.aspect);
   fprintf(f, "achievements %d\n", p.achievements);
   for (int i = 0; i < kHd2dFx_Count; i++) if (p.effects_off >> i & 1) fprintf(f, "%s 0\n", kEffectKeys[i]);
   if (p.game_language >= 0) fprintf(f, "game_language %d\n", p.game_language);

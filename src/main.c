@@ -172,6 +172,26 @@ void Hd2dWindow_Step(int by) {  // by 0: the next one, after the largest the sma
   SetWindowHeight(g_hd2d_prefs.window_h = to);
 }
 
+// Widescreen from the menu: the PPU gets the extra side space, and the picture its new width.
+void Hd2dAspect_Apply(void) {
+  const int aspect = IntMin(IntMax(g_hd2d_prefs.aspect, 0), 3);
+  const int h = g_config.extend_y ? 240 : 224;
+  int extra = 0;
+  if (aspect == 1) extra = (h * 16 / 9 - 256) / 2;
+  else if (aspect == 2) extra = (h * 16 / 10 - 256) / 2;
+  else if (aspect == 3) extra = (h * 18 / 9 - 256) / 2;
+  extra = UintMin(extra, kPpuExtraLeftRight);
+  g_config.extended_aspect_ratio = extra;
+  const uint32 bits = kFeatures0_ExtendScreen64 | kFeatures0_WidescreenVisualFixes;
+  if (extra) g_config.features0 |= bits;
+  else g_config.features0 &= ~bits;
+  g_wanted_zelda_features = g_config.features0;
+  if (g_zenv.ppu) g_zenv.ppu->extraLeftRight = extra;
+  g_snes_width = extra * 2 + 256;
+  g_snes_height = h;
+  if (g_window && !g_screen && !g_hd2d_prefs.window_h) ChangeWindowScale(0);
+}
+
 // Some features of screens and other programs only work with 2: there the graphics driver never takes the screen for itself.
 static void SetScreen(int to) {
   if (to == g_screen) return;
@@ -389,9 +409,7 @@ int main(int argc, char** argv) {
   LinkFigures_Use(LinkFigures_Find(g_hd2d_prefs.figure));
 
   ZeldaInitialize();
-  g_zenv.ppu->extraLeftRight = UintMin(g_config.extended_aspect_ratio, kPpuExtraLeftRight);
-  g_snes_width = (g_config.extended_aspect_ratio * 2 + 256);
-  g_snes_height = (g_config.extend_y ? 240 : 224);
+  Hd2dAspect_Apply();
 
 
   // Delay actually setting those features in ram until any snapshots finish playing.
