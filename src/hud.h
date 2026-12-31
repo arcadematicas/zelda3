@@ -11,6 +11,8 @@ enum kHudItems {
   kHudItem_BottleOld = 16,
   
   kHudItem_Shovel = 16,
+  kHudItem_CaneOfByrna = 18,
+  kHudItem_Cape = 19,
   kHudItem_Bottle1 = 21,
   kHudItem_Bottle2 = 22,
   kHudItem_Bottle3 = 23,
@@ -58,5 +60,13 @@ void Hud_Rebuild();
 const uint16 *Hud_GetItemBoxPtr(int item);
 int GetCurrentItemButtonIndex();
 uint8 *GetCurrentItemButtonPtr(int i);
+// The X key, and the L and R keys, can be given items in the item menu
+bool Hud_ItemOnX(void);
+bool Hud_ItemOnLR(void);
+// The item is assigned to X, L or R
+bool Hud_ItemOnSpecialButton(uint8 item);
+// The one rule for who waits for an item of Link: true while the button of
+// the item is held, or with pressed only as it goes down
+bool Hud_ItemButtonDown(uint8 item, bool pressed);
 
 void Hud_HandleItemSwitchInputs();

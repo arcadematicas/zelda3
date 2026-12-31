@@ -5854,9 +5854,10 @@ void Sprite_Witch(int k) {  // 85e3fb
       else
         Sprite_ShowSolicitedMessage(k, 0x4a);
     } else if (link_item_mushroom == 1) {
-      if (!(joypad1H_last & 0x40)) {
+      bool give = Hud_ItemButtonDown(kHudItem_Mushroom, false);
+      if (!(joypad1H_last & 0x40) && !give) {
         Sprite_ShowSolicitedMessage(k, 0x4c);
-      } else if (Sprite_CheckDamageToLink_same_layer(k) && hud_cur_item == kHudItem_Mushroom) {
+      } else if (Sprite_CheckDamageToLink_same_layer(k) && give) {
         Witch_AcceptShroom(k);
       }
     } else {
@@ -6669,7 +6670,7 @@ void BombosTablet(int k) {  // 85f355
     return;
 
   int j = 1;
-  if (!(hud_cur_item == kHudItem_BookMudora && (filtered_joypad_H & 0x40)) && (j = 0, !(filtered_joypad_L & 0x80)))
+  if (!Hud_ItemButtonDown(kHudItem_BookMudora, true) && (j = 0, !(filtered_joypad_L & 0x80)))
     return;
   if (j) {
     player_handler_timer = 0;
@@ -6694,7 +6695,7 @@ void EtherTablet(int k) {  // 85f3c4
     return;
 
   int j = 1;
-  if (!(hud_cur_item == kHudItem_BookMudora && (filtered_joypad_H & 0x40)) && (j = 0, !(filtered_joypad_L & 0x80)))
+  if (!Hud_ItemButtonDown(kHudItem_BookMudora, true) && (j = 0, !(filtered_joypad_L & 0x80)))
     return;
 
   if (j) {
@@ -9924,7 +9925,7 @@ void Sprite_FluteKid_Stumpy(int k) {  // 86b040
     sprite_ai_state[k] = 0;
     break;
   case 3:  // wait for music
-    if (hud_cur_item == kHudItem_Flute && joypad1H_last & 0x40) {
+    if (Hud_ItemButtonDown(kHudItem_Flute, false)) {
       sprite_ai_state[k] = 4;
       music_control = 0xf2;
       sound_effect_1 = 0;
@@ -10211,7 +10212,7 @@ void Smithy_Main(int k) {  // 86b34e
 }
 
 bool Smithy_ListenForHammer(int k) {  // 86b43d
-  return sprite_delay_aux1[k] == 0 && hud_cur_item == kHudItem_Hammer && (link_item_in_hand & 2) && player_handler_timer == 2 && Sprite_CheckDamageToLink_same_layer(k);
+  return sprite_delay_aux1[k] == 0 && (hud_cur_item == kHudItem_Hammer || current_item_active == 4) && (link_item_in_hand & 2) && player_handler_timer == 2 && Sprite_CheckDamageToLink_same_layer(k);
 }
 
 int Smithy_SpawnDwarfPal(int k) {  // 86b5a6
@@ -12672,7 +12673,7 @@ void Sprite_FluteDad(int k) {  // 8dc343
   } else if (link_item_flute < 2) {
     Sprite_ShowSolicitedMessage(k, 0xa1);
   } else if (!(Sprite_ShowSolicitedMessage(k, 0xa4) & 0x100) &&
-             hud_cur_item == kHudItem_Flute && (joypad1H_last&0x40) && Sprite_CheckDamageToLink_same_layer(k)) {
+             Hud_ItemButtonDown(kHudItem_Flute, false) && Sprite_CheckDamageToLink_same_layer(k)) {
     Sprite_ShowMessageUnconditional(0xa2);
     sprite_ai_state[k]++;
     sprite_graphics[k] = 2;
@@ -24182,7 +24183,7 @@ void Sprite_B3_PedestalPlaque(int k) {  // 9ee044
   if (BYTE(overworld_screen_index) != 48) {
     if (link_direction_facing || !Sprite_CheckDamageToLink_same_layer(k))
       return;
-    if (hud_cur_item != kHudItem_BookMudora || !(filtered_joypad_H & 0x40)) {
+    if (!Hud_ItemButtonDown(kHudItem_BookMudora, true)) {
       if (!(filtered_joypad_L & 0x80))
         return;
       Sprite_ShowMessageUnconditional(0xb6);
@@ -24195,7 +24196,7 @@ void Sprite_B3_PedestalPlaque(int k) {  // 9ee044
   } else {
     if (link_direction_facing || !Sprite_CheckDamageToLink_same_layer(k))
       return;
-    if (hud_cur_item != kHudItem_BookMudora || !(filtered_joypad_H & 0x40)) {
+    if (!Hud_ItemButtonDown(kHudItem_BookMudora, true)) {
       if (!(filtered_joypad_L & 0x80))
         return;
       Sprite_ShowMessageUnconditional(0xbc);

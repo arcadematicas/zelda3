@@ -2005,8 +2005,15 @@ void Link_HandleYItem() {  // 879b0e
         static const uint8 kButtonIndexKeys[4] = { 0, kJoypadL_X, kJoypadL_L, kJoypadL_R };
         filtered_joypad_H = old_pressed | ((filtered_joypad_L & kButtonIndexKeys[btn_index]) ? kJoypadH_Y : 0);
       }
+    } else if (link_cape_mode && current_item_active == 19 && Hud_ItemOnSpecialButton(kHudItem_Cape)) {
+      // The cape on X, L or R stays on once the button is let go, as on Y
+      item = 19;
     }
   }
+  // The wait before the cape can be worn again was counted only while its
+  // button was held: on X, L or R the press always came too early
+  if (item != 19 && !link_cape_mode && (int8)link_bunny_transform_timer > 0 && Hud_ItemOnSpecialButton(kHudItem_Cape))
+    link_bunny_transform_timer--;
 
   if (item != current_item_active) {
     if (current_item_active == 8 && (link_item_flute & 2))
@@ -3294,7 +3301,8 @@ void Link_HandleCape_passive_LiftCheck() {  // 87ae88
 
 void Player_CheckHandleCapeStuff() {  // 87ae8f
   if (link_cape_mode && current_item_active == 19) {
-    if (current_item_active == current_item_y) {
+    // The cape on X, L or R keeps draining magic, as on Y
+    if (current_item_active == current_item_y || Hud_ItemOnSpecialButton(kHudItem_Cape)) {
       if (--cape_decrement_counter)
         return;
       cape_decrement_counter = kCapeDepletionTimers[link_magic_consumption];

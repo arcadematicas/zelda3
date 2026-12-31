@@ -1,6 +1,7 @@
 #include "hud.h"
 #include "zelda_rtl.h"
 
+#include "hd2d/settings.h"  // g_hd2d_prefs: item_on_x, item_on_lr
 #include "variables.h"
 #include "messaging.h"
 
@@ -594,12 +595,70 @@ static void Hud_EquipItemBelow(uint8 *item) {  // 8ddf00
   } while (!Hud_DoWeHaveThisItem(*item));
 }
 
-int GetCurrentItemButtonIndex() {
-  if (enhanced_features0 & kFeatures0_SwitchLR) {
-    return (joypad1L_last & kJoypadL_X) ? 1 :
-           (joypad1L_last & kJoypadL_L) ? 2 :
-           (joypad1L_last & kJoypadL_R) ? 3 : 0;
+// The options "item on the X key" (item_on_x) and "items on the L and R
+// keys" (item_on_lr): which keys can be given items in the item menu
+bool Hud_ItemOnX(void) { return g_hd2d_prefs.item_on_x != 0; }
+bool Hud_ItemOnLR(void) { return g_hd2d_prefs.item_on_lr != 0; }
+
+static bool Hud_ButtonTakesItems(int i) {
+  return i == 0 || (i == 1 ? Hud_ItemOnX() : Hud_ItemOnLR());
+}
+
+// An item is on one key only among Y, X, L and R: true if the item is
+// already on a key other than the one of self
+static bool Hud_ItemOnOtherButton(const uint8 *self, uint8 item) {
+  if (!item)
+    return false;
+  for (int i = 0; i < 4; i++) {
+    const uint8 *p = GetCurrentItemButtonPtr(i);
+    if (p != self && *p == item)
+      return true;
   }
+  return false;
+}
+
+// Empty X, L and R if the key option is off, and take from X, L and R the
+// items already on Y or on an earlier key (old saves, inventory changes
+// that join the bottles or the shovel and the flute)
+static void Hud_RemoveDuplicateButtonItems(void) {
+  for (int i = 1; i < 4; i++) {
+    uint8 *p = GetCurrentItemButtonPtr(i);
+    if (!Hud_ButtonTakesItems(i))
+      *p = 0;
+    for (int j = 0; j < i; j++)
+      if (*p && *GetCurrentItemButtonPtr(j) == *p)
+        *p = 0;
+  }
+}
+
+// The item is assigned to X, L or R
+bool Hud_ItemOnSpecialButton(uint8 item) {
+  for (int i = 1; i < 4; i++) {
+    if (Hud_ButtonTakesItems(i) && *GetCurrentItemButtonPtr(i) == item)
+      return true;
+  }
+  return false;
+}
+
+// The one rule for who waits for an item of Link (the tablets and the stone
+// for the Book, the witch for the Mushroom, the flute boy and his father):
+// true while the button of the item is held, or with pressed only as it
+// goes down. The game looked at Y alone, and on X, L or R the item did
+// nothing. Y comes first, as in Link_HandleYItem
+bool Hud_ItemButtonDown(uint8 item, bool pressed) {
+  static const uint8 kKeys[4] = { 0, kJoypadL_X, kJoypadL_L, kJoypadL_R };
+  if (joypad1H_last & kJoypadH_Y)
+    return hud_cur_item == item && (!pressed || (filtered_joypad_H & kJoypadH_Y));
+  int i = GetCurrentItemButtonIndex();
+  return i != 0 && *GetCurrentItemButtonPtr(i) == item && (!pressed || (filtered_joypad_L & kKeys[i]));
+}
+
+int GetCurrentItemButtonIndex() {
+  if (Hud_ItemOnX() && (joypad1L_last & kJoypadL_X))
+    return 1;
+  if (Hud_ItemOnLR())
+    return (joypad1L_last & kJoypadL_L) ? 2 :
+           (joypad1L_last & kJoypadL_R) ? 3 : 0;
   return 0;
 }
 
@@ -639,6 +698,9 @@ void Hud_NormalMenu() {  // 8ddf15
       Hud_ReorderItem(1);
     }
   } else if (!BYTE(hud_tmp1)) {
+    // Empty X, L and R if their option is off, and take away from them the
+    // items already on Y or on an earlier button
+    Hud_RemoveDuplicateButtonItems();
     // If Special Key button is down, then move their circle
     int btn_index = GetCurrentItemButtonIndex();
     uint8 *item_p = GetCurrentItemButtonPtr(btn_index);
@@ -1504,14 +1566,21 @@ const uint16 *Hud_GetItemBoxPtr(int item) {
 }
 
 void Hud_HandleItemSwitchInputs() {
+  Hud_RemoveDuplicateButtonItems();
+  // "Switch items with L and R": L and R scroll the items of Y, when they
+  // have no item assigned to them
   if (!(enhanced_features0 & kFeatures0_SwitchLR))
     return;
   
   bool direction;
+  uint8 l = filtered_joypad_L;
+  // With items assigned to L and R, those keys only act as item buttons
+  if (Hud_ItemOnLR())
+    l = 0;
   
-  if (filtered_joypad_L & kJoypadL_L && (hud_cur_item_l == 0))
+  if (l & kJoypadL_L && (hud_cur_item_l == 0))
     direction = (hud_cur_item_r != 0);
-  else if (filtered_joypad_L & kJoypadL_R && (hud_cur_item_r == 0))
+  else if (l & kJoypadL_R && (hud_cur_item_r == 0))
     direction = true;
   else
     return;
@@ -1522,7 +1591,9 @@ void Hud_HandleItemSwitchInputs() {
       Hud_GotoPrevItem(&item, 1);
     else
       Hud_GotoNextItem(&item, 1);
-    if (Hud_DoWeHaveThisItem(item) && (!(enhanced_features0 & kFeatures0_SwitchLRLimit) || Hud_GetItemPosition(item) <= 3)) {
+    // Skip the items assigned to X, L or R
+    if (Hud_DoWeHaveThisItem(item) && !Hud_ItemOnOtherButton(&hud_cur_item, item) &&
+        (!(enhanced_features0 & kFeatures0_SwitchLRLimit) || Hud_GetItemPosition(item) <= 3)) {
       if (item != hud_cur_item) {
         hud_cur_item = item;
         sound_effect_2 = 32;

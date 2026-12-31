@@ -4487,7 +4487,8 @@ void Ancilla31_ByrnaSpark(int k) {  // 88dc70
 
   uint8 flags = 2;
   if (submodule_index == 0) {
-    if (current_item_y != 13) {
+    // The cane can be on X, L or R too: there the sparks went out at once
+    if (current_item_y != 13 && !Hud_ItemOnSpecialButton(kHudItem_CaneOfByrna)) {
 kill_me:
       link_disable_sprite_damage = 0;
       ancilla_type[k] = 0;
@@ -4505,7 +4506,7 @@ kill_me:
         ancilla_G[k] = 0x17;
         link_magic_power = r0;
       }
-      if (filtered_joypad_H & 0x40)
+      if (Hud_ItemButtonDown(kHudItem_CaneOfByrna, true))
         goto kill_me;
     }
     if (ancilla_step[k] != 3) {
