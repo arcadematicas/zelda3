@@ -567,10 +567,44 @@ static void Enter(int area) {
   Hd2dFar_ForgetAreas();
 }
 
+// Some ways only exist as a change of the picture, like the hollows that lead into the Lost Woods: the ground right
+// behind the border is solid, and the original carries Link over it. Is he at such a place, about to leave?
+static bool OnlyByTheOldWay(void) {
+  if (link_player_handler_state != 0 || link_is_in_deep_water) return false;
+  const int here = overworld_screen_index & 0x3f, x = (int16)link_x_coord, y = (int16)link_y_coord;
+  const int left = LeftOf(here), top = TopOf(here), size = SizeOf(here);
+  int dx = 0, dy = 0;
+  if (link_y_vel != 0) {  // where the original begins to change the area
+    if ((link_direction & 12) == 8 && y - top < 4) dy = -1;
+    else if ((link_direction & 12) == 4 && y - top >= overworld_right_bottom_bound_for_scroll) dy = 1;
+  }
+  if (!dy && link_x_vel != 0) {
+    if ((link_direction & 3) == 2 && x - left < 6) dx = -1;
+    else if ((link_direction & 3) == 1 && x - left >= overworld_right_bottom_bound_for_scroll + 4) dx = 1;
+  }
+  if (!dx && !dy) return false;
+  const int edge = dy < 0 ? top : dy > 0 ? top + size : dx < 0 ? left : left + size;
+  const int to = dy ? Seamless_AreaAt(x + 8, edge + dy * 8) : Seamless_AreaAt(edge + dx * 8, y + 16);
+  if (to < 0 || to == here) return false;
+  for (int aside = -8; aside <= 8; aside += 8) {  // a way a bit to the side counts as one
+    bool way = true;
+    for (int past = -4; past <= 20 && way; past += 8)  // the last row on this side counts as well
+      for (int across = 0; across < 2 && way; across++)
+        way = dy ? Walkable(x + aside + 4 + across * 8, edge + dy * past - (dy < 0)) : Walkable(edge + dx * past - (dx < 0), y + aside + 12 + across * 8);
+    if (way) return false;
+  }
+  return true;
+}
+
 bool Seamless_EndStep(void) {
   if (!Seamless_On()) return false;
   overworld_screen_trans_dir_bits2 = 0;  // nothing scrolls in from the side, the 3D view has all of the map
   if (submodule_index || main_module_index != 9 || trigger_special_entrance) return true;
+  if (OnlyByTheOldWay()) {
+    Settle();  // the camera and the tilemap as the original expects them
+    Seamless_Forget();
+    return false;
+  }
   // His feet decide, and he has to be over there by some pixels: who walks along a border does not change the area all the time.
   const int x = (int16)(link_x_coord + 8), y = (int16)(link_y_coord + 16), here = overworld_screen_index & 0x3f, kPast = 3;
   const int area = Seamless_AreaAt(x, y);

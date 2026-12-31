@@ -1073,9 +1073,20 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
     if (plan.kind[i] != RoomPlan::kThing) continue;
     auto railed = [&](int side) { return in(i % N + side, i / N) && plan.kind[i + side] == RoomPlan::kSteps && (attr_[cell(i % N + side, i / N)] == 1 || attr_[cell(i % N + side, i / N)] == 2); };
     if (railed(-1) || railed(1)) continue;  // but not behind their own rail
+    // Nor the edge of a platform that runs off to the side: only what is as narrow as the rail of a flight goes with it.
+    auto edge = [&](int side) {  // from the steps at this cell + side away from them
+      const int x = i % N + side, away = side < 0 ? 1 : -1;
+      for (int step = -1; step <= 1; step += 2)
+        for (int y = i / N; in(x, y) && plan.kind[y * N + x] == RoomPlan::kSteps; y += step) {
+          int n = 0;
+          while (n < 3 && in(x + away * (n + 1), y) && plan.kind[y * N + x + away * (n + 1)] == RoomPlan::kThing) n++;
+          if (n > 2) return true;
+        }
+      return false;
+    };
     for (int d = 1; d < 3; d++)
       for (int side = -d; side <= d; side += 2 * d)
-        if (in(i % N + side, i / N) && plan.kind[i + side] == RoomPlan::kSteps && north[i + side] != south[i + side]) north[i] = north[i + side], south[i] = south[i + side];
+        if (in(i % N + side, i / N) && plan.kind[i + side] == RoomPlan::kSteps && north[i + side] != south[i + side] && (d == 1 || plan.kind[i + side / 2] == RoomPlan::kThing) && !edge(side)) north[i] = north[i + side], south[i] = south[i + side];
   }
   for (int i = 0; i < N * N; i++) inside[i] = shown_area(area[i]);
   if (around_ < 0) around_ = cell(plan.out_x, plan.out_y);
@@ -1883,6 +1894,15 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
   auto bare = [&](int x, int y) { return is_in(x, y) && kind(x, y) == RoomPlan::kFloor && attr_[cell(x, y)] == 0; };
   auto floor_cell = [&](int x, int y) {
     if (kind(x, y) != RoomPlan::kThing) return cell(x, y);
+    // A knight of stone stands higher than the box of a thing did: below him lies what lies before him.
+    for (int k = 0; k < 6; k++) {
+      const int up = k / 2;
+      auto tile = [&](int cx, int cy) { return in(cx, cy) ? s.words[cell(cx, cy)] & 0x43ff : -1; };
+      const int left = x - k % 2;
+      if (tile(left, y - up) != 0x100 || tile(left + 1, y - up) != 0x4100 || tile(left, y - up + 2) != 0x112) continue;
+      const int below = y - up + 3;
+      if (in(x, below) && bare(x, below)) return cell(x, below);
+    }
     int best = -1, near = 1 << 20;
     // What lies on at least two sides of it goes on below it, so that no carpet or tiles reach under it.
     int found[4], num = 0, goes_on = -1;  // goes_on: there it does not change to something else on the way
@@ -3051,6 +3071,24 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
         if (next < high[to]) high[to] = next, most[to] = most[at], from[to] = from[at], push(to);
       }
     }
+    // A low platform before a northern wall does not lift the wall behind it: its step would run up the wall as a slant
+    // and tear the drawing. The wall rises as beside the platform, which only covers its foot.
+    {
+      auto base = [&](int i, int j) { return source[j * G + i] && j > 0 && !source[(j - 1) * G + i] && solid[(j - 1) * G + i] && !is_floor((i * kStep) >> 3, (j * kStep - 1) >> 3); };
+      for (int j = 1; j < G; j++)
+        for (int i = 0, n; i < G; i += n) {
+          for (n = 0; i + n < G && base(i + n, j);) n++;
+          if (!n) { n = 1; continue; }
+          float low = 1e9f;
+          for (int k = 0; k < n; k++) low = std::min(low, from[j * G + i + k]);
+          for (int k = 0; k < n; k++) {
+            const int at = j * G + i + k;
+            if (from[at] <= low || from[at] - low > kCell) continue;
+            for (int up = 1; up <= 6 * per && up <= j && !source[at - up * G] && solid[at - up * G]; up++)
+              high[at - up * G] = std::min(std::max(low + up * kStep, from[at]), most[at]);
+          }
+        }
+    }
     // Beyond the walls it stays as high as their outer edge.
     for (int turn = 0; turn < G; turn++) {
       std::vector<std::pair<int, float>> more;
@@ -3470,6 +3508,118 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
           }
       }
     }
+    // A canopy before the northern wall: a flat red roof in a golden frame and curtains that hang from its front edge.
+    // The height map bent it into a ramp; here it stands as a tent of its own, and its cells are left out of the map.
+    std::vector<std::vector<Vertex>> canopies(N);
+    std::vector<uint8_t> covered(N * N, 0);
+    for (int y = 0; y + 6 < N; y++)
+      for (int x = 0; x + 1 < N; x++) {
+        auto tile = [&](int cx, int cy) { return s.words[cell_at(cx, cy)] & 0x43ff; };
+        if (tile(x, y) != 0x155 || tile(x + 1, y) != 0x151 || tile(x, y + 2) != 0x165) continue;
+        int wide = 2;
+        while (x + wide < N && tile(x + wide - 1, y) != 0x4155) wide++;
+        if (x + wide > N || tile(x + wide - 1, y) != 0x4155) continue;
+        for (int cy = y; cy < y + 6; cy++)
+          for (int cx = x; cx < x + wide; cx++) covered[cy * N + cx] = 1;
+        const float left = x * 8.0f, right = left + wide * 8, top = y * 8.0f, drop = 32;
+        const float base = high[std::min((y + 6) * per, G - 1) * G + (x + wide / 2) * per];
+        const float fore = top + 48 + base, aft = fore - 16;
+        auto &out = canopies[y + 5];
+        auto quad = [&](Vertex a, Vertex b, Vertex c, Vertex d) { out.insert(out.end(), { a, b, c, a, c, d }); };
+        auto at = [&](float px, float h, float z, float pu, float pv, float nx, float ny, float nz) {
+          Vertex q = point(px, base + h, z, pu, pv, nx, ny, nz);
+          q.u0 = mx * 8 + left, q.v0 = my * 8 + top, q.u1 = mx * 8 + right, q.v1 = my * 8 + top + 48;
+          return q;
+        };
+        // The roof, then the curtains in two halves of their height so that the golden rail stands out a little.
+        quad(at(left, drop, aft, left, top + 0.1f, 0, 1, 0), at(left, drop, fore, left, top + 15.9f, 0, 1, 0), at(right, drop, fore, right, top + 15.9f, 0, 1, 0), at(right, drop, aft, right, top + 0.1f, 0, 1, 0));
+        quad(at(left, drop, fore + 1.5f, left, top + 16, 0, 0, 1), at(left, drop - 6, fore + 1.5f, left, top + 22, 0, 0, 1), at(right, drop - 6, fore + 1.5f, right, top + 22, 0, 0, 1), at(right, drop, fore + 1.5f, right, top + 16, 0, 0, 1));
+        quad(at(left, drop, fore, left, top + 16, 0, 1, 0), at(left, drop, fore + 1.5f, left, top + 17.5f, 0, 1, 0), at(right, drop, fore + 1.5f, right, top + 17.5f, 0, 1, 0), at(right, drop, fore, right, top + 16, 0, 1, 0));
+        // Each drape of two cells bulges: folds catch the light.
+        for (int k = 0; k < wide * 4; k++) {
+          auto bulge = [&](int i) { return 2.2f * std::sin(3.14159265f * (i % 8) / 8.0f); };
+          const float a = left + k * 2, b = a + 2, za = fore - 1.5f + bulge(k), zb = fore - 1.5f + bulge(k + 1);
+          const float nx = za - zb, len = std::sqrt(nx * nx + 4);
+          quad(at(a, drop - 6, za, a, top + 22, nx / len, 0, 2 / len), at(a, 0, za, a, top + 47.9f, nx / len, 0, 2 / len), at(b, 0, zb, b, top + 47.9f, nx / len, 0, 2 / len), at(b, drop - 6, zb, b, top + 22, nx / len, 0, 2 / len));
+        }
+        for (int side = -1; side <= 1; side += 2) {  // its sides, curtains too
+          const float px = side < 0 ? left : right, pu = side < 0 ? left + 0.1f : right - 16, pw = pu + 15.9f;
+          quad(at(px, drop, aft, pu, top + 16, side, 0, 0), at(px, 0, aft, pu, top + 47.9f, side, 0, 0), at(px, 0, fore, pw, top + 47.9f, side, 0, 0), at(px, drop, fore, pw, top + 16, side, 0, 0));
+        }
+        // The dark inside: its back and its floor.
+        const float du = left + wide * 4 + 0.5f, dv = top + 46.5f;
+        quad(at(left, drop, aft, du, dv, 0, 0, 1), at(left, 0, aft, du, dv, 0, 0, 1), at(right, 0, aft, du, dv, 0, 0, 1), at(right, drop, aft, du, dv, 0, 0, 1));
+        quad(at(left, 0.1f, aft, du, dv, 0, 1, 0), at(left, 0.1f, fore - 1.5f, du, dv, 0, 1, 0), at(right, 0.1f, fore - 1.5f, du, dv, 0, 1, 0), at(right, 0.1f, aft, du, dv, 0, 1, 0));
+      }
+    // The forge of the smiths: a tub like the wooden one in the houses, full of embers, from front to back as the
+    // hearth is drawn. Its wood is that of the water trough beside it. The wall behind goes on like next to it.
+    std::vector<int> beside(N * N, -1);  // the column whose drawing a cell behind a forge takes
+    int wood = -1;
+    for (int i = 0; i < N * N && wood < 0; i++)
+      if ((s.words[cell_at(i % N, i / N)] & 0xc3ff) == 0x1a0) wood = i;
+    for (int y = 0; y + 8 <= N; y++)
+      for (int x = 0; x + 8 <= N; x++) {
+        auto tile = [&](int cx, int cy) { return s.words[cell_at(cx, cy)] & 0x43ff; };
+        if (wood < 0 || tile(x, y) != 0x14a || tile(x + 5, y) != 0x414a || tile(x + 2, y + 2) != 0x1b3 || tile(x + 2, y + 3) != 0x1b4) continue;
+        for (int cy = y; cy < y + 8; cy++)
+          for (int cx = x; cx < x + 6; cx++) covered[cy * N + cx] = 1, beside[cy * N + cx] = x + 6 + ((cx - x) & 1);
+        const float left = x * 8.0f + 12, top = y * 8.0f, high_up = 7, deep = 1.8f;
+        const float base = high[std::min((y + 8) * per, G - 1) * G + (x + 3) * per];
+        const float back = top + 32 + base, front = back + 32, l = 0.5f, w = 23.5f, a = 4.5f, b = 19.5f, c = back + 3.5f, d = front - 2.5f;
+        const float wu = wood % N * 8.0f, wv = wood / N * 8.0f;
+        auto &out = canopies[y + 7];
+        auto quad = [&](Vertex p, Vertex q, Vertex r, Vertex t) { out.insert(out.end(), { p, q, r, p, r, t }); };
+        // A point with the drawing at (pu, pv) of a block of du x dv pixels at (bu, bv).
+        auto at = [&](float px, float h, float z, float bu, float bv, float du, float dv, float pu, float pv, float nx, float ny, float nz) {
+          Vertex q = point(left + px, base + h, z, bu + pu, bv + pv, nx, ny, nz);
+          q.u0 = mx * 8 + bu, q.v0 = my * 8 + bv, q.u1 = q.u0 + du, q.v1 = q.v0 + dv;
+          return q;
+        };
+        auto timber = [&](float px, float h, float z, float pu, float pv, float nx, float ny, float nz) { return at(px, h, z, wu, wv, 48, 24, pu, pv, nx, ny, nz); };
+        auto face = [&](float x0, float z0, float x1, float z1, float nx, float nz) {
+          const float len = std::abs(x1 - x0) + std::abs(z1 - z0);
+          quad(timber(x0, high_up, z0, 0.5f, 17.5f, nx, 0, nz), timber(x0, 0, z0, 0.5f, 23.9f, nx, 0, nz), timber(x1, 0, z1, len, 23.9f, nx, 0, nz), timber(x1, high_up, z1, len, 17.5f, nx, 0, nz));
+        };
+        face(l, front, w, front, 0, 1), face(l, back, w, back, 0, -1), face(l, back, l, front, -1, 0), face(w, front, w, back, 1, 0);
+        // The rim: along it runs the top edge of the drawing.
+        auto rim = [&](float x0, float z0, float x1, float z1) {
+          const bool along = z1 - z0 > x1 - x0;
+          const float len = along ? z1 - z0 : x1 - x0;
+          quad(timber(x0, high_up, z0, 0.5f, 0.5f, 0, 1, 0), timber(x0, high_up, z1, along ? len : 0.5f, along ? 0.5f : 3.4f, 0, 1, 0), timber(x1, high_up, z1, along ? len : len, 3.4f, 0, 1, 0), timber(x1, high_up, z0, along ? 0.5f : len, along ? 3.4f : 0.5f, 0, 1, 0));
+        };
+        rim(l, back, w, c), rim(l, d, w, front), rim(l, c, a, d), rim(b, c, w, d);
+        auto wall = [&](float x0, float z0, float x1, float z1, float nx, float nz) {
+          quad(timber(x0, high_up, z0, 4.5f, 10, nx, 0, nz), timber(x0, high_up - deep, z0, 4.5f, 10, nx, 0, nz), timber(x1, high_up - deep, z1, 4.5f, 10, nx, 0, nz), timber(x1, high_up, z1, 4.5f, 10, nx, 0, nz));
+        };
+        wall(a, c, b, c, 0, 1), wall(a, c, a, d, 1, 0), wall(b, c, b, d, -1, 0), wall(a, d, b, d, 0, -1);
+        // The embers, as the hearth shows them.
+        auto ember = [&](float px, float z, float pu, float pv) { return at(px, high_up - deep, z, x * 8.0f, top, 48, 64, pu, pv, 0, 1, 0); };
+        quad(ember(a, c, 16.5f, 17), ember(a, d, 16.5f, 47.5f), ember(b, d, 31.5f, 47.5f), ember(b, c, 31.5f, 17));
+        fires_.push_back({ x0_ + mx * kCell + left + 12, base + high_up + 4, y0_ + my * kCell + back + 16, kBurns });
+      }
+    // Spikes in the floor stand up: a small point on each of the two that every tile of them shows.
+    for (int y = 0; y < N; y++)
+      for (int x = 0; x < N; x++) {
+        if (attr_[cell_at(x, y)] != 0x0d || (s.words[cell_at(x, y)] & 0x3ff) != 0x1cc) continue;
+        const float base = high[(y * per + per / 2) * G + x * per + per / 2];
+        static const float kFoot[2][3] = { { 1.8f, 5.6f, 2.8f }, { 5.4f, 4.6f, 3.0f } };  // where each stands in its tile, and how high
+        for (const auto &p : kFoot) {
+          const float px = x * 8 + p[0], pz = y * 8 + p[1] + base, tall = p[2], r = 0.9f, u = x * 8 + p[0], v = y * 8 + p[1];
+          auto at = [&](float dx, float h, float dz, float pu, float pv, float nx, float ny, float nz) {
+            Vertex q = point(px + dx, base + h, pz + dz, pu, pv, nx, ny, nz);
+            q.u0 = mx * 8 + x * 8, q.v0 = my * 8 + y * 8, q.u1 = q.u0 + 8, q.v1 = q.v0 + 8;
+            return q;
+          };
+          for (int k = 0; k < 4; k++) {  // the sides: front, right, back, left
+            static const float kAt[4][2] = { { -1, 1 }, { 1, 1 }, { 1, -1 }, { -1, -1 } };
+            static const float kOut[4][2] = { { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 } };
+            const float tu = k == 1 || k == 2 ? u + 1 : u - 0.2f;  // the light side and the shaded one of the drawing
+            canopies[y].push_back(at(0, tall, 0, tu, v - 3, kOut[k][0], 0.4f, kOut[k][1]));
+            canopies[y].push_back(at(kAt[k][0] * r, 0, kAt[k][1] * r, tu, v - 0.5f, kOut[k][0], 0.4f, kOut[k][1]));
+            canopies[y].push_back(at(kAt[(k + 1) & 3][0] * r, 0, kAt[(k + 1) & 3][1] * r, tu, v - 0.5f, kOut[k][0], 0.4f, kOut[k][1]));
+          }
+        }
+      }
     const std::vector<Vertex> old(verts_);
     const std::vector<int> old_rows(row_start_[1]);
     verts_.clear();
@@ -3482,6 +3632,7 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
         const int cx = (int)std::floor((a.x + b.x + c.x) / 3 - x0_) / 8 - mx, cy = (int)std::floor((a.z + b.z + c.z - a.y - b.y - c.y) / 3 - y0_) / 8 - my;
         const bool below_thing = in(cx, cy) && !frame[cy * N + cx] && inside[cy * N + cx] && plan.kind[cy * N + cx] == RoomPlan::kThing && a.ny > 0.99f && b.ny > 0.99f && c.ny > 0.99f;
         const bool stairs = a.own > 0 && a.own < 2 * kStairsOwn;  // whole flights of steps, with their sides
+        if (in(cx, cy) && covered[cy * N + cx] && a.material < 0.14f) continue;
         if ((a.material >= 0.14f && a.material != kMatWater) || below_thing || stairs)  // water lies on the height map as well, see below
           for (int e = 0; e < 3; e++) {
             verts_.push_back(old[k + e]);
@@ -3489,10 +3640,12 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
       }
       verts_.insert(verts_.end(), ceiling[row].begin(), ceiling[row].end());
       if (y >= 0 && y < N) verts_.insert(verts_.end(), pillars[y].begin(), pillars[y].end());
+      if (y >= 0 && y < N) verts_.insert(verts_.end(), canopies[y].begin(), canopies[y].end());
       if (y < 0 || y >= N) continue;
       for (int x = 0; x < N; x++)
-        if (hangs[y * N + x])
-          for (Vertex v : cell[y * N + x]) {
+        if (const int from = beside[y * N + x] >= 0 ? beside[y * N + x] : x; hangs[y * N + from] && (from != x || !covered[y * N + x]))
+          for (Vertex v : cell[y * N + from]) {
+            v.x += (x - from) * kCell;
             if (kind_[(y + my) * w_ + x + mx] == kWater && v.material == kMatGround) v.material = kMatWater;
             verts_.push_back(v);
           }
@@ -3713,12 +3866,14 @@ void Terrain::EmitThings(const Hd2dScene &s, const Hd2dRoom &room, const RoomPla
       if (word(x, last + 2) == 0x16d && inside[(last + 2) * N + x]) put(x, y, 2, 3, kBarrel, last, x);
     } else if (seen[i]) continue;
     else if (const int figure = Figure(word, x, y); figure && y + 3 < N && inside[i + 3 * N]) put(x, y, 4, 4, figure == 1 ? kFigure : figure == 2 ? kFigureWithTablet : kSkullBowl, y, x);
+    else if (word(x, y) == 0x100 && word(x + 1, y) == 0x4100 && word(x, y + 1) == 0x110 && word(x, y + 2) == 0x112 && y + 2 < N && inside[i + 2 * N]) put(x, y, 2, 3, kKnight, y, x);
     else if (word(x, y) == 0x1c2 && word(x + 1, y) == 0x41c2 && word(x, y + 2) == 0x12c && y + 3 < N && inside[i + 2 * N]) put(x, y, 2, 4, kTorch, y, x);
     else if (word(x, y) == 0xe7 && word(x + 1, y) == 0x40e7 && word(x, y + 1) == 0xf7 && word(x, y + 2) == 0xe6 && word(x, y + 3) == 0xf6 && inside[i + 3 * N]) put(x, y, 2, 4, kPedestal, y, x);
     else if (!inside[i]) continue;
     else if ((word(x, y) == 0x1c0 || word(x, y) == 0x1e0) && word(x + 1, y) == (word(x, y) | 0x4000) && plan.kind[i] == RoomPlan::kThing) put(x, y, 2, 2, word(x, y) == 0x1c0 ? kFireBowl : kColdBowl, y, x);
     else if ((word(x, y) == 0x1e1 || word(x, y) == 0x1e2) && word(x + 1, y) == (word(x, y) | 0x4000) && word(x, y + 1) == word(x, y) + 0x10 && plan.kind[i] == RoomPlan::kThing) put(x, y, 2, 2, word(x, y) == 0x1e1 ? kChest : kOpenChest, y, x);
     else if (word(x, y) == 0x1e6 && word(x + 1, y) == 0x41e6 && word(x, y + 1) == 0x1f6 && word(x + 1, y + 1) == 0x41f6) put(x, y, 2, 2, kSpikes, y, x);
+    else if ((word(x, y) & 0x43ff) == 0x1a0 && (word(x + 5, y) & 0x43ff) == 0x41a0 && (word(x, y + 2) & 0x3ff) == 0x194) put(x, y, 6, 3, kBasin, y, x);  // a tub that lies across
     else if (word(x, y) == 0x1a0 && word(x + 1, y) == 0x1a1 && word(x + 2, y) == 0x41a0 && word(x, y + 1) == 0x1a2 && word(x, y + 4) == 0x194) put(x, y, 3, 5, kBasin, y, x);
     else if (word(x, y) == 0x148 && word(x + 1, y) == 0x4148 && word(x, y + 1) == 0x149 && word(x + 1, y + 1) == 0x4149) put(x, y, 2, 2, kStool, y, x);
     else if (word(x, y) == 0x148 && word(x + 1, y) == 0x4148 && whole >= 0) put(x, y, 2, 2, kStool, whole / N, whole % N);  // behind a shelf
@@ -3742,6 +3897,12 @@ void Terrain::EmitThings(const Hd2dScene &s, const Hd2dRoom &room, const RoomPla
     items.push_back({ x, y, x + 2, y + 2, {}, kNoFurniture, y, x });
     for (int k = 0; k < 4; k++) seen[i + (k & 1) + (k >> 1) * N] = 1;
   }
+  for (int y = 0; y + 8 <= N; y++)  // the foot of the smiths' forge is a part of its trough of embers
+    for (int x = 0; x + 6 <= N; x++) {
+      if ((s.words[cell(x, y)] & 0x43ff) != 0x14a || (s.words[cell(x + 5, y)] & 0x43ff) != 0x414a || (s.words[cell(x + 2, y + 2)] & 0x43ff) != 0x1b3 || (s.words[cell(x + 2, y + 3)] & 0x43ff) != 0x1b4) continue;
+      for (int cy = y; cy < y + 8; cy++)
+        for (int cx = x; cx < x + 6; cx++) seen[cy * N + cx] = 1;
+    }
   for (int i = 0; i < N * N; i++) {
     if (plan.kind[i] != RoomPlan::kThing || !inside[i] || seen[i]) continue;
     const uint8_t a = attr_[cell(i % N, i / N)];

@@ -232,7 +232,7 @@ private:
   void EmitThings(const Hd2dScene &s, const Hd2dRoom &room, const RoomPlan &plan, const std::vector<int> &area, const std::vector<int> &inside, const std::vector<float> &level);
   void EmitRoomPot(float u, float v, float level, bool skull);
   static float ThingHeight(int rows);
-  enum Furniture { kNoFurniture, kBarrel, kStool, kRoomTable, kBed, kShelf, kFigure, kFigureWithTablet, kSkullBowl, kTorch, kPedestal, kFireBowl, kColdBowl, kChest, kOpenChest, kBasin, kBottle, kSpikes };
+  enum Furniture { kNoFurniture, kBarrel, kStool, kRoomTable, kBed, kShelf, kFigure, kFigureWithTablet, kSkullBowl, kTorch, kPedestal, kFireBowl, kColdBowl, kChest, kOpenChest, kBasin, kBottle, kSpikes, kKnight };
   void EmitFurniture(int which, int wide, int rows, float x, float z, float u, float v, float level);
   void EmitThing(bool rail, const std::vector<uint8_t> &on, int wide, int rows, uint8_t attr, float u, float v, float level, float high);  // high: 0 as usual
   float RoomGround(float fx, float fy) const;
@@ -428,7 +428,7 @@ private:
   std::vector<int> fill_;         // cell whose texture is shown on the ground below an object
   std::vector<int> row_start_[kLayers];  // first vertex of each map row, plus the end
   // Objects with a shape of their own. The value stands at one cell of the object, kStonePart in the rest of it.
-  enum Shape : uint8_t { kNoShape, kSmallStoneShape = 2, kBushShape = 3, kBigStoneShape = 4, kPost, kPeg, kPostWithRail, kSkull, kRail, kPot, kTable, kVane, kVaneWithBird, kLittleTree, kDarkLittleTree, kRockPile, kTrough, kGate, kStatue, kBall, kTurret, kPlinth, kHedge, kTopiary, kCactus, kSkeleton, kStoneHead, kTablet, kStonePile, kSign, kMooring, kModel, kTower, kRoot, kStonePart = 0xff };
+  enum Shape : uint8_t { kNoShape, kSmallStoneShape = 2, kBushShape = 3, kBigStoneShape = 4, kPost, kPeg, kPostWithRail, kSkull, kRail, kPot, kTable, kVane, kVaneWithBird, kLittleTree, kDarkLittleTree, kRockPile, kTrough, kGate, kStatue, kBall, kTurret, kPlinth, kHedge, kTopiary, kCactus, kSkeleton, kStoneHead, kTablet, kStonePile, kSign, kMooring, kMailbox, kGrave, kWell, kModel, kTower, kRoot, kStonePart = 0xff };
   std::vector<uint8_t> stone_;
   std::vector<std::pair<int, uint8_t>> props_;  // cells found by FindProps
   std::map<int, int> models_;     // which model stands at an upper left cell
