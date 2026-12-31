@@ -168,6 +168,10 @@ The filters are off by default. The "Before" pictures are the original 2D view w
 | **Graphics** | OpenGL 3.3 |
 | **Game file** | Your own copy of the USA version, `.sfc` or `.smc` |
 
+### Android
+
+There is no Android version of this project. Someone else has made a port based on it, for handhelds with two screens such as the AYN Thor: [link-to-the-past-2d-hd-for-android](https://github.com/ocarina-of-code/link-to-the-past-2d-hd-for-android). It is not ours and we have not tested it, so use it at your own risk. We may make our own version when we have the time.
+
 ## Getting started
 
 1. Download the package for your system from the [releases](https://github.com/promptnpray/zelda-a-link-to-the-past-3d-remaster/releases/latest) and unpack it. There is nothing to install or build.
