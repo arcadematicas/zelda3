@@ -4,6 +4,7 @@
 // them, the one in the south leans the same way and is seen from behind.
 // A floor pixel (x, y) at height h lies at (x, h, y + h), like outside.
 #include "hd2d/terrain.h"
+#include "hd2d/settings.h"
 
 #include <algorithm>
 #include <map>
@@ -1025,6 +1026,8 @@ void Terrain::PressTubs(std::vector<Vertex> *out, const Vertex *begin, const Ver
 extern "C" const uint16_t *Dungeon_ObjectTiles(int idx);
 
 void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
+  const size_t first_vert = verts_.size(), first_fire = fires_.size();
+  float mid_x = 0, mid_z = 0;  // the middle of the floor, under or over it lies the point the walls run to
   const int mx = room.x, my = room.y, N = RoomPlan::kN;
   RoomPlan plan;
   plan.Make(s.words + my * w_ + mx, s.attr + my * w_ + mx, room.low, w_);
@@ -3028,6 +3031,13 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
       return k != RoomPlan::kWall && k != RoomPlan::kDoor && k != RoomPlan::kOut && k != RoomPlan::kSlope;
     };
     auto outside = [&](int x, int y) { return !in(x, y) || plan.kind[y * N + x] == RoomPlan::kOut; };
+    {
+      int w = N, e = 0, n = N, south = 0;
+      for (int y = 0; y < N; y++)
+        for (int x = 0; x < N; x++)
+          if (is_floor(x, y)) w = std::min(w, x), e = std::max(e, x + 1), n = std::min(n, y), south = std::max(south, y + 1);
+      if (e > w) mid_x = (w + e) * 4.0f, mid_z = (n + south) * 4.0f;
+    }
     auto pit = [&](int x, int y) { return is_floor(x, y) && attr_[cell(x, y)] == 0x20; };
     std::vector<float> high(G * G, 1e9f), most(G * G, 0), from(G * G, 0);  // from: the floor it is counted from
     std::vector<uint8_t> source(G * G, 0), solid(G * G, 0);  // solid: a wall or a floor touches this point
@@ -3724,6 +3734,63 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
       }
   }
   EmitThings(s, room, plan, area, inside, north);
+  // The wall angle in the settings. Upwards, all that stands closes in towards the middle of the floor or opens away
+  // from it. Closing, only the walls at the sides move, and never past upright: a wall that hangs over, or a steeper one
+  // in front, could not be seen. Each height moves as one, so nothing can cross.
+  if (g_hd2d_prefs.wall_steep && mid_x > 0 && lid_h_ > 0) {
+    const float steep = 0.05f * g_hd2d_prefs.wall_steep, most = 0.85f * lid_h_;
+    const float cx = x0_ + mx * kCell + mid_x, cz = y0_ + my * kCell + mid_z;
+    auto by_x = [&](float x, float h) {
+      const float up = std::min(std::max(h / lid_h_, 0.0f), 1.0f), d = -steep * (x - cx);
+      return (steep > 0 ? std::min(std::max(d, -most), most) : d) * up;
+    };
+    auto by_z = [&](float z, float h) { return steep > 0 ? 0 : -steep * (z - cz) * std::min(std::max(h / lid_h_, 0.0f), 1.0f); };
+    // Things keep their shape: each moves as a whole, as far as the wall does where its foot is. What stands on the
+    // floor stays. Parts that lie over one another, as a flame over its bowl, are one thing.
+    struct Body { float x0, x1, z0, z1, low, dx, dz; };
+    std::vector<Body> bodies;
+    auto thing = [](const Vertex &v) { return v.material >= kMatObject && v.material < kMatSprite; };
+    std::vector<int> of(verts_.size() - first_vert, -1);
+    auto touch = [](const Body &a, const Body &b) { return a.x0 <= b.x1 + 1 && b.x0 <= a.x1 + 1 && a.z0 <= b.z1 + 1 && b.z0 <= a.z1 + 1; };
+    std::vector<int> into;  // the body a body has become a part of
+    auto root = [&](int i) { while (into[i] != i) i = into[i] = into[into[i]]; return i; };
+    for (size_t t = first_vert; t + 2 < verts_.size(); t += 3) {
+      const Vertex *v = &verts_[t];
+      if (!thing(v[0])) continue;
+      Body n = { std::min({ v[0].x, v[1].x, v[2].x }), std::max({ v[0].x, v[1].x, v[2].x }), std::min({ v[0].z, v[1].z, v[2].z }), std::max({ v[0].z, v[1].z, v[2].z }), std::min({ v[0].y, v[1].y, v[2].y }), 0, 0 };
+      int at = -1;
+      for (int i = 0; i < (int)bodies.size(); i++) {
+        if (into[i] != i || !touch(bodies[i], n)) continue;
+        Body &m = bodies[i];
+        n = { std::min(n.x0, m.x0), std::max(n.x1, m.x1), std::min(n.z0, m.z0), std::max(n.z1, m.z1), std::min(n.low, m.low), 0, 0 };
+        if (at < 0) at = i;
+        else into[i] = at;
+      }
+      if (at < 0) at = (int)bodies.size(), bodies.push_back(n), into.push_back(at);
+      else bodies[at] = n;
+      for (int k = 0; k < 3; k++) of[t - first_vert + k] = at;
+    }
+    for (Body &b : bodies) b.dx = by_x((b.x0 + b.x1) / 2, b.low), b.dz = by_z((b.z0 + b.z1) / 2, b.low);
+    for (size_t i = first_fire; i < fires_.size(); i++) {  // their light goes along
+      Terrain::Fire &f = fires_[i];
+      float dx = by_x(f.x, f.high), dz = by_z(f.z, f.high);
+      for (int k = 0; k < (int)bodies.size(); k++) {
+        const Body &b = bodies[k];
+        if (into[k] == k && f.x >= b.x0 - 2 && f.x <= b.x1 + 2 && f.z >= b.z0 - 2 && f.z <= b.z1 + 2) dx = b.dx, dz = b.dz;
+      }
+      f.x += dx, f.z += dz;
+    }
+    for (size_t t = first_vert; t < verts_.size(); t++) {
+      Vertex &v = verts_[t];
+      if (thing(v)) {
+        const int i = of[t - first_vert];
+        if (i >= 0) v.x += bodies[root(i)].dx, v.z += bodies[root(i)].dz;
+      } else if (v.material < 0.2f) {
+        const float dx = by_x(v.x, v.y), dz = by_z(v.z, v.y);
+        v.x += dx, v.z += dz;
+      }
+    }
+  }
 }
 
 // The balcony of Agahnim: two rails on nine posts, and the sky behind them. All of it is drawn from the front in the

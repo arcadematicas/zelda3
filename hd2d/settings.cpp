@@ -22,7 +22,11 @@ extern "C" {
 #include "snes/ppu.h"
 }
 
-Hd2dPrefs g_hd2d_prefs = { 1, 1, 1, 1, 1, 1, 0, 128, 1, 100, 0, 0, 0, 0, {}, 0, 0, 0, 0, 1, 0, {}, 1, 2, 1, 1, 5, 4, -1, 0, 1, 2, 0, 2, 1, 1, 1, 1, 1, 1, 1 };
+static Hd2dPrefs WithStart(Hd2dPrefs p) {
+  p.angle = kHd2dAngle_Start - kHd2dAngle_Usual, p.wall_less = kHd2dWall_Most - kHd2dWall_Start, p.room_lens = kHd2dLens_Start;
+  return p;
+}
+Hd2dPrefs g_hd2d_prefs = WithStart({ 1, 1, 1, 1, 1, 1, 0, 128, 1, 100, 0, 0, 0, 0, {}, 0, 0, 0, 0, 1, 0, {}, 1, 2, 1, 1, 5, 4, -1, 0, 1, 2, 0, 2, 1, 1, 1, 1, 1, 1, 1 });
 
 namespace {
 #if defined(__APPLE__) && !defined(TRY_BORDERLESS)
@@ -40,7 +44,7 @@ bool g_sure;                 // a used slot was chosen to be saved: once more an
 enum Item {
   kToSave, kToLoad, kToGraphics, kToSound, kToControls, kToLanguage, kDefaults, kQuit, kBack,
   kView, kFull, kWindow, kVsync, kSharp, kFps, kToCamera, kToEffects, kToFilters,
-  kAngle, kWallAngle, kCamera, kSoft, kSeamless,
+  kAngle, kWallAngle, kWallSteep, kLens, kCamera, kSoft, kSeamless,
   kAll, kGlow, kDay, kHour, kHeadLight, kHeadWeather, kHeadWorld, kHeadFight, kAllParts,
   kPart, kRefine = kPart + kHd2dFx_Count, kScan, kGrey, kToTube, kToTv, kFilterReset,
   kTube, kTubeShape, kTubeFine,
@@ -62,7 +66,8 @@ const Entry kEntries[kItemCount] = {
   { { "ALLES ZUR]CKSETZEN", "RESET EVERYTHING" } }, { { "ZUR]CK ZUM SPIEL", "BACK TO THE GAME" } }, { { "ZUR]CK", "BACK" }, { "EINE SEITE ZUR]CK", "ONE PAGE BACK" } },
   { { "3D-ANSICHT", "3D VIEW" } }, { { "VOLLBILD", "FULL SCREEN" } }, { { "FENSTERGR\\SSE", "WINDOW SIZE" }, { "GR\\SSE DES FENSTERS IN PIXELN", "SIZE OF THE WINDOW IN PIXELS" } }, { { "VSYNC", "VSYNC" } }, { { "3D-AUFL\\SUNG", "3D RESOLUTION" } }, { { "BILDRATE ZEIGEN", "SHOW FRAME RATE" } },
   { { "KAMERA...", "CAMERA..." } }, { { "EFFEKTE...", "EFFECTS..." } }, { { "BILDFILTER...", "PICTURE FILTERS..." } },
-  { { "KAMERAWINKEL", "CAMERA ANGLE" } }, { { "WANDWINKEL", "WALL ANGLE" }, { "STEILERE W[NDE IN DEN NEUEN R[UMEN", "STEEPER WALLS IN THE NEW ROOMS" } }, { { "BOSS-KAMERA", "BOSS CAMERA" } }, { { "WEICHE KAMERA", "SOFT CAMERA" } },
+  { { "KAMERAWINKEL", "CAMERA ANGLE" } }, { { "WANDH\\HE", "WALL HEIGHT" }, { "WIE HOCH DIE W[NDE IN R[UMEN SIND", "HOW HIGH THE WALLS IN ROOMS ARE" } },
+  { { "WANDWINKEL", "WALL ANGLE" }, { "WIE STEIL DIE W[NDE STEHEN", "HOW STEEP THE WALLS STAND" } }, { { "GERADE KAMERA", "STRAIGHT CAMERA" }, { "WENIGER SCHR[GE LINIEN IN R[UMEN", "FEWER SLANTING LINES IN ROOMS" } }, { { "BOSS-KAMERA", "BOSS CAMERA" } }, { { "WEICHE KAMERA", "SOFT CAMERA" } },
   { { "FLIESSENDE OBERWELT", "SEAMLESS OVERWORLD" } },
   { { "ALLE EFFEKTE", "ALL EFFECTS" }, { "WIE DIE TASTE E", "THE SAME AS THE KEY E" } },
   { { "LEUCHTEN UND TIEFE", "GLOW AND DEPTH" }, { "WIE DIE TASTE M", "THE SAME AS THE KEY M" } },
@@ -136,7 +141,7 @@ struct PageOf { const char *title[2]; int parent; bool low; int count; int item[
 const PageOf kPage[kPages] = {
   { { "EINSTELLUNGEN", "SETTINGS" }, -1, false, 13, { kToSave, kToLoad, kToFilters, kToTime, kToSky, kToWorld, kToGraphics, kToSound, kToControls, kToRules, kToLanguage, kDefaults, kQuit } },
   { { "GRAFIK", "GRAPHICS" }, kMain, false, 9, { kView, kFull, kWindow, kVsync, kSharp, kFps, kToCamera, kToEffects, kBack } },
-  { { "KAMERA", "CAMERA" }, kGraphics, false, 7, { kAngle, kWallAngle, kCamera, kSoft, kSeamless, kSeeLink, kBack } },
+  { { "KAMERA", "CAMERA" }, kGraphics, false, 9, { kAngle, kWallAngle, kWallSteep, kLens, kCamera, kSoft, kSeamless, kSeeLink, kBack } },
   { { "EFFEKTE", "EFFECTS" }, kGraphics, true, 20, { kAll, kGlow,
       kHeadLight, kPart + kHd2dFx_Lamps, kPart + kHd2dFx_Mood, kPart + kHd2dFx_Beams,
       kHeadWeather, kPart + kHd2dFx_Fog, kPart + kHd2dFx_Weather, kPart + kHd2dFx_Water,
@@ -183,7 +188,7 @@ bool Binding() { return g_page == kKeyList || g_page == kPadList; }  // a list o
 bool Slots() { return g_page == kSavePage || g_page == kLoadPage; }  // the pictures of the save states
 bool Heading(int item) { return item >= kHeadLight && item <= kHeadFight; }
 // What shows in the picture at once: after a change only a narrow bar covers it for a moment.
-bool Live(int item) { return item == kView || item == kSharp || item == kToEffects || item == kAngle || item == kWallAngle; }
+bool Live(int item) { return item == kView || item == kSharp || item == kToEffects || item == kAngle || item == kWallAngle || item == kWallSteep || item == kLens; }
 const char *const kEffectKeys[kHd2dFx_Count] = { "fx_lamps", "fx_mood", "fx_beams", "fx_fog", "fx_weather", "fx_water", "fx_animals", "fx_drift", "fx_details", "fx_sword", "fx_weapons", "fx_magic" };  // in the file
 const char *const kSkyKeys[9] = { "showers", "showers_often", "rain", "rain_dark", "rain_wind", "lightning", "thunder", "rain_sound", "puddles" };
 const char *const kRefineNames[] = { nullptr, "INTERPOLATION", "BILINEAR", "2XSAI", "SUPER EAGLE", "SUPER 2XSAI", "HQ2X", "HQ3X", "HQ4X" };
@@ -279,11 +284,13 @@ void Change(int item, int by) {  // by 0: the main button
   case kFps: Hd2d_Switch(3); break;
   case kToEffects: case kAll: Hd2d_Switch(2); break;
   case kAngle:
-    p.angle = by ? std::min(std::max(p.angle + by, (int)kHd2dAngle_Least - kHd2dAngle_Usual), (int)kHd2dAngle_Most - kHd2dAngle_Usual) : 0;
+    p.angle = by ? std::min(std::max(p.angle + by, (int)kHd2dAngle_Least - kHd2dAngle_Usual), (int)kHd2dAngle_Most - kHd2dAngle_Usual) : kHd2dAngle_Start - kHd2dAngle_Usual;
     break;
   case kWallAngle:
-    p.wall_less = by ? std::min(std::max(p.wall_less - by, 0), kHd2dWall_Most - kHd2dWall_Least) : 0;
+    p.wall_less = by ? std::min(std::max(p.wall_less - by, 0), kHd2dWall_Most - kHd2dWall_Least) : kHd2dWall_Most - kHd2dWall_Start;
     break;
+  case kWallSteep: p.wall_steep = by ? std::min(std::max(p.wall_steep + by, (int)kHd2dSteep_Least), (int)kHd2dSteep_Most) : 0; break;
+  case kLens: p.room_lens = by ? std::min(std::max(p.room_lens + by, 0), (int)kHd2dLens_Most) : kHd2dLens_Start; break;
   case kCamera: flip(p.camera); break;
   case kSoft: flip(p.soft); break;
   case kSeamless: flip(p.seamless); break;
@@ -331,7 +338,7 @@ void Change(int item, int by) {  // by 0: the main button
     const int window = p.window_h;
     int figures[3];  // the other files keep theirs
     memcpy(figures, p.figure_of, sizeof(figures));
-    p = Hd2dPrefs{ 1, 1, 1, 1, 1, 1, full, 128, menu, 100, 0, 0, 0, 0, {}, 0, 0, 0, 0, 1, 0, {}, 1, 2, 1, 1, 5, 4, game, 0, 1, 2, 0, 2, 1, 1, 1, 1, 1, 1, 1 };
+    p = WithStart({ 1, 1, 1, 1, 1, 1, full, 128, menu, 100, 0, 0, 0, 0, {}, 0, 0, 0, 0, 1, 0, {}, 1, 2, 1, 1, 5, 4, game, 0, 1, 2, 0, 2, 1, 1, 1, 1, 1, 1, 1 });
     p.window_h = window;
     p.rules_set = p.rules_on = 0;  // back to zelda3.ini
     if (!music) SwitchMusic();
@@ -381,7 +388,9 @@ void ValueOf(int item, char *to, size_t size) {
   }
   case kAll: text = Hd2d_IsOn(2) ? on : off; break;
   case kAngle: snprintf(to, size, "%d %s", kHd2dAngle_Usual + p.angle, T("GRAD", "DEGREES")); return;
-  case kWallAngle: snprintf(to, size, "%d %s", kHd2dWall_Most - p.wall_less, T("GRAD", "DEGREES")); return;
+  case kWallAngle: snprintf(to, size, "%d", kHd2dWall_Most - p.wall_less - kHd2dWall_Least + 1); return;
+  case kWallSteep: snprintf(to, size, p.wall_steep ? "%+d" : "%d", p.wall_steep); return;
+  case kLens: snprintf(to, size, "%d", p.room_lens); return;
   case kCamera: text = p.camera ? on : off; break;
   case kSoft: text = p.soft ? on : off; break;
   case kSeamless: text = p.seamless ? on : off; break;
@@ -497,6 +506,8 @@ extern "C" void Hd2dSettings_Load(void) {
       if (!strcmp(name, "seamless")) p.seamless = v != 0;
       if (!strcmp(name, "angle")) p.angle = std::min(std::max(v, (int)kHd2dAngle_Least), (int)kHd2dAngle_Most) - kHd2dAngle_Usual;
       if (!strcmp(name, "walls")) p.wall_less = kHd2dWall_Most - std::min(std::max(v, (int)kHd2dWall_Least), (int)kHd2dWall_Most);
+      if (!strcmp(name, "wall_steep")) p.wall_steep = std::min(std::max(v, (int)kHd2dSteep_Least), (int)kHd2dSteep_Most);
+      if (!strcmp(name, "room_lens")) p.room_lens = std::min(std::max(v, 0), (int)kHd2dLens_Most);
       int tune;
       if (sscanf(name, "tune%d", &tune) == 1 && tune >= 0 && tune < 5) p.tune[tune] = std::min(std::max(v, -10), 10);
       if (!strcmp(name, "view")) SetPicture(0, v != 0);
@@ -547,6 +558,7 @@ extern "C" void Hd2dSettings_Save(void) {
   for (int i = 0; i < 9; i++) fprintf(f, "%s %d\n", kSkyKeys[i], sky[i]);
   fprintf(f, "angle %d\n", kHd2dAngle_Usual + p.angle);
   fprintf(f, "walls %d\n", kHd2dWall_Most - p.wall_less);
+  fprintf(f, "wall_steep %d\nroom_lens %d\n", p.wall_steep, p.room_lens);
   fprintf(f, "seelink %d\nfigure_new %d\nfigure_1 %d\nfigure_2 %d\nfigure_3 %d\n", p.see_link, p.figure, p.figure_of[0], p.figure_of[1], p.figure_of[2]);
   fprintf(f, "vsync %d\nseamless %d\n", p.vsync, p.seamless);
   for (int i = 0; i < kHd2dFx_Count; i++) if (p.effects_off >> i & 1) fprintf(f, "%s 0\n", kEffectKeys[i]);
@@ -668,8 +680,10 @@ extern "C" void Hd2dSettings_Draw(unsigned *pixels, int width, int height, int r
   // The bars lie at the lower edge, or at the upper one where Link would be below them.
   const bool above = (main_module_index == 7 || main_module_index == 9) && (int16)(link_y_coord - BG2VOFS_copy2) > 136;
   if (!page.low && here_item >= 0 && Live(here_item) && g_turned && SDL_GetTicks() + 1 - g_turned < 1800) {  // only a narrow bar, or nobody sees what changes
-    const bool wall = here_item == kWallAngle, slides = here_item == kAngle || wall;
-    const int w = 184, h = slides ? 27 : 17, x0 = (width - w) / 2, y0 = above ? 4 : height - h - 4, most = wall ? kHd2dWall_Most - kHd2dWall_Least : kHd2dAngle_Most - kHd2dAngle_Least, at = wall ? most - g_hd2d_prefs.wall_less : kHd2dAngle_Usual + g_hd2d_prefs.angle - kHd2dAngle_Least;
+    const int item = here_item;
+    const bool slides = item == kAngle || item == kWallAngle || item == kWallSteep || item == kLens;
+    const int w = 184, h = slides ? 27 : 17, x0 = (width - w) / 2, y0 = above ? 4 : height - h - 4, most = item == kWallAngle ? kHd2dWall_Most - kHd2dWall_Least : item == kWallSteep ? kHd2dSteep_Most - kHd2dSteep_Least : item == kLens ? (int)kHd2dLens_Most : kHd2dAngle_Most - kHd2dAngle_Least,
+      at = item == kWallAngle ? most - g_hd2d_prefs.wall_less : item == kWallSteep ? g_hd2d_prefs.wall_steep - kHd2dSteep_Least : item == kLens ? g_hd2d_prefs.room_lens : kHd2dAngle_Usual + g_hd2d_prefs.angle - kHd2dAngle_Least;
     frame(x0, y0, w, h, 0);
     char value[96], name[96];
     ValueOf(here_item, value, sizeof(value));
@@ -678,7 +692,7 @@ extern "C" void Hd2dSettings_Draw(unsigned *pixels, int width, int height, int r
     hd2d::Text(pixels, width, x0 + 9, y0 + 5, name, white);
     hd2d::Text(pixels, width, x0 + w - 9 - hd2d::TextWidth(value), y0 + 5, value, bright);
     if (!slides) return;
-    const int long_ = w - 20, knob = at * (long_ - 4) / most, usual = wall ? long_ - 4 : (kHd2dAngle_Usual - kHd2dAngle_Least) * (long_ - 4) / most;
+    const int long_ = w - 20, knob = at * (long_ - 4) / most, usual = (item == kWallAngle ? kHd2dWall_Start - kHd2dWall_Least : item == kWallSteep ? -kHd2dSteep_Least : item == kLens ? (int)kHd2dLens_Start : kHd2dAngle_Start - kHd2dAngle_Least) * (long_ - 4) / most;
     for (int x = 0; x < long_; x++) for (int y = 18; y < 20; y++) pixels[(y0 + y) * width + x0 + 10 + x] = x < knob ? gold : bar;
     for (int y = 21; y < 23; y++) for (int x = 1; x < 3; x++) pixels[(y0 + y) * width + x0 + 10 + usual + x] = grey;  // a mark below the usual one
     for (int y = 16; y < 22; y++) for (int x = 0; x < 4; x++) pixels[(y0 + y) * width + x0 + 10 + knob + x] = bright;

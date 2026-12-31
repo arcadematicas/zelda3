@@ -78,6 +78,9 @@ const float kUsualPitch = 41.0f * 3.14159f / 180;
 float g_pitch = kUsualPitch;           // how steeply the camera looks down, the player can change it
 const float kTanHalfFov = 0.206f;      // 23 degrees: a long lens keeps the miniature look, and the far end hardly wider than the near one
 const float kDistance = 448.5f;
+// In rooms the player may move the camera away and narrow the lens as much: the same size, but lines into the depth
+// lean less. Set for each picture, like g_stretch.
+float g_tan_half = kTanHalfFov, g_distance = kDistance;
 const float kSideDoor = 16;            // the same for one in a wall at the side
 const float kSouthDoor = 0;            // and how far one sees him in one of the southern wall
 const float kDoorTop = 16 * 1.22f, kDoorFront = 4;  // the lintel of a door in a northern wall: how high, and how far it stands out
@@ -583,6 +586,7 @@ private:
   Ground ground_;
   Terrain &terrain_ = ground_.terrain;
   Ahead ahead_;
+  int built_steep_ = 0;          // the wall angle the ground was built with
   Ground *fades_ = nullptr;      // the ground of the area he has just left, how far the new one has taken its place, and how much lower it counts its heights
   float new_share_ = 1, fades_level_ = 0;
   float cover_share_ = 0, rain_share_ = 0;  // the drawing over everything and the rain come and go slowly on the open overworld
@@ -950,7 +954,7 @@ static const uint16_t *PartTiles(const Hd2dScene &s, const Hd2dPart &p, int at) 
 
 void Renderer::UploadSprites(const Hd2dScene &s, const Mat4 &vp, int width, int height) {
   // Screen pixels per pixel of a figure, a whole number.
-  const float scale = std::max(std::round(height / (2 * kTanHalfFov * kDistance)), 1.0f);
+  const float scale = std::max(std::round(height / (2 * g_tan_half * g_distance)), 1.0f);
   const int kCols = 16, kCellPx = 16, tw = kCols * kCellPx, stones_y = std::max((s.num_parts + kCols - 1) / kCols, 8) * kCellPx, cloak_top = stones_y + kHd2dMaxStones / 8 * 32, casts_top = cloak_top + 64, crown_top = casts_top + 3 * 64, th = crown_top + 64;
   static uint32_t px[256 * (kHd2dMaxParts + kHd2dMaxStones * 4 + 64 + 192 + 64)];
   memset(px, 0, tw * th * sizeof(px[0]));
@@ -1938,7 +1942,7 @@ static Mat4 Inverse(const Mat4 &a) {
 
 // Blurred reflections in water and puddles, in pixels as large as those of the figures.
 void Renderer::DrawMirror(const Mat4 &vp, const Vec3 &eye, const Vec3 &fwd, float time, int rw, int rh) {
-  const int px = std::max((int)std::round(rh / (2 * kTanHalfFov * kDistance)), 1);
+  const int px = std::max((int)std::round(rh / (2 * g_tan_half * g_distance)), 1);
   const int w = (rw + px - 1) / px, h = (rh + px - 1) / px;
   mirror_.Resize(w, h, GL_RGBA16F), mirror_soft_.Resize(w, h, GL_RGBA16F);
   glDisable(GL_BLEND), glDisable(GL_DEPTH_TEST), glBindVertexArray(empty_vao_);
@@ -1982,7 +1986,7 @@ void Renderer::DrawMirror(const Mat4 &vp, const Vec3 &eye, const Vec3 &fwd, floa
 
 void Renderer::DrawSmoke(const Mat4 &vp, const Vec3 &eye, const Vec3 &fwd, float ground, float time, int rw, int rh) {
   if (!keys_on_ || haze_ < 0.02f) return;
-  const int px = std::max((int)std::round(rh / (2 * kTanHalfFov * kDistance)), 1);  // like the pixels of the figures
+  const int px = std::max((int)std::round(rh / (2 * g_tan_half * g_distance)), 1);  // like the pixels of the figures
   smoke_.Resize((rw + px - 1) / px, (rh + px - 1) / px, GL_RGBA16F);
   glBindTexture(GL_TEXTURE_2D, smoke_.tex), glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
   const float none[4] = {};
@@ -2014,7 +2018,7 @@ void Renderer::DrawCloak(const Shader &then) {
   glReadBuffer(GL_COLOR_ATTACHMENT0), glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, 0, 0, rw, rh, 0);
   cloak_sh_->Use(), cloak_sh_->Set("uBehind", 0), cloak_sh_->Set("uSprites", 1), cloak_sh_->Set("uFrom", cloak_from_[0], cloak_from_[1]);
   cloak_sh_->Set("uTime", cloak_time_), cloak_sh_->Set("uOn", cloak_), cloak_sh_->Set("uMoves", cloak_moves_), cloak_sh_->Set("uFilters", filters_ ? 1.0f : 0.0f);
-  cloak_sh_->Set("uDot", std::max(std::round(rh / (2 * kTanHalfFov * kDistance)), 1.0f));
+  cloak_sh_->Set("uDot", std::max(std::round(rh / (2 * g_tan_half * g_distance)), 1.0f));
   BindTex(1, sprite_tex_);
   glColorMaski(1, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
   glBindVertexArray(spr_vao_), glDrawArrays(GL_TRIANGLES, spr_count_ - cloak_count_, cloak_count_);
@@ -2166,7 +2170,7 @@ void Renderer::LookForLink(const Shader &sh) {
 void Renderer::DrawRain(const Mat4 &vp, const Vec3 &at, float time, int rw, int rh, float much, float slant, float light) {
   const int kDrops = (int)(1360 * much);
   const float kWide = 620, kLong = 580, kHigh = 170, kSpeed = 430, kSlant = slant, kSplash = 0.16f;
-  const float px = std::max(std::round(rh / (2 * kTanHalfFov * kDistance)), 1.0f);  // like the pixels of the figures
+  const float px = std::max(std::round(rh / (2 * g_tan_half * g_distance)), 1.0f);  // like the pixels of the figures
   std::vector<float> out;
   auto noise = [](uint32_t a, uint32_t b) {
     uint32_t h = a * 374761393u + b * 668265263u;
@@ -2227,7 +2231,7 @@ void Renderer::DrawRain(const Mat4 &vp, const Vec3 &at, float time, int rw, int 
 
 // Where the falling water ends drops jump up, and small clouds of foam swell and fade.
 void Renderer::DrawSpray(const Hd2dScene &s, const Mat4 &vp, float time, int rw, int rh) {
-  const float px = std::max(std::round(rh / (2 * kTanHalfFov * kDistance)), 1.0f);
+  const float px = std::max(std::round(rh / (2 * g_tan_half * g_distance)), 1.0f);
   float now = 0, full = 1;
   for (int i = 32; i < 128; i++)
     for (int k = 0; k < 15; k += 5) now += s.cgram[i] >> k & 31, full += s.full_colours[i] >> k & 31;
@@ -2276,7 +2280,7 @@ void Renderer::DrawMotes(const Mat4 &vp, const Vec3 &at, float time, int rh) {
   glEnable(GL_BLEND), glBlendFunc(GL_ONE, GL_ONE), glDepthMask(GL_FALSE), glEnable(0x8642 /* GL_PROGRAM_POINT_SIZE */);
   glColorMaski(1, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
   mote_sh_->Use(), mote_sh_->Set("uViewProj", vp), mote_sh_->Set("uTime", time), mote_sh_->Set("uCenter", at);
-  mote_sh_->Set("uSize", rh * 1.6f), mote_sh_->Set("uColor", Vec3{ 0.62f * day_.tint[0], 0.56f * day_.tint[1], 0.32f * day_.tint[2] });
+  mote_sh_->Set("uSize", rh * 1.6f * (g_distance / kDistance)), mote_sh_->Set("uColor", Vec3{ 0.62f * day_.tint[0], 0.56f * day_.tint[1], 0.32f * day_.tint[2] });
   glBindVertexArray(mote_vao_), glDrawArrays(GL_POINTS, 0, 90);
   glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 }
@@ -2317,14 +2321,14 @@ GLuint Renderer::PostEffects(int rw, int rh, float aspect, float link_z) {
   int hw = std::max(rw / 2, 1), hh = std::max(rh / 2, 1);
   int ah = std::min(hh, 400), aw = std::max(hw * ah / hh, 1);
   ao_.Resize(aw, ah, GL_R8), ao2_.Resize(aw, ah, GL_R8), dof_.Resize(hw, hh, GL_RGBA16F);
-  ao_sh_->Use(), ao_sh_->Set("uAux", 0), ao_sh_->Set("uTan", kTanHalfFov * aspect, kTanHalfFov);
+  ao_sh_->Use(), ao_sh_->Set("uAux", 0), ao_sh_->Set("uTan", g_tan_half * aspect, g_tan_half);
   BindTex(0, scene_aux_), Pass(ao_);
   blur_sh_->Use(), blur_sh_->Set("uTex", 0);
   blur_sh_->Set("uStep", 1.0f / aw, 0.0f), BindTex(0, ao_.tex), Pass(ao2_);
   blur_sh_->Set("uStep", 0.0f, 1.0f / ah), BindTex(0, ao2_.tex), Pass(ao_);
 
   dof_sh_->Use(), dof_sh_->Set("uTex", 0), dof_sh_->Set("uAux", 1), dof_sh_->Set("uAo", 2);
-  dof_sh_->Set("uFocus", link_z), dof_sh_->Set("uAspect", aspect), dof_sh_->Set("uStrength", 1.0f);
+  dof_sh_->Set("uFocus", link_z), dof_sh_->Set("uAspect", aspect), dof_sh_->Set("uStrength", 1.0f), dof_sh_->Set("uLong", g_distance / kDistance);
   BindTex(2, ao_.tex), BindTex(1, scene_aux_), BindTex(0, scene_color_), Pass(dof_);
 
   GLuint src = dof_.tex;
@@ -2383,6 +2387,8 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   // The menus and the story are arranged for the usual camera.
   const bool steep = Hd2dHeightMap() && s.indoors && !terrain_.open_sky();
   g_stretch = steep ? kStretch * std::tan((kHd2dWall_Most - g_hd2d_prefs.wall_less) * 3.14159f / 180) : kStretch;
+  const float longer = steep && !s.staged ? 1 + 0.5f * g_hd2d_prefs.room_lens : 1;
+  g_tan_half = kTanHalfFov / longer, g_distance = kDistance * longer;
   const float pitch = in_land_ || s.staged ? kUsualPitch : (41.0f + g_hd2d_prefs.angle) * 3.14159f / 180;
   if (in_land_ || instant_ || !have_ground_ || std::fabs(pitch - g_pitch) < 0.002f) g_pitch = pitch;
   else g_pitch += (pitch - g_pitch) * (1 - std::exp(-dt / 0.07f));
@@ -2401,12 +2407,14 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   glDisable(GL_BLEND), glDisable(GL_CULL_FACE), glDisable(GL_SCISSOR_TEST);
   // The painted leaves of some woods face the camera. They are made again once it has come to rest.
   const bool turned = terrain_.leaves() && std::fabs(terrain_.leaf_pitch() - pitch) > 0.001f && g_pitch == pitch;
-  if (terrain_version_ != s.map_version || turned) {
+  const bool leaned = built_steep_ != g_hd2d_prefs.wall_steep;  // chosen in the menu, the walls are built anew
+  if (terrain_version_ != s.map_version || turned || leaned) {
+    built_steep_ = g_hd2d_prefs.wall_steep;
     terrain_version_ = s.map_version;
     std::vector<std::pair<int, int>> changed;
     const bool ready = take_ && take_ == s.map_version;
     take_ = 0;
-    if (!ready && !turned && !getenv("FULL") && terrain_.Clear(s, &changed)) {
+    if (!ready && !turned && !leaned && !getenv("FULL") && terrain_.Clear(s, &changed)) {
       glBindBuffer(GL_ARRAY_BUFFER, ground_.vbo);
       for (const auto &c : changed) glBufferSubData(GL_ARRAY_BUFFER, c.first * sizeof(Vertex), (c.second - c.first) * sizeof(Vertex), terrain_.vertices().data() + c.first);
     } else {
@@ -2415,7 +2423,7 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
     fades_ = nullptr;
     if (ready) std::swap(ground_, next_);
     else {
-      if (!turned && !s.crossing) fades_ = ahead_.Take(s, ground_, pitch), new_share_ = 0;
+      if (!turned && !leaned && !s.crossing) fades_ = ahead_.Take(s, ground_, pitch), new_share_ = 0;
       if (!fades_) ahead_.Wait(), terrain_.SetLeafPitch(pitch), terrain_.Build(s), ground_.sent = 0, ground_.Send();
     }
     before = terrain_.GroundAt(s.focus_x, s.focus_y, s.below) - before;
@@ -2479,9 +2487,9 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   // that it is free along the rest of a border.
   {
     // How far the picture goes from Link, at this angle of the camera: the lower it looks, the further.
-    const float away = kDistance * g_hd2d_dev_zoom, height = away * std::sin(g_pitch), back = away * std::cos(g_pitch), lens = std::atan(kTanHalfFov);
+    const float away = g_distance * g_hd2d_dev_zoom, height = away * std::sin(g_pitch), back = away * std::cos(g_pitch), lens = std::atan(g_tan_half);
     const float far_ground = height / std::tan(g_pitch - lens) - back, near_ground = back - height / std::tan(g_pitch + lens);
-    const float far_width = kTanHalfFov * away * aspect * (1 + far_ground * std::cos(g_pitch) / away);
+    const float far_width = g_tan_half * away * aspect * (1 + far_ground * std::cos(g_pitch) / away);
     const float reach_x = far_width + 50, reach_north = far_ground + 45, reach_south = near_ground + 28, ramp = 96;
     auto near = [&](float away, float reach) { float t = std::min(std::max((reach + ramp - away) / ramp, 0.0f), 1.0f); return t * t * (3 - 2 * t); };
     auto smooth = [](float t) { t = std::min(std::max(t, 0.0f), 1.0f); return t * t * (3 - 2 * t); };
@@ -2557,19 +2565,19 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   // from the middle to the edge of the picture. The lens moves sideways or
   // up for that, but never far: that distorts the perspective.
   const float kMostShift = 0.65f, kBelow = -14;  // the ground may lie lower than Link and is seen further out then
-  float dist = kDistance * g_hd2d_dev_zoom, half_h = kTanHalfFov * dist, half_w = half_h * aspect;
+  float dist = g_distance * g_hd2d_dev_zoom, half_h = g_tan_half * dist, half_w = half_h * aspect;
   auto reach = [&](float shift, float above) {  // how far one sees behind the centre, at a height above the ground
     float h = dist * std::sin(g_pitch) + shift * half_h * std::cos(g_pitch) - above, back = dist * std::cos(g_pitch) - shift * half_h * std::sin(g_pitch);
-    return h / std::tan(g_pitch - std::atan(kTanHalfFov * (1 - shift))) - back;
+    return h / std::tan(g_pitch - std::atan(g_tan_half * (1 - shift))) - back;
   };
   // A small area is narrower than the far end of the picture. The camera goes a little closer there.
   const float wide = win[2] - win[0], widest = 2 * half_w * (1 + reach(0, -84) * std::cos(g_pitch) / dist);
-  dist *= std::min(std::max(wide / widest, 0.8f), 1.0f), half_h = kTanHalfFov * dist, half_w = half_h * aspect;
-  float low = dist * std::cos(g_pitch) - dist * std::sin(g_pitch) / std::tan(g_pitch + std::atan(kTanHalfFov));  // the same towards the camera
+  dist *= std::min(std::max(wide / widest, 0.8f), 1.0f), half_h = g_tan_half * dist, half_w = half_h * aspect;
+  float low = dist * std::cos(g_pitch) - dist * std::sin(g_pitch) / std::tan(g_pitch + std::atan(g_tan_half));  // the same towards the camera
   // Where the southern border lies higher than Link or the northern one lower, a low camera would see beyond it.
   // So much further it sees there for each step of height:
   auto south = [](float pitch) { return g_stretch / std::tan(pitch) - 1; };
-  auto north = [](float pitch, float shift) { return g_stretch / std::tan(pitch - std::atan(kTanHalfFov * (1 - shift))) - 1; };
+  auto north = [](float pitch, float shift) { return g_stretch / std::tan(pitch - std::atan(g_tan_half * (1 - shift))) - 1; };
   float brink[2] = { 0, 0 };
   if (!s.indoors && g_pitch < kUsualPitch)
     for (int k = -8; k <= 8; k++) {
@@ -2582,7 +2590,7 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   // for a low camera, or lie so deep that one looks past the line, like a moat for a steep one.
   float beyond = 0;
   if (s.open_world && limit_[3] < window_[3]) {
-    const float per_height = g_stretch / std::tan(g_pitch + std::atan(kTanHalfFov)) - 1;  // further south per step up
+    const float per_height = g_stretch / std::tan(g_pitch + std::atan(g_tan_half)) - 1;  // further south per step up
     const float wide_near = half_w * 1.2f;
     beyond = 8;  // to spare: the very edge of the picture would still catch a sliver of it
     for (int i = -8; i <= 8; i++)
@@ -2634,7 +2642,7 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   Hd2dFar_SetView(&seen);
   if (getenv("KAMERA")) printf("kam %d sub %d v %.1f %.1f f %.1f %.1f at %.1f %.1f %.1f d %.1f s %.3f u %.3f g %.1f win %.0f %.0f %.0f %.0f t %.2f\n", g_hd2d_dev_tick, s.map_version, s.view_x, s.view_y, s.focus_x, s.focus_y, at.x, at.y, at.z, dist, side, up, smooth_ground_, window_[0], window_[1], window_[2], window_[3], window_time_);
   Mat4 view = LookAt(eye, at + lens, { 0, 1, 0 });
-  Mat4 vp = Mul(Perspective(kTanHalfFov, aspect, 40, 1600 * g_hd2d_dev_zoom, side, up), view);
+  Mat4 vp = Mul(Perspective(g_tan_half, aspect, 40, 1600 * g_hd2d_dev_zoom * (g_distance / kDistance), side, up), view);
   const Hd2dDrama &drama = g_hd2d_drama;
   if (drama.zoom > 1.001f && !s.warp && !s.nowhere) {  // closer to the boss, but never past the edge of the usual picture, and Link stays in it
     auto on_screen = [&](float x, float y, float h, float *sx, float *sy) {
@@ -2653,11 +2661,11 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
     for (int k = 0; k < 16; k += 4) vp.m[k] = (vp.m[k] - to_x * vp.m[k + 3]) * drama.zoom, vp.m[k + 1] = (vp.m[k + 1] - to_y * vp.m[k + 3]) * drama.zoom;
   }
   if (drama.shake != 0 && !s.warp && !s.nowhere) {
-    const float to_y = drama.shake / (kTanHalfFov * kDistance), to_x = 0.45f * to_y / aspect;
+    const float to_y = drama.shake / (g_tan_half * g_distance), to_x = 0.45f * to_y / aspect;
     for (int k = 0; k < 16; k += 4) vp.m[k] += to_x * vp.m[k + 3], vp.m[k + 1] += to_y * vp.m[k + 3];
   }
   if (s.shake_x || s.shake_y) {  // the earth quakes: all shakes and tilts a little, only the counters and texts stand still
-    const float to_y = 1.4f * s.shake_y / (kTanHalfFov * kDistance), to_x = -1.4f * s.shake_x / (kTanHalfFov * kDistance * aspect), tilt = 0.0022f * s.shake_y;
+    const float to_y = 1.4f * s.shake_y / (g_tan_half * g_distance), to_x = -1.4f * s.shake_x / (g_tan_half * g_distance * aspect), tilt = 0.0022f * s.shake_y;
     for (int k = 0; k < 16; k += 4) {
       const float x = vp.m[k], y = vp.m[k + 1], w = vp.m[k + 3];
       vp.m[k] = x + tilt * y / aspect + to_x * w, vp.m[k + 1] = y - tilt * x * aspect + to_y * w;
@@ -2704,7 +2712,7 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   // A spell needs many lights for a few seconds. On very large screens each pixel of the scene then is 2 x 2 of the screen,
   // a pixel of a figure still is made of whole ones.
   const bool coarse = grand_ && g_hd2d_prefs.sharp > 50 &&
-                      (height >= 1400 || (height >= 1000 && std::round(height / (2 * kTanHalfFov * kDistance)) == 2 * std::round(height / 2 / (2 * kTanHalfFov * kDistance))));
+                      (height >= 1400 || (height >= 1000 && std::round(height / (2 * g_tan_half * g_distance)) == 2 * std::round(height / 2 / (2 * g_tan_half * g_distance))));
   int rh = std::max((filters_ ? std::min(height, 1440) : height) * (coarse ? 50 : g_hd2d_prefs.sharp) / 100, 224), rw = rh == height ? width : (int)(rh * aspect + 0.5f);
   GatherLamps(s, time, dt);
   UploadSprites(s, vp, rw, rh);
@@ -2773,7 +2781,7 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   scene_sh_->Set("uSkyColor", Vec3{ 0.27f, 0.35f, 0.50f });
   scene_sh_->Set("uBounceColor", Vec3{ 0.15f, 0.16f, 0.15f });
   scene_sh_->Set("uLean", CardLean()), scene_sh_->Set("uTall", InTheAir()), scene_sh_->Set("uGrass", grass), scene_sh_->Set("uFog", fog);
-  scene_sh_->Set("uFogStart", kDistance * 1.35f), scene_sh_->Set("uFogEnd", kDistance * 2.6f);
+  scene_sh_->Set("uFogStart", g_distance + 0.35f * kDistance), scene_sh_->Set("uFogEnd", g_distance + 1.6f * kDistance);
   scene_sh_->Set("uRefine", g_hd2d_prefs.refine);
   scene_sh_->Set("uPlain", Hd2dHeightMap() && s.indoors && !terrain_.open_sky() ? 1.0f : 0.0f);
   scene_sh_->Set("uFilters", filters_ ? 1.0f : 0.0f), scene_sh_->Set("uArea", shown);
@@ -2902,7 +2910,7 @@ bool Renderer::Draw(GLuint flat_tex, int flat_w, int flat_h, GLuint target, int 
   final_sh_->Set("uBrightness", s.brightness), final_sh_->Set("uMix", mix_ * mix_ * (3 - 2 * mix_));
   {
     const float cx = std::max(iris_at[0], width - iris_at[0]), cy = std::max(iris_at[1], height - iris_at[1]);
-    final_sh_->Set("uIris", Vec3{ iris_at[0], iris_at[1], s.iris < 0 ? -1.0f : s.iris_px ? s.iris_px * 1.35f * std::max(std::round(height / (2 * kTanHalfFov * kDistance)), 1.0f) : s.iris * std::sqrt(cx * cx + cy * cy) });
+    final_sh_->Set("uIris", Vec3{ iris_at[0], iris_at[1], s.iris < 0 ? -1.0f : s.iris_px ? s.iris_px * 1.35f * std::max(std::round(height / (2 * g_tan_half * g_distance)), 1.0f) : s.iris * std::sqrt(cx * cx + cy * cy) });
   }
   final_sh_->Set("uWhite", s.warp ? s.white : -1.0f), final_sh_->Set("uGlow", glow);
   final_sh_->Set("uAspect", aspect), final_sh_->Set("uHudOn", s.hud_on || Hd2dSettings_Open() ? 1.0f : 0.0f), final_sh_->Set("uHudTop", Hd2dSettings_Open() ? 1000.0f : -1.0f - (float)(int16_t)(s.hud_y & 0x1ff ^ 0x100) + 256.0f);

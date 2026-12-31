@@ -245,7 +245,7 @@ Settings
 ├── Ground, Link         look of Link, short grass, sandy paths, footprints
 ├── Graphics
 │   ├── 3D view, Full screen, Window size, VSync, 3D resolution, Show frame rate
-│   ├── Camera           angle, wall angle, boss camera, soft camera, seamless overworld, see Link through things
+│   ├── Camera           angle, walls, straight camera, boss camera, soft camera, seamless overworld, see Link through things
 │   └── Effects          glow and depth, every single effect
 ├── Sound                volume, sound of the place, own music
 ├── Controls             keys, controller buttons, switch items with L/R, rumble
@@ -263,8 +263,10 @@ Settings
 | **VSync** | on | Waits for the screen with each picture, so no picture is torn in two. The game runs at the same speed either way |
 | **3D resolution** | 100% | How finely the 3D world is drawn: 100%, 75% or 50%. Less is faster but softer |
 | **Show frame rate** | off | Frames per second in the corner. Same as **F** |
-| **Camera → Camera angle** | 41 degrees | How steeply the camera looks down: 40 (lower, you see further ahead) to 55 (almost from above, like the original). The picture follows while you change it, Enter goes back to 41 |
-| **Camera → Wall angle** | 60 degrees | How steep the walls of houses and dungeons stand, from 45 to 60 |
+| **Camera → Camera angle** | 55 degrees | How steeply the camera looks down: 40 (lower, you see further ahead) to 55 (almost from above, like the original). The picture follows while you change it, Enter goes back to 55 |
+| **Camera → Wall height** | 8 | How high the walls of houses and dungeons are, from 1 to 16 |
+| **Camera → Wall angle** | 0 | Whether the walls close in (up to +4) or open (down to -3) towards their top |
+| **Camera → Straight camera** | 2 | In rooms, a camera further away with a longer lens: fewer slanting lines, from 0 to 4 |
 | **Camera → Boss camera** | on | The camera moves closer to a boss, and strong hits shake the picture |
 | **Camera → Soft camera** | on | The camera follows Link with a slight delay instead of sticking to him |
 | **Camera → Seamless overworld** | on | The overworld is one map: no stop at the border of an area, and the camera follows Link across it. On a side that no way leads over, the camera stops at the border as usual. Enemies close by move on both sides of a border and can follow him over it; soldiers that stray too far or lose him walk back to their post. Only in 3D. Off brings back the stop at each border |

@@ -43,9 +43,14 @@ typedef struct Hd2dPrefs {
   int wall_less;    // of the walls in the rooms of the height map, in degrees less than the usual 60
   int window_h;     // of a 16:9 window in pixels, chosen in the menu; 0: as zelda3.ini has it
   int rules_set, rules_on;  // switches of [Features] chosen in the menu, and their state; the others are as zelda3.ini has them
+  int wall_steep;   // in rooms: the walls close in upwards, in steps of 5 % of the size at their top; less than 0: they open
+  int room_lens;    // in rooms: the camera is further away with a longer lens, 0 as outside, each step half as far again
 } Hd2dPrefs;
 enum { kHd2dAngle_Usual = 41, kHd2dAngle_Least = 40, kHd2dAngle_Most = 55 };
-enum { kHd2dWall_Least = 45, kHd2dWall_Most = 60 };
+enum { kHd2dWall_Least = 45, kHd2dWall_Most = 60 };  // the wall height, as the degrees their drawn 45 are raised to
+enum { kHd2dSteep_Least = -3, kHd2dSteep_Most = 4, kHd2dLens_Most = 4 };
+// What the camera page starts with: angle and wall height in degrees, the straight camera in steps.
+enum { kHd2dAngle_Start = 55, kHd2dWall_Start = 52, kHd2dLens_Start = 2 };
 extern Hd2dPrefs g_hd2d_prefs;
 
 void Hd2dSettings_Load(void);    // after the configuration file, before the sound starts
