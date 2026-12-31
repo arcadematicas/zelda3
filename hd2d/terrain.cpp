@@ -2887,6 +2887,8 @@ void Terrain::FindProps(const Hd2dScene &s) {
     for (int k : places) {  // a building: only the cells it covers
       const Model &m = kModels[k];
       if (m.place != (s.dark_world ? 512 * 512 : 0) + from_[i]) continue;
+      // Keep the terrain tiles when only part of a position-matched model is present.
+      if (!FitsModel(x, y, m.w, m.h)) continue;
       for (int c = 0; c < m.w * m.h; c++) {
         const int cx = c % m.w * 8, cy = c / m.w * 8;
         bool covered = c == 0;
@@ -2905,7 +2907,7 @@ void Terrain::FindProps(const Hd2dScene &s) {
     for (int k : starts[s.words[i] & 0x3ff]) {
       const Model &m = kModels[k];
       const int area = (s.dark_world ? 64 : 0) + from_[i] / 512 / 64 * 8 + from_[i] % 512 / 64;
-      bool same = (m.areas[area >> 5] >> (area & 31) & 1) && x + m.w <= w_ && y + m.h <= h_;
+      bool same = (m.areas[area >> 5] >> (area & 31) & 1) && FitsModel(x, y, m.w, m.h);
       for (int c = 0; same && c < m.w * m.h; c++) same = (s.words[I(x + c % m.w, y + c / m.w)] & 0xc3ff) == m.tiles[c];
       if (!same) continue;
       claim(x, y, m.w, m.h, kModel);
@@ -3308,6 +3310,7 @@ void Terrain::EmitProp(int x, int y, int shape) {
     EmitTower(from_[I(x, y)] >= 0 && dark_);
   } else if (shape == kModel) {
     const Model &m = kModels[models_[I(x, y)]];
+    if (!FitsModel(x, y, m.w, m.h)) return;
     if (!strcmp(m.name, "lamp")) {
       const float px = x0_ + x * 8 + 8.0f, py = y0_ + y * 8 + 30.0f, g = GroundAt(px, py + 4);
       fires_.push_back({ px, g + 24, py + g - 6, kLampLight });

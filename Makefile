@@ -15,7 +15,7 @@ else
     SDLFLAGS:=$(shell sdl2-config --libs) -lm -pthread
 endif
 
-.PHONY: all clean clean_obj clean_gen
+.PHONY: all clean clean_obj clean_gen test-terrain
 
 all: $(TARGET_EXEC) zelda3_assets.dat
 $(TARGET_EXEC): $(OBJS) $(RES)
@@ -35,10 +35,18 @@ zelda3_assets.dat:
 
 clean: clean_obj clean_gen
 clean_obj:
-	@$(RM) $(OBJS) $(TARGET_EXEC)
+	@$(RM) $(OBJS) $(TARGET_EXEC) tests/terrain-test.out
 clean_gen:
 	@$(RM) $(RES) zelda3_assets.dat assets/zelda3_assets.dat assets/*.txt tables/*.png assets/sprites/*.png assets/*.yaml
 	@rm -rf assets/__pycache__ assets/dungeon assets/img assets/overworld assets/sound
 # Everything that shares the HD-2D headers
 # A changed header rebuilds everything that may use it.
 $(OBJS): $(wildcard hd2d/*.h src/*.h snes/*.h)
+
+
+# ROM-free terrain checks. Use production mesh builders without the game entry point.
+test-terrain: tests/terrain-test.out
+	./tests/terrain-test.out
+
+tests/terrain-test.out: tests/terrain-test.cpp hd2d/terrain.o hd2d/rooms.o hd2d/towers.o hd2d/grove.o hd2d/pipes.o
+	$(CXX) -std=c++17 $(CFLAGS) $^ -o $@ $(LDFLAGS)
