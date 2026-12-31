@@ -832,6 +832,9 @@ static void SettingsKey(int key, int cmd) {
 
 static void HandleInput(int keyCode, int keyMod, bool pressed) {
   int j = FindCmdForSdlKey(keyCode, keyMod);
+  // A key may be let go while Shift, Ctrl or Alt is down, as with Alt+Tab. What it held must still end.
+  if (!pressed && !j)
+    j = FindCmdForSdlKey(keyCode, 0);
   if (pressed && Hd2dSettings_Open() && j != kKeys_Fullscreen) {
     SettingsKey(keyCode, j);
     return;
