@@ -1161,9 +1161,9 @@ void main() {
 // Depth of field: gathers a disc whose size follows the distance to the focus plane.
 // Runs at half size; alpha says how much of it to use over the sharp picture.
 static const char kDofFs[] = R"(#version 330 core
-in vec2 uv; out vec4 o; uniform sampler2D uTex, uAux, uAo; uniform float uFocus, uAspect, uStrength;
+in vec2 uv; out vec4 o; uniform sampler2D uTex, uAux, uAo; uniform float uFocus, uAspect, uStrength, uLong;  // uLong: how much further away the camera is than usual
 float coc(float z) {
-  float d = (z - uFocus) / uFocus;
+  float d = (z - uFocus) / uFocus * uLong;
   return clamp((abs(d) - (d < 0.0 ? 0.19 : 0.17)) * (d < 0.0 ? 2.0 : 1.7), 0.0, 1.0);
 }
 void main() {

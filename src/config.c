@@ -238,13 +238,23 @@ static int FindGamepadCmdInFile(int button, uint32 modifiers) {
   return 0;
 }
 
-static int g_first_button[12], g_control_button[12];
+// The twelve buttons of the SNES, then what can be put on a controller besides: the first save state and a reset.
+static int g_first_button[kPadControls], g_control_button[kPadControls];
 
+static int PadCommand(int control) {
+  static const uint16 kBesides[] = { kKeys_Save, kKeys_Load, kKeys_Reset };
+  return control < 12 ? kKeys_Controls + control : kBesides[control - 12];
+}
+static int PadControl(int cmd) {  // -1: none
+  for (int i = 0; i < kPadControls; i++)
+    if (PadCommand(i) == cmd) return i;
+  return -1;
+}
 static void NoteControlButtons() {
-  for (int i = 0; i < 12; i++) {
+  for (int i = 0; i < kPadControls; i++) {
     g_first_button[i] = -1;
     for (int b = 0; b < kGamepadBtn_Count && g_first_button[i] < 0; b++)
-      if (FindGamepadCmdInFile(b, 1 << b) == kKeys_Controls + i) g_first_button[i] = b;
+      if (FindGamepadCmdInFile(b, 1 << b) == PadCommand(i)) g_first_button[i] = b;
     g_control_button[i] = g_first_button[i];
   }
 }
@@ -252,20 +262,26 @@ int GetControlButton(int control) { return g_control_button[control]; }
 bool ControlButtonChanged(int control) { return g_control_button[control] != g_first_button[control]; }
 void ResetControlButtons(void) { memcpy(g_control_button, g_first_button, sizeof(g_control_button)); }
 bool SetControlButton(int control, int button) {
-  if (button < 0 || button >= kGamepadBtn_Count || FindGamepadCmdInFile(button, 1 << button) > kKeys_Controls_Last) return false;
-  for (int i = 0; i < 12; i++)
-    if (g_control_button[i] == button) g_control_button[i] = g_control_button[control];  // the two change places
+  if (button == -1 && control >= 12) { g_control_button[control] = -1; return true; }
+  if (button < 0 || button >= kGamepadBtn_Count) return false;
+  const int cmd = FindGamepadCmdInFile(button, 1 << button);
+  if (cmd && PadControl(cmd) < 0) return false;
+  for (int i = 0; i < kPadControls; i++)
+    if (i != control && g_control_button[i] == button) {
+      if (i >= 12 || control >= 12) return false;  // a save or a reset shares its button with nothing
+      g_control_button[i] = g_control_button[control];  // the two change places
+    }
   g_control_button[control] = button;
   return true;
 }
 
 // The settings go before zelda3.ini, but a combination of buttons written there keeps working.
 int FindCmdForGamepadButton(int button, uint32 modifiers) {
-  const int cmd = FindGamepadCmdInFile(button, modifiers);
-  if (cmd > kKeys_Controls_Last) return cmd;
-  for (int i = 0; i < 12; i++)
-    if (g_control_button[i] == button) return kKeys_Controls + i;
-  return cmd >= kKeys_Controls && ControlButtonChanged(cmd - kKeys_Controls) && g_first_button[cmd - kKeys_Controls] == button ? 0 : cmd;
+  const int cmd = FindGamepadCmdInFile(button, modifiers), control = cmd ? PadControl(cmd) : -1;
+  if (cmd > kKeys_Controls_Last && !(control >= 0 && g_first_button[control] == button)) return cmd;
+  for (int i = 0; i < kPadControls; i++)
+    if (g_control_button[i] == button) return PadCommand(i);
+  return control >= 0 && ControlButtonChanged(control) && g_first_button[control] == button ? 0 : cmd;
 }
 
 static int ParseGamepadButtonName(const char **value) {

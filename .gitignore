@@ -38,6 +38,7 @@ __pycache__
 /first_start.log
 /saves/hd2d_*.txt
 /zelda3_language_*.dat
+saves/*.ppm
 
 third_party/rcheevos/**/*.o
 /saves/achievements.dat

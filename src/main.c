@@ -26,6 +26,7 @@
 #include "load_gfx.h"
 #include "util.h"
 #include "audio.h"
+#include "hd2d/states.h"
 #include "hd2d/settings.h"
 #include "hd2d/first_start.h"
 #include "hd2d/language.h"
@@ -630,6 +631,13 @@ int main(int argc, char** argv) {
         SDL_PauseAudioDevice(device, audiopaused);
     }
 
+    {  // a slot chosen in the menu
+      bool save;
+      int slot;
+      if (Hd2dStates_Take(&save, &slot))
+        HandleCommand((save ? kKeys_Save : kKeys_Load) + slot, true);
+    }
+
     if (g_paused) {
       Hd2dHighRefresh_Reset();
       SDL_Delay(16);
@@ -958,6 +966,9 @@ static void SettingsKey(int key, int cmd) {
 
 static void HandleInput(int keyCode, int keyMod, bool pressed) {
   int j = FindCmdForSdlKey(keyCode, keyMod);
+  // A key may be let go while Shift, Ctrl or Alt is down, as with Alt+Tab. What it held must still end.
+  if (!pressed && !j)
+    j = FindCmdForSdlKey(keyCode, 0);
   if (pressed && Hd2dSettings_Open() && j != kKeys_Fullscreen) {
     SettingsKey(keyCode, j);
     return;

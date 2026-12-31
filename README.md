@@ -155,7 +155,7 @@ The filters are off by default. The "Before" pictures are the original 2D view w
 - Ambient sound: wind, water, birds, crickets, echo in caves and dungeons
 - Quick item switching, controller rumble, support for MSU-1 music
 - A tube television (CRT) with curved glass and glowing dots, and picture filters like those of classic emulators
-- Settings menu inside the game, in English and German
+- Settings menu inside the game, in English, German, French, Spanish, Italian, Portuguese, Dutch, Polish, Russian, Japanese, Korean and Chinese
 - The story in [your language](#other-languages), taken from your own copy in that language
 
 ## What you need
@@ -167,6 +167,10 @@ The filters are off by default. The "Before" pictures are the original 2D view w
 | **Linux** | 64-bit PC, a system from 2022 or later (Ubuntu 22.04, Debian 12, SteamOS 3) |
 | **Graphics** | OpenGL 3.3 |
 | **Game file** | Your own copy of the USA version, `.sfc` or `.smc` |
+
+### Android
+
+There is no Android version of this project. Someone else has made a port based on it, for handhelds with two screens such as the AYN Thor: [link-to-the-past-2d-hd-for-android](https://github.com/ocarina-of-code/link-to-the-past-2d-hd-for-android). It is not ours and we have not tested it, so use it at your own risk. We may make our own version when we have the time.
 
 ## Getting started
 
@@ -204,6 +208,8 @@ This works with the unmodified German, French, Canadian French and European Engl
 
 The defaults suit a German QWERTZ keyboard. On a QWERTY keyboard, set the sword to **Z** under **Esc → Controls → Keys**.
 
+Snapshots are also in the settings menu, under **Save state** and **Load state**, with a picture of each.
+
 Controllers work too, with the buttons in their SNES positions. Press the left stick to open the settings; under **Controls → Controller** every button can be changed.
 
 | Key | |
@@ -233,12 +239,13 @@ Choose with up and down, open a page with **Enter**, change a value with left an
 ```
 Settings
 ├── Picture filters      smoothing, scanlines, grayscale, tube (CRT), TV signal
+├── Save state, Load state   the slots of F1 … F10, each with a picture of where you were
 ├── Clock and seasons    season, length of a year, day and night, show the time
 ├── Weather              showers and wind, how often and how strong, lightning, thunder, puddles
 ├── Ground, Link         look of Link, short grass, sandy paths, footprints
 ├── Graphics
 │   ├── 3D view, Full screen, Window size, VSync, 3D resolution, Show frame rate
-│   ├── Camera           angle, wall angle, boss camera, soft camera, seamless overworld, see Link through things
+│   ├── Camera           angle, walls, straight camera, boss camera, soft camera, seamless overworld, see Link through things
 │   └── Effects          glow and depth, every single effect
 ├── Sound                volume, sound of the place, own music
 ├── Controls             keys, controller buttons, switch items with L/R, rumble
@@ -256,13 +263,35 @@ Settings
 | **VSync** | on | Waits for the screen with each picture, so no picture is torn in two. The game runs at the same speed either way |
 | **3D resolution** | 100% | How finely the 3D world is drawn: 100%, 75% or 50%. Less is faster but softer |
 | **Show frame rate** | off | Frames per second in the corner. Same as **F** |
-| **Camera → Camera angle** | 41 degrees | How steeply the camera looks down: 40 (lower, you see further ahead) to 55 (almost from above, like the original). The picture follows while you change it, Enter goes back to 41 |
-| **Camera → Wall angle** | 60 degrees | How steep the walls of houses and dungeons stand, from 45 to 60 |
+| **Camera → Camera angle** | 55 degrees | How steeply the camera looks down: 40 (lower, you see further ahead) to 55 (almost from above, like the original). The picture follows while you change it, Enter goes back to 55 |
+| **Camera → Wall height** | 8 | How high the walls of houses and dungeons are, from 1 to 16 |
+| **Camera → Wall angle** | 0 | Whether the walls close in (up to +4) or open (down to -3) towards their top |
+| **Camera → Straight camera** | 2 | In rooms, a camera further away with a longer lens: fewer slanting lines, from 0 to 4 |
 | **Camera → Boss camera** | on | The camera moves closer to a boss, and strong hits shake the picture |
 | **Camera → Soft camera** | on | The camera follows Link with a slight delay instead of sticking to him |
 | **Camera → Seamless overworld** | on | The overworld is one map: no stop at the border of an area, and the camera follows Link across it. On a side that no way leads over, the camera stops at the border as usual. Enemies close by move on both sides of a border and can follow him over it; soldiers that stray too far or lose him walk back to their post. Only in 3D. Off brings back the stop at each border |
 | **Effects** | on | Opens the [effects](#effects). Left and right switch all of them at once, same as **E** |
 | **Picture filters** | | Opens the [picture filters](#picture-filters) |
+
+### Gameplay
+
+Changes to the rules of the game, all off at the start (the low health beep is on). They work at once. What you never touch here stays as `zelda3.ini` has it under `[Features]`.
+
+| Setting | What it does |
+| --- | --- |
+| **Turn while dashing** | Change direction while running |
+| **Sword collects items** | Pick up hearts and rupees with the sword |
+| **Sword breaks pots** | From the second sword on |
+| **Mirror works both ways** | Also from the Light World to the Dark World |
+| **L/R: first 4 items only** | L and R cycle through the first four items |
+| **Four bombs at once** | Instead of two |
+| **Carry 9999 rupees** | Instead of 999 |
+| **Full counts in yellow** | Rupees, bombs and arrows |
+| **Low health beep** | Turn the beep off |
+| **Skip intro with a button** | Press one while the game starts |
+| **Cancel bird travel** | With the X button |
+| **Bug fixes** | Small glitches of the original |
+| **Gameplay bug fixes** | Fixes that change how the game plays |
 
 ### Sound, controls and language
 
@@ -272,11 +301,11 @@ Settings
 | **Sound of the place** | on | Wind, water, birds and crickets outside, echo in caves and dungeons |
 | **Own music** | on | Plays [your own tracks](#your-own-music) instead of the original music. Shows *No files* if there are none |
 | **Keys** | | Gives every button of the game a new key. **Enter**, then press the key. Keys that are already taken are refused |
-| **Controller** | | Gives every button of the game a new controller button. Choose a line, confirm, then press the button. Two that are swapped change places; the left stick press cancels and the left stick always walks |
+| **Controller** | | Gives every button of the game a new controller button. Choose a line, confirm, then press the button. Two that are swapped change places; the left stick press cancels and the left stick always walks. Below them, **Quick save**, **Quick load** (both the slot of F1) and **Reset game** can each be put on a free button, such as LT, RT or the right stick press. They start empty; pressing the same button again frees it |
 | **Switch items with L/R** | on | Changes the item without opening the item screen |
 | **Rumble** | on | Vibration of the controller |
 | **Language of the game** | English | Every [language you have added](#other-languages). Applies from the next text on |
-| **Language of this menu** | your system | English or German |
+| **Language of this menu** | your system | English, German, French, Spanish, Italian, Portuguese, Dutch, Polish, Russian, Japanese, Korean or Chinese (simplified). The Japanese, Korean and Chinese letters are from [Fusion Pixel Font](https://github.com/TakWolf/fusion-pixel-font) ([OFL](hd2d/menu_font_LICENSE.txt)) |
 | **Reset everything** | | Back to the defaults, including keys, effects and picture filters. Language and full screen stay as they are |
 
 ## Effects

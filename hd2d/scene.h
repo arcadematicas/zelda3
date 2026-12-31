@@ -180,6 +180,7 @@ typedef struct Hd2dScene {
   bool story_night;           // the night of rain in which the story begins
   bool staged;                // the story before the game, the Triforce and the credits: always the usual camera
   bool falls;                 // Zora's waterfall: its woods stand like those of the clearing
+  bool camp;                  // the camp under the bridge: built like a room
   bool grove;                 // the clearing of the Master Sword: 256 x 512 pixels, around it only woods
   uint8_t mood;               // what is in the air there, see effects.h
   bool indoors;               // a room of 64 x 64 cells in the middle of the map, see rooms.cpp

@@ -4,6 +4,7 @@
 #include <SDL.h>
 #include "hd2d/first_start.h"
 #include "hd2d/language.h"
+#include "hd2d/texts.h"
 #include "hd2d/settings.h"
 #ifdef _WIN32
 #include <windows.h>
@@ -42,7 +43,7 @@ static int Close(FILE *f) {
 static const char kData[] = "zelda3_assets.dat";
 enum { kW = 320, kH = 180 };
 
-static const char *T(const char *de, const char *en, const char *es) { return g_hd2d_prefs.german == 1 ? de : g_hd2d_prefs.german == 2 ? es : en; }
+#define T Hd2d_T
 
 static bool Exists(const char *path) {
   FILE *f = fopen(path, "rb");
@@ -210,7 +211,7 @@ int Hd2dFirstStart_Silent(int argc, char **argv, bool ready) {
 }
 
 static void Center(unsigned *px, int y, const char *text, unsigned ink) {
-  Hd2dText(px, kW, (kW - (int)strlen(text) * 6) / 2, y, text, ink);
+  Hd2dText(px, kW, (kW - Hd2dTextWidth(text)) / 2, y, text, ink);
 }
 
 bool Hd2dFirstStart(void) {
@@ -242,7 +243,7 @@ bool Hd2dFirstStart(void) {
         if (state == kAsk || (!usa && what > 0)) {  // maybe several at once
           if (what > 0) snprintf(other, sizeof(other), "%s", e.drop.file), language = what, trouble = NULL;
           else if (!usa) snprintf(path, sizeof(path), "%s", e.drop.file), got = true;
-          else trouble = what == kLanguage_Usa ? T("DIE USA-FASSUNG IST SCHON DA.", "THE USA VERSION IS THERE ALREADY.", "THE USA VERSION IS THERE ALREADY.") : T("DIESE DATEI KENNT DAS SPIEL NICHT.", "THE GAME DOES NOT KNOW THIS FILE.", "THE GAME DOES NOT KNOW THIS FILE.");
+          else trouble = what == kLanguage_Usa ? T("DIE USA-FASSUNG IST SCHON DA.", "THE USA VERSION IS THERE ALREADY.") : T("DIESE DATEI KENNT DAS SPIEL NICHT.", "THE GAME DOES NOT KNOW THIS FILE.");
         }
         SDL_free(e.drop.file);
       }
@@ -264,11 +265,11 @@ bool Hd2dFirstStart(void) {
       if (good && !usa) usa = true, trouble = NULL;
       else if (good) { Hd2dLanguage_Choose(language), done = true; break; }
       if (usa && !good) other[0] = 0;
-      if (!good) trouble = T("DAS HAT NICHT GEKLAPPT. SIEHE FIRST_START.LOG", "THAT DID NOT WORK. SEE FIRST_START.LOG", "THAT DID NOT WORK. SEE FIRST_START.LOG");
+      if (!good) trouble = T("DAS HAT NICHT GEKLAPPT. SIEHE FIRST_START.LOG", "THAT DID NOT WORK. SEE FIRST_START.LOG");
     }
     if (got) {
       const int kind = Hd2dLanguage_OfRom(path);
-      trouble = kind == kLanguage_Unreadable ? T("DIE DATEI L[SST SICH NICHT LESEN.", "THE FILE CANNOT BE READ.", "THE FILE CANNOT BE READ.") : kind != kLanguage_Usa ? T("DAS IST NICHT DIE USA-FASSUNG DES SPIELS.", "THIS IS NOT THE USA VERSION OF THE GAME.", "THIS IS NOT THE USA VERSION OF THE GAME.") : NULL;
+      trouble = kind == kLanguage_Unreadable ? T("DIE DATEI L[SST SICH NICHT LESEN.", "THE FILE CANNOT BE READ.") : kind != kLanguage_Usa ? T("DAS IST NICHT DIE USA-FASSUNG DES SPIELS.", "THIS IS NOT THE USA VERSION OF THE GAME.") : NULL;
       if (kind == kLanguage_Usa) {
         SDL_AtomicSet(&g_busy, 1), SDL_AtomicSet(&g_result, 0), state = kMaking, g_file = kData;
         SDL_DetachThread(SDL_CreateThread(Make, "make", path));
@@ -290,29 +291,29 @@ bool Hd2dFirstStart(void) {
       for (int y = 0; y < 14; y++)
         for (int x = -y / 2; x <= y / 2; x++) px[(20 + (k > 0) * 15 + y) * kW + kW / 2 + (k == 0 ? 0 : k == 1 ? -8 : 8) + x] = y > 11 ? 0xffb88820 : 0xfff8d850;
     if (state == kMaking) {
-      Center(px, 70, usa ? T("DIE SPRACHE WIRD HINZUGEF]GT.", "THE LANGUAGE IS BEING ADDED.", "THE LANGUAGE IS BEING ADDED.") : T("DEIN SPIEL WIRD VORBEREITET.", "YOUR GAME IS BEING PREPARED.", "TU JUEGO SE ESTA PREPARANDO."), white);
-      Center(px, 82, T("DAS PASSIERT NUR BEIM ERSTEN MAL.", "THIS HAPPENS ONLY ONCE.", "ESTO PASA SOLO LA PRIMERA VEZ."), grey);
+      Center(px, 70, usa ? T("DIE SPRACHE WIRD HINZUGEF]GT.", "THE LANGUAGE IS BEING ADDED.") : T("DEIN SPIEL WIRD VORBEREITET.", "YOUR GAME IS BEING PREPARED."), white);
+      Center(px, 82, T("DAS PASSIERT NUR BEIM ERSTEN MAL.", "THIS HAPPENS ONLY ONCE."), grey);
       for (int y = 104; y < 110; y++)
         for (int x = 80; x < 240; x++) px[y * kW + x] = (x - 80 + 160 - frame * 2 % 160) % 160 < 40 ? gold : 0xff302818;
     } else if (usa) {
-      Center(px, 58, T("DAS SPIEL IST BEREIT. ANDERE SPRACHE?", "THE GAME IS READY. ANOTHER LANGUAGE?", "EL JUEGO ESTA LISTO. OTRO IDIOMA?"), white);
-      Center(px, 67, T("DANN BRAUCHT ES AUCH DIE FASSUNG DIESER SPRACHE.", "THEN IT ALSO NEEDS THE VERSION IN THAT LANGUAGE.", "ENTONCES NECESITA LA VERSION EN ESE IDIOMA."), grey);
-      Center(px, 97, T("ZIEH SIE HIERHER", "DROP IT HERE", "SUELTALA AQUI"), 0xfff8e080);
+      Center(px, 58, T("DAS SPIEL IST BEREIT. ANDERE SPRACHE?", "THE GAME IS READY. ANOTHER LANGUAGE?"), white);
+      Center(px, 67, T("DANN BRAUCHT ES AUCH DIE FASSUNG DIESER SPRACHE.", "THEN IT ALSO NEEDS THE VERSION IN THAT LANGUAGE."), grey);
+      Center(px, 97, T("ZIEH SIE HIERHER", "DROP IT HERE"), 0xfff8e080);
       if (trouble) Center(px, 134, trouble, red);
-      Center(px, 146, T("ENTER ODER KLICK: SPIELEN", "ENTER OR CLICK: PLAY", "ENTER O CLIC: JUGAR"), 0xfff8e080);
-      Center(px, 158, T("DAS GEHT AUCH SP[TER, IM LAUFENDEN SPIEL.", "THIS ALSO WORKS LATER, WHILE YOU PLAY.", "TAMBIEN VALE LUEGO, DURANTE LA PARTIDA."), 0xff808090);
+      Center(px, 146, T("ENTER ODER KLICK: SPIELEN", "ENTER OR CLICK: PLAY"), 0xfff8e080);
+      Center(px, 158, T("DAS GEHT AUCH SP[TER, IM LAUFENDEN SPIEL.", "THIS ALSO WORKS LATER, WHILE YOU PLAY."), 0xff808090);
     } else {
       if (other[0]) {
-        char text[80];
-        snprintf(text, sizeof(text), T("%s ERKANNT. ES FEHLT NOCH DIE USA-FASSUNG.", "%s FOUND. THE USA VERSION IS STILL MISSING.", "%s DETECTADO. FALTA LA VERSION DE USA."), Hd2dLanguage_Name(language));
+        char text[200];
+        snprintf(text, sizeof(text), T("%s ERKANNT. ES FEHLT NOCH DIE USA-FASSUNG.", "%s FOUND. THE USA VERSION IS STILL MISSING."), Hd2dLanguage_Name(language));
         Center(px, 134, text, 0xff80f080);
       }
-      Center(px, 58, T("ZUM SPIELEN BRAUCHST DU DEINE EIGENE SPIELDATEI:", "TO PLAY YOU NEED YOUR OWN COPY OF THE GAME:", "PARA JUGAR NECESITAS TU COPIA DEL JUEGO:"), white);
+      Center(px, 58, T("ZUM SPIELEN BRAUCHST DU DEINE EIGENE SPIELDATEI:", "TO PLAY YOU NEED YOUR OWN COPY OF THE GAME:"), white);
       Center(px, 67, "ZELDA: A LINK TO THE PAST (USA), .SFC / .SMC", grey);
-      Center(px, 91, T("ZIEH DIE DATEI HIERHER", "DROP THE FILE HERE", "SUELTA EL ARCHIVO AQUI"), 0xfff8e080);
-      Center(px, 103, T("ODER KLICK ZUM AUSW[HLEN", "OR CLICK TO CHOOSE IT", "O HAZ CLIC PARA ELEGIRLO"), grey);
+      Center(px, 91, T("ZIEH DIE DATEI HIERHER", "DROP THE FILE HERE"), 0xfff8e080);
+      Center(px, 103, T("ODER KLICK ZUM AUSW[HLEN", "OR CLICK TO CHOOSE IT"), grey);
       if (trouble) Center(px, 144, trouble, red);
-      Center(px, 156, T("ES WIRD NICHTS HOCHGELADEN. ALLES BLEIBT HIER.", "NOTHING IS UPLOADED. EVERYTHING STAYS HERE.", "NADA SE SUBE. TODO SE QUEDA AQUI."), 0xff808090);
+      Center(px, 156, T("ES WIRD NICHTS HOCHGELADEN. ALLES BLEIBT HIER.", "NOTHING IS UPLOADED. EVERYTHING STAYS HERE."), 0xff808090);
     }
     SDL_UpdateTexture(texture, NULL, px, kW * 4);
     SDL_RenderClear(renderer), SDL_RenderCopy(renderer, texture, NULL, NULL), SDL_RenderPresent(renderer);

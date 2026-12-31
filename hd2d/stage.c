@@ -74,17 +74,17 @@ static void TakeFront(const Ppu *p, const uint32_t *px, uint32_t *front) {
     }
 }
 
-static struct { uint8_t on, big, flags, ch; uint16_t x, y; } g_markers[16];
+static struct { uint8_t on, big, flags, ch; uint16_t x, y; } g_markers[17];  // 16: Link in the map of the flute
 
 void Hd2dStage_Marker(int slot, uint8_t big, uint8_t flags, uint8_t ch) {
-  const int k = slot & 15;
+  const int k = slot == 16 ? 16 : slot & 15;
   g_markers[k].on = 1, g_markers[k].big = big & 2, g_markers[k].flags = flags, g_markers[k].ch = ch;
   g_markers[k].x = link_x_coord_spexit, g_markers[k].y = link_y_coord_spexit;
 }
 
 static void TakeMarkers(const Ppu *p, Hd2dStage *s) {
   s->num_markers = 0;
-  for (int k = 0; k < 16; k++) {
+  for (int k = 0; k < 17; k++) {
     if (!g_markers[k].on) continue;
     g_markers[k].on = 0;  // the game names them again in every frame
     Hd2dMarker *m = &s->markers[s->num_markers++];

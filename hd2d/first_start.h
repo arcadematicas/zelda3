@@ -15,6 +15,7 @@ bool Hd2dRom_Sum(const char *path, char *sum);
 // Runs prepare.py with it and waits. True: `file` is there now.
 bool Hd2dRom_Make(const char *path, const char *file);
 void Hd2dText(unsigned *pixels, int width, int x, int y, const char *text, unsigned ink);
+int Hd2dTextWidth(const char *text);
 #ifdef __cplusplus
 }
 #endif

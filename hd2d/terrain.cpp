@@ -2715,16 +2715,33 @@ void Terrain::EmitFurniture(int which, int wide, int rows, float x, float z, flo
       Quad(at(a, 2, c, 3, 6.1f, 0, 1, 0), at(a, 2, d, 3, 9.9f, 0, 1, 0), at(b, 2, d, 13, 9.9f, 0, 1, 0), at(b, 2, c, 13, 6.1f, 0, 1, 0));
       auto wall = [&](float x0, float z0, float x1, float z1, float nx, float nz) { Quad(at(x0, body, z0, 7.5f, 4.5f, nx, 0, nz), at(x0, 2, z0, 7.5f, 4.5f, nx, 0, nz), at(x1, 2, z1, 7.5f, 4.5f, nx, 0, nz), at(x1, body, z1, 7.5f, 4.5f, nx, 0, nz)); };
       wall(a, c, b, c, 0, 1), wall(a, c, a, d, 1, 0), wall(b, c, b, d, -1, 0), wall(a, d, b, d, 0, -1);
-      const float top = body + 7, lean = 1.5f, thick = 3;
-      Quad(at(l, top, back - lean, l, 1, 0, 0.3f, 1), at(l, body, back + 0.5f, l, 6, 0, 0.3f, 1), at(w, body, back + 0.5f, w, 6, 0, 0.3f, 1), at(w, top, back - lean, w, 1, 0, 0.3f, 1));
-      auto gold = [&](float x0, float h0, float z0, float x1, float h1, float z1, float x2, float h2, float z2, float x3, float h3, float z3, float nx, float ny, float nz, float tu, float tv) {
-        Quad(at(x0, h0, z0, tu, tv, nx, ny, nz), at(x1, h1, z1, tu, tv, nx, ny, nz), at(x2, h2, z2, tu, tv, nx, ny, nz), at(x3, h3, z3, tu, tv, nx, ny, nz));
+      // The closed lid's shape, swung back on its hinges: red wood inside a golden frame.
+      const float swing = kPi * 0.58f, cs = std::cos(swing), sn = std::sin(swing);
+      auto swung = [&](float px, float ahead, float up, float tu, float tv, float nx, float ny, float nz) {  // ahead, up: from the hinge, closed
+        return at(px, body + ahead * sn + up * cs, back + ahead * cs - up * sn, tu, tv, nx, nz * sn + ny * cs, nz * cs - ny * sn);
       };
-      gold(l, top - 1.5f, back - lean - thick, l, top, back - lean, w, top, back - lean, w, top - 1.5f, back - lean - thick, 0, 1, 0, 1.5f, 14.5f);
-      gold(l, top - 1.5f, back - lean - thick, l, body, back - thick + 0.5f, w, body, back - thick + 0.5f, w, top - 1.5f, back - lean - thick, 0, 0, -1, 3.5f, 12.5f);
-      for (int side = -1; side <= 1; side += 2) {
-        const float px = side < 0 ? l : w;
-        gold(px, top, back - lean, px, body, back + 0.5f, px, body, back - thick + 0.5f, px, top - 1.5f, back - lean - thick, side, 0, 0, 1.5f, 13.5f);
+      const float deep = front - back, edge = 1.4f;
+      const float gu = 1.5f, gv = 11.5f, ru = 3.5f, rv = 12.5f;  // a golden and a red pixel of the drawing
+      auto panel = [&](float x0, float x1, float a0, float a1, float up, float tu, float tv) {  // on the inside of the lid
+        Quad(swung(x0, a1, up, tu, tv, 0, -1, 0), swung(x0, a0, up, tu, tv, 0, -1, 0), swung(x1, a0, up, tu, tv, 0, -1, 0), swung(x1, a1, up, tu, tv, 0, -1, 0));
+      };
+      panel(l, w, 0, edge, 0, gu, gv), panel(l, w, deep - edge, deep, 0, gu, gv);
+      panel(l, l + edge, edge, deep - edge, 0, gu, gv), panel(w - edge, w, edge, deep - edge, 0, gu, gv);
+      panel(l + edge, w - edge, edge, deep - edge, 0, ru, rv);
+      panel(7, 9, deep - edge - 1.5f, deep - edge, -0.05f, gu, gv);  // the catch of the lock
+      const int kSteps = 8;
+      auto arc = [&](int k, float *ahead, float *up) { const float a = kPi * k / kSteps; *ahead = r + r * std::cos(a), *up = 4 * std::sin(a); };
+      for (int k = 0; k < kSteps; k++) {  // its outer side, seen from behind
+        float a0, h0, a1, h1;
+        arc(k, &a0, &h0), arc(k + 1, &a1, &h1);
+        const float len = std::hypot(a0 - a1, h1 - h0), ny = (a0 - a1) / len, nz = (h1 - h0) / len;
+        const bool gold = k == 0 || k == kSteps - 1 || k == 3 || k == 4;
+        Quad(swung(l, a1, h1, gold ? gu : ru, gold ? gv : rv, 0, ny, nz), swung(l, a0, h0, gold ? gu : ru, gold ? gv : rv, 0, ny, nz),
+             swung(w, a0, h0, gold ? gu : ru, gold ? gv : rv, 0, ny, nz), swung(w, a1, h1, gold ? gu : ru, gold ? gv : rv, 0, ny, nz));
+        for (int side = -1; side <= 1; side += 2) {  // its ends
+          const float px = side < 0 ? l : w;
+          Quad(swung(px, a1, h1, gu, gv, side, 0, 0), swung(px, a0, h0, gu, gv, side, 0, 0), swung(px, r, 0, gu, gv, side, 0, 0), swung(px, r, 0, gu, gv, side, 0, 0));
+        }
       }
     }
   } else if (which == kBasin) {  // a wooden tub, the water lies level a little below its rim
@@ -2737,6 +2754,56 @@ void Terrain::EmitFurniture(int which, int wide, int rows, float x, float z, flo
     wall(a, c, b, c, 0, 1), wall(a, c, a, d, 1, 0), wall(b, c, b, d, -1, 0), wall(a, d, b, d, 0, -1);
     style.material = kMatWater;
     Quad(at(a, high - deep, c, 5, 4, 0, 1, 0), at(a, high - deep, d, 5, rows - 8.1f, 0, 1, 0), at(b, high - deep, d, wide - 5, rows - 8.1f, 0, 1, 0), at(b, high - deep, c, wide - 5, 4, 0, 1, 0));
+  } else if (which == kKnight) {
+    // A knight of stone on two steps. He stands upright, every pixel of the drawing as deep as that part of him is.
+    const float cz = 15;
+    box(0.5f, 15.5f, 8, 23.5f, 0, 3, 0.5f, 15.5f, 21.2f, 21.8f, 21.2f, 23.9f);
+    box(1.5f, 14.5f, 10, 21, 3, 5.5f, 1.5f, 14.5f, 21.2f, 21.8f, 21, 23);
+    const int kRows = 21;
+    const float foot = 5.5f;
+    float fore[kRows][16], aft[kRows][16];  // where his front and his back are; alike: nothing there
+    // For each row: how far his outline reaches from the middle, and how deep he is there.
+    static const float kShape[kRows][2] = { { 7, 1 }, { 7, 1.5f }, { 7, 3.5f }, { 6, 4.5f }, { 5, 4.5f }, { 5, 4 }, { 5.5f, 3 }, { 6.5f, 3.5f },
+      { 7, 5.5f }, { 7, 6 }, { 8, 5.5f }, { 7, 4.5f }, { 7, 4 }, { 7, 4 }, { 7, 4 }, { 7, 4.5f }, { 6.5f, 5 }, { 6, 5 }, { 6, 4 }, { 6, 3.5f }, { 6.5f, 4 } };
+    for (int r = 0; r < kRows; r++)
+      for (int c = 0; c < 16; c++) {
+        const float off = c + 0.5f - 8, wide = kShape[r][0], deep = kShape[r][1];
+        fore[r][c] = aft[r][c] = cz;
+        if (std::fabs(off) > wide) continue;
+        float front = deep * std::sqrt(std::max(1 - off * off / ((wide + 0.6f) * (wide + 0.6f)), 0.0f)), back = front;
+        if (r < 7) {  // the head between two wings that stand out to the sides
+          if (std::fabs(off) < 3) front = back = deep * std::sqrt(1 - off * off / 14);
+          else if (r == 0 && std::fabs(off) < 4) continue;
+          else front = 0, back = 1.5f;
+        }
+        if (r >= 18 && std::fabs(off) < 1) front = 0.5f;  // between his legs
+        const float dx = (c + 0.5f - 5) / 4.2f, dy = (r + 0.5f - 14.5f) / 5.0f;
+        if (dx * dx + dy * dy < 1) front = 7.5f - 1.5f * (dx * dx + dy * dy);  // the shield he holds before him
+        front = std::round(front * 2) / 2, back = std::round(back * 2) / 2;
+        fore[r][c] = cz + front, aft[r][c] = cz - back;
+      }
+    auto there = [&](int c, int r) { return c >= 0 && c < 16 && r >= 0 && r < kRows && fore[r][c] > aft[r][c]; };
+    for (int r = 0; r < kRows; r++)
+      for (int c = 0; c < 16; c++) {
+        if (!there(c, r)) continue;
+        const float high = foot + kRows - r, low = high - 1, f = fore[r][c], b = aft[r][c];
+        const float tu = c + 0.5f, tv = r + 0.5f;
+        auto dot = [&](float px, float h, float pz, float nx, float ny, float nz) { return at(px, h, pz, tu, tv, nx, ny, nz); };
+        Quad(at(c, high, f, c, r, 0, 0, 1), at(c, low, f, c, r + 1, 0, 0, 1), at(c + 1, low, f, c + 1, r + 1, 0, 0, 1), at(c + 1, high, f, c + 1, r, 0, 0, 1));
+        Quad(dot(c + 1, high, b, 0, 0, -1), dot(c + 1, low, b, 0, 0, -1), dot(c, low, b, 0, 0, -1), dot(c, high, b, 0, 0, -1));
+        // Its sides, as far as they stick out past the pixel next to it.
+        auto rest = [&](int nc, int nr, auto quad) {
+          if (!there(nc, nr)) { quad(b, f); return; }
+          if (f > fore[nr][nc]) quad(std::max(fore[nr][nc], b), f);
+          if (b < aft[nr][nc]) quad(b, std::min(aft[nr][nc], f));
+        };
+        for (int side = -1; side <= 1; side += 2) {
+          const float px = side < 0 ? c : c + 1;
+          rest(c + side, r, [&](float z0, float z1) { Quad(dot(px, high, z0, side, 0, 0), dot(px, low, z0, side, 0, 0), dot(px, low, z1, side, 0, 0), dot(px, high, z1, side, 0, 0)); });
+        }
+        rest(c, r - 1, [&](float z0, float z1) { Quad(dot(c, high, z0, 0, 1, 0), dot(c, high, z1, 0, 1, 0), dot(c + 1, high, z1, 0, 1, 0), dot(c + 1, high, z0, 0, 1, 0)); });
+        if (r + 1 < kRows) rest(c, r + 1, [&](float z0, float z1) { Quad(dot(c, low, z1, 0, -1, 0), dot(c, low, z0, 0, -1, 0), dot(c + 1, low, z0, 0, -1, 0), dot(c + 1, low, z1, 0, -1, 0)); });
+      }
   } else if (which == kBottle) {
     static const Ring kRings[] = { { 2.4f, 0, 10.5f, 2.9f, 0, false }, { 2.6f, 1, 9.6f, 2.9f, 0, false }, { 2.6f, 4.4f, 6.4f, 2.9f, 0, false }, { 1.3f, 6.2f, 4.6f, 1.9f, 0, false }, { 1.3f, 7.4f, 3.6f, 1.9f, 0, false }, { 1.5f, 7.5f, 3, 1.9f, 0, false }, { 1.5f, 9.6f, 1.2f, 1.9f, 0, false }, { 0, 9.6f, 1.2f, 0, 0, false } };
     AppendRound(verts_, kRings, 8, x + 4, z + 9, level, u + 4, v, style);
@@ -2820,6 +2887,8 @@ void Terrain::FindProps(const Hd2dScene &s) {
     for (int k : places) {  // a building: only the cells it covers
       const Model &m = kModels[k];
       if (m.place != (s.dark_world ? 512 * 512 : 0) + from_[i]) continue;
+      // Keep the terrain tiles when only part of a position-matched model is present.
+      if (!FitsModel(x, y, m.w, m.h)) continue;
       for (int c = 0; c < m.w * m.h; c++) {
         const int cx = c % m.w * 8, cy = c / m.w * 8;
         bool covered = c == 0;
@@ -2838,7 +2907,7 @@ void Terrain::FindProps(const Hd2dScene &s) {
     for (int k : starts[s.words[i] & 0x3ff]) {
       const Model &m = kModels[k];
       const int area = (s.dark_world ? 64 : 0) + from_[i] / 512 / 64 * 8 + from_[i] % 512 / 64;
-      bool same = (m.areas[area >> 5] >> (area & 31) & 1) && x + m.w <= w_ && y + m.h <= h_;
+      bool same = (m.areas[area >> 5] >> (area & 31) & 1) && FitsModel(x, y, m.w, m.h);
       for (int c = 0; same && c < m.w * m.h; c++) same = (s.words[I(x + c % m.w, y + c / m.w)] & 0xc3ff) == m.tiles[c];
       if (!same) continue;
       claim(x, y, m.w, m.h, kModel);
@@ -2866,7 +2935,18 @@ void Terrain::FindProps(const Hd2dScene &s) {
         if ((r >= 0x103 && r <= 0x106) || (r >= 0x113 && r <= 0x115)) claim(x, y, 1, 1, kRoot), plain_[I(x, y)] = pool;
         if (r == 0x106) root_ground_ = (y * 8 + (s.words[I(x, y)] & 0x8000 ? 7 : 0)) * w_ * 8 + x * 8 + (s.words[I(x, y)] & 0x4000 ? 0 : 7);  // the thin end of a root: water in its corner
       }
+      if (attr_[I(x, y)] != kHd2dAttr_Prop && !((x | y) & 1) && block(x, y, 0x38c) && block(x + 2, y, 0x38d) && block(x, y + 2, 0x38e) && block(x + 2, y + 2, 0x38f)) {  // a gravestone
+        claim(x, y, 4, 4, kGrave);
+        int bare = I(x, y);  // below it the lawn goes on
+        for (int cy = y + 4; cy < std::min(y + 8, h_); cy++)
+          if (attr_[I(x, cy)] == 0) { bare = I(x, cy); break; }
+        for (int k = 0; k < 16; k++) plain_[I(x + (k & 3), y + (k >> 2))] = bare;
+      }
       model(x, y);
+      if (block(x, y, 0x413) && block(x, y + 2, 0x41b) && x > 0 && y + 3 < h_) {  // a mailbox
+        claim(x, y, 2, 3, kMailbox);
+        for (int k = 0; k < 6; k++) plain_[I(x + (k & 1), y + (k >> 1))] = I(x - 1, y + 2);
+      }
       int t = tile(x, y);
       if (t == 0x188 && tile(x, y + 1) == 0x198) claim(x, y, 1, 2, kPost), plain_[I(x, y)] = plain_[I(x, y + 1)] = I(x, y);
       if (t == 0x18a && tile(x, y + 1) == 0x19a) claim(x, y, 1, 2, kPostWithRail), plain_[I(x, y)] = plain_[I(x, y + 1)] = I(x, y);
@@ -2944,7 +3024,21 @@ void Terrain::FindProps(const Hd2dScene &s) {
         claim(x, y, 2, 2, kPot);
         for (int k = 0; k < 4; k++) plain_[I(x + (k & 1), y + (k >> 1))] = I(x, y);
       }
-      if (block(x, y, 0x422) && block(x + 2, y, 0x423)) claim(x, y, 4, 2, kTable);
+      auto lawn = [&](int below) {  // the first free cell below, its ground goes on under the thing
+        for (int cy = y + below; cy < std::min(y + below + 4, h_); cy++)
+          if (attr_[I(x, cy)] == 0) return I(x, cy);
+        return I(x, y);
+      };
+      if (block(x, y, 0x422) && block(x + 2, y, 0x423)) {
+        claim(x, y, 4, 2, kTable);
+        const int bare = lawn(2);
+        for (int k = 0; k < 8; k++) plain_[I(x + (k & 3), y + (k >> 2))] = bare;
+      }
+      if (attr_[I(x, y)] != kHd2dAttr_Prop && block(x, y, 0x3e3) && block(x + 2, y, 0x3e4) && block(x, y + 2, 0x3e5) && block(x + 2, y + 2, 0x3e6)) {  // a well
+        claim(x, y, 4, 4, kWell);
+        const int bare = lawn(4);
+        for (int k = 0; k < 16; k++) plain_[I(x + (k & 3), y + (k >> 2))] = bare;
+      }
       auto big = [&](int a, int b, int c, int d) { return block(x, y, a) && block(x + 2, y, b) && block(x, y + 2, c) && block(x + 2, y + 2, d); };
       bool tree = big(0x3c3, 0x3c4, 0x3c7, 0x3c8) || big(0x429, 0x42a, 0x42b, 0x42c);
       if (attr_[I(x, y)] != kHd2dAttr_Prop && (tree || big(0x13a, 0x13b, 0x142, 0x143))) {
@@ -3216,9 +3310,37 @@ void Terrain::EmitProp(int x, int y, int shape) {
     EmitTower(from_[I(x, y)] >= 0 && dark_);
   } else if (shape == kModel) {
     const Model &m = kModels[models_[I(x, y)]];
+    if (!FitsModel(x, y, m.w, m.h)) return;
     if (!strcmp(m.name, "lamp")) {
       const float px = x0_ + x * 8 + 8.0f, py = y0_ + y * 8 + 30.0f, g = GroundAt(px, py + 4);
       fires_.push_back({ px, g + 24, py + g - 6, kLampLight });
+    }
+    if (!strcmp(m.name, "eagle")) {  // the head stands upright on a plinth, its face to the south
+      const float g = GroundAt(wx + 16, wy + 24), foot = wy + 30 + g;
+      auto at = [&](float px, float h, float z, float tu, float tv, float nx, float ny, float nz) {
+        return Vertex{ wx + px, g + h, z, u + tu, v + tv, nx, ny, nz, kMatObject, 0, u, v, u + 32, v + 32 };
+      };
+      // The plinth, cut from the plain stone at the rim of the drawing.
+      auto flat = [&](Vertex a, Vertex b, Vertex c, Vertex d) { Quad(a, b, c, d); };
+      flat(at(1, 6, foot, 6, 26.5f, 0, 0, 1), at(1, -1, foot, 6, 30, 0, 0, 1), at(31, -1, foot, 26, 30, 0, 0, 1), at(31, 6, foot, 26, 26.5f, 0, 0, 1));
+      flat(at(1, 6, foot - 15, 6, 26, 0, 1, 0), at(1, 6, foot, 6, 29, 0, 1, 0), at(31, 6, foot, 26, 29, 0, 1, 0), at(31, 6, foot - 15, 26, 26, 0, 1, 0));
+      for (int side = -1; side <= 1; side += 2)
+        flat(at(16 + 15 * side, 6, foot - 15, 7, 27, side, 0, 0), at(16 + 15 * side, -1, foot - 15, 7, 30, side, 0, 0), at(16 + 15 * side, -1, foot, 12, 30, side, 0, 0), at(16 + 15 * side, 6, foot, 12, 27, side, 0, 0));
+      const float front = foot - 3, back = foot - 12;
+      auto crown = [&](float px) { const float t = (px - 16) / 14.5f; return 27 + 9 * std::sqrt(std::max(1 - t * t, 0.0f)); };
+      auto row = [](float h) { return std::min(std::max((36 - h) * 31 / 30.0f, 0.5f), 31.5f); };
+      for (float a = 2; a < 29.5f; a += 1) {
+        const float b = a + 1, ha = crown(a), hb = crown(b), slope = hb - ha, len = std::sqrt(1 + slope * slope);
+        const float nx = -slope / len, ny = 1 / len;
+        flat(at(a, ha, front, a, row(ha), 0, 0, 1), at(a, 6, front, a, 31, 0, 0, 1), at(b, 6, front, b, 31, 0, 0, 1), at(b, hb, front, b, row(hb), 0, 0, 1));
+        flat(at(b, hb, back, b, 2, 0, 0, -1), at(b, 6, back, b, 14, 0, 0, -1), at(a, 6, back, a, 14, 0, 0, -1), at(a, ha, back, a, 2, 0, 0, -1));
+        flat(at(a, ha, back, a, 2, nx, ny, 0), at(a, ha, front, a, 7, nx, ny, 0), at(b, hb, front, b, 7, nx, ny, 0), at(b, hb, back, b, 2, nx, ny, 0));
+      }
+      for (int side = -1; side <= 1; side += 2) {
+        const float px = side < 0 ? 2 : 30, h = crown(px), tu = side < 0 ? 2 : 26;
+        flat(at(px, h, back, tu, 6, side, 0, 0), at(px, 6, back, tu, 27, side, 0, 0), at(px, 6, front, tu + 4, 27, side, 0, 0), at(px, h, front, tu + 4, 6, side, 0, 0));
+      }
+      return;
     }
     const int wide = m.w * 8, rows = m.h * 8, line = w_ * 8;
     auto colour = [&](int px, int py) { return paint_[(y * 8 + py) * line + x * 8 + px]; };
@@ -3472,6 +3594,63 @@ void Terrain::EmitProp(int x, int y, int shape) {
   } else if (shape == kSign) {
     const float g = std::max(GroundAt(wx + 8, wy + 8), GroundAt(wx + 8, wy + 15));
     AppendSign(verts_, wx, wy + 14 + g, g, u, v, kMatObject);
+  } else if (shape == kGrave) {  // it stands: a step, two posts and the arched stone between them
+    const float g = GroundAt(wx + 16, wy + 24), foot = wy + 29 + g;
+    auto at = [&](float px, float h, float z, float tu, float tv, float nx, float ny, float nz) {
+      return Vertex{ wx + px, g + h, z, u + tu, v + tv, nx, ny, nz, kMatObject, 0, u, v, u + 32, v + 32 };
+    };
+    // A block of drawing rows: its front stands upright at z, a row for each pixel of height.
+    auto box = [&](float x1, float x2, float zb, float zf, float low, float high, float tu, float tw) {
+      const float t0 = 30 - high, t1 = 30 - low;
+      Quad(at(x1, high, zf, tu, t0, 0, 0, 1), at(x1, low, zf, tu, t1, 0, 0, 1), at(x2, low, zf, tw, t1, 0, 0, 1), at(x2, high, zf, tw, t0, 0, 0, 1));
+      Quad(at(x2, high, zb, tw, t0, 0, 0, -1), at(x2, low, zb, tw, t1, 0, 0, -1), at(x1, low, zb, tu, t1, 0, 0, -1), at(x1, high, zb, tu, t0, 0, 0, -1));
+      Quad(at(x1, high, zb, tu, t0, 0, 1, 0), at(x1, high, zf, tu, t0 + 2, 0, 1, 0), at(x2, high, zf, tw, t0 + 2, 0, 1, 0), at(x2, high, zb, tw, t0, 0, 1, 0));
+      Quad(at(x1, high, zb, 1, 8, -1, 0, 0), at(x1, low, zb, 1, 20, -1, 0, 0), at(x1, low, zf, 4, 20, -1, 0, 0), at(x1, high, zf, 4, 8, -1, 0, 0));
+      Quad(at(x2, high, zf, 28, 8, 1, 0, 0), at(x2, low, zf, 28, 20, 1, 0, 0), at(x2, low, zb, 31, 20, 1, 0, 0), at(x2, high, zb, 31, 8, 1, 0, 0));
+    };
+    box(0, 32, foot - 14, foot, -1, 7, 0, 32);
+    box(0, 4.5f, foot - 11, foot - 2.5f, 7, 15, 0, 4.5f);
+    box(27.5f, 32, foot - 11, foot - 2.5f, 7, 15, 27.5f, 32);
+    const float left = 4.5f, right = 27.5f, front = foot - 4.5f, back = foot - 10;
+    auto crown = [&](float px) { const float t = (px - 16) / 12.2f; return 20 + 14 * std::sqrt(std::max(1 - t * t, 0.0f)); };
+    auto row = [](float h) { return std::max(30 - h * 0.86f, 0.6f); };  // the drawing, a little stretched
+    for (float a = left; a < right - 0.5f; a += 1) {
+      const float b = std::min(a + 1, right), ha = crown(a), hb = crown(b), slope = (hb - ha) / (b - a), len = std::sqrt(1 + slope * slope);
+      const float nx = -slope / len, ny = 1 / len;
+      Quad(at(a, ha, front, a, row(ha), 0, 0, 1), at(a, 7, front, a, 23, 0, 0, 1), at(b, 7, front, b, 23, 0, 0, 1), at(b, hb, front, b, row(hb), 0, 0, 1));
+      Quad(at(b, hb, back, b, 3, 0, 0, -1), at(b, 7, back, b, 8, 0, 0, -1), at(a, 7, back, a, 8, 0, 0, -1), at(a, ha, back, a, 3, 0, 0, -1));
+      Quad(at(a, ha, back, a, 2, nx, ny, 0), at(a, ha, front, a, 4, nx, ny, 0), at(b, hb, front, b, 4, nx, ny, 0), at(b, hb, back, b, 2, nx, ny, 0));
+    }
+  } else if (shape == kMailbox) {  // a box under a rounded roof on a post; u, v: the upper left of its drawing
+    const float g = GroundAt(wx + 8, wy + 20), foot = wy + 20 + g;
+    auto at = [&](float px, float h, float pz, float tu, float tv, float nx, float ny, float nz) {
+      return Vertex{ wx + px, g + h, foot + pz, u + tu, v + tv, nx, ny, nz, kMatObject, 0, u, v, u + 16, v + 24 };
+    };
+    // The post, the wood of its drawing all around.
+    EmitBox(wx + 6, wx + 10, foot - 2, foot + 1.5f, g - 1, g + 6, u + 6, v + 16.5f, v + 16.5f, v + 21);
+    const float left = 1.5f, right = 14.5f, back = -6, front = 3, low = 5.5f, high = 11.5f;
+    auto face = [&](float pz, float t0, float t1, float nz) { Quad(at(left, high, pz, left, t0, 0, 0, nz), at(left, low, pz, left, t1, 0, 0, nz), at(right, low, pz, right, t1, 0, 0, nz), at(right, high, pz, right, t0, 0, 0, nz)); };
+    face(front, 10.2f, 15.6f, 1), face(back, 14, 15.6f, -1);  // the front with its slot
+    for (int side = -1; side <= 1; side += 2) {
+      const float px = side < 0 ? left : right;
+      Quad(at(px, high, back, 2, 14, side, 0, 0), at(px, low, back, 2, 15.6f, side, 0, 0), at(px, low, front, 11, 15.6f, side, 0, 0), at(px, high, front, 11, 14, side, 0, 0));
+    }
+    Quad(at(left, low, front, 3, 15.5f, 0, -1, 0), at(left, low, back, 3, 15.5f, 0, -1, 0), at(right, low, back, 3, 15.5f, 0, -1, 0), at(right, low, front, 3, 15.5f, 0, -1, 0));
+    // The roof, a red vault from the front to the back that sticks out a little all around.
+    const int kSteps = 10;
+    const float cx = 8, rx = 7.3f, ry = 5, eave = high - 0.3f, f = front + 1, b = back - 1;
+    for (int k = 0; k < kSteps; k++) {
+      const float a0 = kPi - kPi * k / kSteps, a1 = kPi - kPi * (k + 1) / kSteps;
+      const float x0 = cx + rx * std::cos(a0), h0 = eave + ry * std::sin(a0), x1 = cx + rx * std::cos(a1), h1 = eave + ry * std::sin(a1);
+      const float n0x = std::cos(a0), n0y = std::sin(a0), n1x = std::cos(a1), n1y = std::sin(a1);
+      Quad(at(x0, h0, b, x0, 1.5f, n0x, n0y, 0), at(x0, h0, f, x0, 8.5f, n0x, n0y, 0), at(x1, h1, f, x1, 8.5f, n1x, n1y, 0), at(x1, h1, b, x1, 1.5f, n1x, n1y, 0));
+      // its rim in front, light wood, and the dark gable behind the rim
+      Quad(at(x0, h0, f, x0, 9.5f, 0, 0, 1), at(x0, eave + (h0 - eave) * 0.78f, f, x0, 9.5f, 0, 0, 1), at(x1, eave + (h1 - eave) * 0.78f, f, x1, 9.5f, 0, 0, 1), at(x1, h1, f, x1, 9.5f, 0, 0, 1));
+      for (float pz : { front, back }) {
+        const float nz = pz > 0 ? 1 : -1;
+        Quad(at(x0, h0, pz, x0, 7.5f, 0, 0, nz), at(x0, high, pz, x0, 8, 0, 0, nz), at(x1, high, pz, x1, 8, 0, 0, nz), at(x1, h1, pz, x1, 7.5f, 0, 0, nz));
+      }
+    }
   } else if (shape == kRail) {
     float g = GroundAt(wx + 4, wy + 11), z = wy + 11 + g;
     EmitBox(wx - 1, wx + 9, z - 1.2f, z + 1.2f, g + 3, g + 6.4f, u - 1, v + 3, v + 4, v + 7);
@@ -3481,8 +3660,36 @@ void Terrain::EmitProp(int x, int y, int shape) {
       { 4, 8.8f, 8.2f, 3.8f, 0, false }, { 4.6f, 10.4f, 7.2f, 4, 0, false }, { 4.6f, 10.4f, 4, 4, 3.9f, true }, { 2.9f, 10.4f, 4, 2.6f, 2.2f, true }, { 2.6f, 6, 4, 0.5f, 0.5f, true }, { 0, 6, 4, 0, 0, true } };
     round(kRings, 10, 8, 9.5f, 0);
   } else if (shape == kTable) {
-    float g = GroundAt(wx + 16, wy + 12);
-    EmitBox(wx + 1, wx + 31, wy + 4.5f + g, wy + 15.5f + g, g - 1, g + 4.5f, u + 1, v + 1, v + 12, v + 15);
+    float g = GroundAt(wx + 16, wy + 12);  // a plank on four short legs
+    EmitBox(wx + 1, wx + 31, wy + 5 + g, wy + 16 + g, g + 2.6f, g + 5, u + 1, v + 1, v + 11.5f, v + 13.5f);
+    for (int k = 0; k < 4; k++) {
+      const float px = k & 1 ? 26.5f : 2.5f, z = wy + g + (k & 2 ? 15.5f : 8.5f);
+      EmitBox(wx + px, wx + px + 3, z - 2.5f, z, g - 0.5f, g + 2.6f, u + px, v + 13, v + 13, v + 15);
+    }
+  } else if (shape == kWell) {  // a collar of stone around a dark shaft
+    const float g = GroundAt(wx + 16, wy + 20), high = 5, z0 = wy + g;
+    auto at = [&](float px, float h, float pz, float tu, float tv, float nx, float ny, float nz) {
+      return Vertex{ wx + px, g + h, z0 + pz, u + tu, v + tv, nx, ny, nz, kMatObject, 0, u, v, u + 32, v + 32 };
+    };
+    // A piece of the collar's upper side, as it is drawn.
+    auto top = [&](float x1, float t0, float x2, float t1) {
+      Quad(at(x1, high, t0 + high, x1, t0, 0, 1, 0), at(x1, high, t1 + high, x1, t1, 0, 1, 0), at(x2, high, t1 + high, x2, t1, 0, 1, 0), at(x2, high, t0 + high, x2, t0, 0, 1, 0));
+    };
+    const float l = 2, r = 30, back = 1, front = 26, il = 8, ir = 24, ib = 8, ig = 22;
+    top(5, back, 27, 3), top(l, 3, r, ib), top(l, ib, il, ig), top(ir, ib, r, ig), top(l, ig, r, front);
+    // Its front and sides.
+    Quad(at(l, high, front + high, l, 26, 0, 0, 1), at(l, 0, front + high, l, 30.5f, 0, 0, 1), at(r, 0, front + high, r, 30.5f, 0, 0, 1), at(r, high, front + high, r, 26, 0, 0, 1));
+    for (int side = -1; side <= 1; side += 2) {
+      const float px = side < 0 ? l : r, tu = side < 0 ? 3 : 29;
+      Quad(at(px, high, 3 + high, tu - 1, 9, side, 0, 0), at(px, 0, 3 + high, tu - 1, 20, side, 0, 0), at(px, 0, front + high, tu + 1, 20, side, 0, 0), at(px, high, front + high, tu + 1, 9, side, 0, 0));
+    }
+    // The shaft: its floor, the wall at the back and the two beside it.
+    Quad(at(il, 0.3f, ib + high, 15, 15, 0, 1, 0), at(il, 0.3f, ig + high, 15, 16, 0, 1, 0), at(ir, 0.3f, ig + high, 16, 16, 0, 1, 0), at(ir, 0.3f, ib + high, 16, 15, 0, 1, 0));
+    Quad(at(il, high, ib + high, il, 5.5f, 0, -1, 0), at(il, 0, ib + high, il, 8.5f, 0, -1, 0), at(ir, 0, ib + high, ir, 8.5f, 0, -1, 0), at(ir, high, ib + high, ir, 5.5f, 0, -1, 0));
+    for (int side = -1; side <= 1; side += 2) {
+      const float px = side < 0 ? il : ir, tu = side < 0 ? 7 : 25;
+      Quad(at(px, high, ib + high, tu, 10, -side, 0, 0), at(px, 0, ib + high, tu, 12, -side, 0, 0), at(px, 0, ig + high, tu, 20, -side, 0, 0), at(px, high, ig + high, tu, 18, -side, 0, 0));
+    }
   } else if (shape == kLittleTree || shape == kDarkLittleTree) {
     style.u1 = u + 32, style.v1 = v + 32;
     style.lean = -1;  // the lawn between the roots and around the crown is cut out
@@ -5416,6 +5623,32 @@ bool Terrain::Same(const Hd2dScene &s) const {
 }
 
 void Terrain::Build(const Hd2dScene &s) {
+  // The camp under the bridge is a hollow with walls all around, as a cave is. So it is built as a room: floor and
+  // walls are one height map that lies on the drawing.
+  if (s.camp && !s.indoors) {
+    static Hd2dScene r;
+    r = s, r.indoors = true, r.num_rooms = 1;
+    Hd2dRoom &room = r.rooms[0];
+    memset(&room, 0, sizeof(room));
+    // Its 64 x 64 cells with the one screen of the camp in their middle.
+    room.x = kHd2dMargin + 32 - 16, room.y = kHd2dMargin - 16, room.number = 0x181;
+    static uint16_t words[64 * 64];
+    static uint8_t attr[64 * 64];
+    for (int y = 0; y < 64; y++)
+      memcpy(&words[y * 64], &r.words[(room.y + y) * r.w + room.x], 128), memcpy(&attr[y * 64], &r.attr[(room.y + y) * r.w + room.x], 64);
+    // The posts in the water west of the camp lie flat, as they do out on the rivers.
+    for (int y = 16 + 12; y < 16 + 26; y++)
+      for (int x = 16 - 4; x < 16 + 4; x++)
+        if (attr[y * 64 + x] == 2) attr[y * 64 + x] = r.attr[(room.y + y) * r.w + room.x + x] = 8;
+    // Where the piers, the tent and the wood of the fire stand is level ground, they are built on it as things of
+    // their own. The screen begins 16 cells into the room.
+    static const int kStanding[][4] = { { 6, 4, 10, 8 }, { 22, 4, 26, 8 }, { 12, 4, 16, 8 }, { 18, 8, 20, 10 } };
+    for (const auto &k : kStanding)
+      for (int y = 16 + k[1]; y < 16 + k[3]; y++)
+        for (int x = 16 + k[0]; x < 16 + k[2]; x++) attr[y * 64 + x] = r.attr[(room.y + y) * r.w + room.x + x] = 0;
+    room.group = room.group2 = Hd2dRoom_Group(words, attr, room.low, 32, 30, 40);
+    return Build(r);
+  }
   w_ = s.w, h_ = s.h, x0_ = s.x0, y0_ = s.y0, dark_ = s.dark_world != 0, falls_ = s.falls;
   feet_.clear();
   const int n = w_ * h_;

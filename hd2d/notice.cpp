@@ -14,9 +14,11 @@ extern "C" {
 #include "hd2d/notice.h"
 #include "hd2d/scene.h"
 #include "hd2d/settings.h"
+#include "hd2d/texts.h"
 
 namespace hd2d {
 void Text(unsigned *pixels, int width, int x0, int y0, const char *text, unsigned ink);
+int TextWidth(const char *text);
 namespace {
 
 struct Glyph { char c; unsigned char rows[7]; };
@@ -70,9 +72,86 @@ const Glyph kFont[] = {
   { '!', { 0x04, 0x04, 0x04, 0x04, 0x04, 0x00, 0x04 } },
 };
 
+// The Cyrillic letters that are drawn like none of the Latin ones, and two of those.
+struct Far { unsigned short code; unsigned char rows[7]; };
+const Far kFar[] = {
+  { 0x411, { 0x1f, 0x10, 0x10, 0x1e, 0x11, 0x11, 0x1e } }, { 0x413, { 0x1f, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10 } },
+  { 0x414, { 0x06, 0x0a, 0x0a, 0x0a, 0x0a, 0x1f, 0x11 } }, { 0x416, { 0x15, 0x15, 0x0e, 0x04, 0x0e, 0x15, 0x15 } },
+  { 0x417, { 0x0e, 0x11, 0x01, 0x06, 0x01, 0x11, 0x0e } }, { 0x418, { 0x11, 0x11, 0x13, 0x15, 0x19, 0x11, 0x11 } },
+  { 0x41b, { 0x07, 0x09, 0x09, 0x09, 0x09, 0x09, 0x11 } }, { 0x41f, { 0x1f, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11 } },
+  { 0x423, { 0x11, 0x11, 0x11, 0x0f, 0x01, 0x11, 0x0e } }, { 0x424, { 0x04, 0x0e, 0x15, 0x15, 0x15, 0x0e, 0x04 } },
+  { 0x426, { 0x12, 0x12, 0x12, 0x12, 0x12, 0x1f, 0x01 } }, { 0x427, { 0x11, 0x11, 0x11, 0x0f, 0x01, 0x01, 0x01 } },
+  { 0x428, { 0x15, 0x15, 0x15, 0x15, 0x15, 0x15, 0x1f } }, { 0x429, { 0x14, 0x14, 0x14, 0x14, 0x14, 0x1f, 0x01 } },
+  { 0x42a, { 0x18, 0x08, 0x08, 0x0e, 0x09, 0x09, 0x0e } }, { 0x42b, { 0x11, 0x11, 0x11, 0x19, 0x15, 0x15, 0x19 } },
+  { 0x42c, { 0x10, 0x10, 0x10, 0x1e, 0x11, 0x11, 0x1e } }, { 0x42d, { 0x0e, 0x11, 0x01, 0x07, 0x01, 0x11, 0x0e } },
+  { 0x42e, { 0x12, 0x15, 0x15, 0x1d, 0x15, 0x15, 0x12 } }, { 0x42f, { 0x0f, 0x11, 0x11, 0x0f, 0x05, 0x09, 0x11 } },
+  { 0x141, { 0x10, 0x10, 0x14, 0x18, 0x10, 0x10, 0x1f } }, { 0x152, { 0x0f, 0x14, 0x14, 0x17, 0x14, 0x14, 0x0f } },
+};
+// Cyrillic letters that look like Latin ones
+const struct { unsigned short code; char as; } kAlike[] = {
+  { 0x410, 'A' }, { 0x412, 'B' }, { 0x415, 'E' }, { 0x41a, 'K' }, { 0x41c, 'M' }, { 0x41d, 'H' }, { 0x41e, 'O' }, { 0x420, 'P' },
+  { 0x421, 'C' }, { 0x422, 'T' }, { 0x425, 'X' },
+};
+// A mark above a letter (two rows) or below it (two rows).
+enum Mark { kAcute, kGrave, kRoof, kDots, kWave, kDot, kCedilla, kTail };
+const unsigned char kMarks[][2] = { { 0x02, 0x04 }, { 0x08, 0x04 }, { 0x04, 0x0a }, { 0x0a, 0x00 }, { 0x0d, 0x16 }, { 0x04, 0x00 }, { 0x04, 0x08 }, { 0x02, 0x03 } };
+const struct { unsigned short code, on; Mark mark; } kMarked[] = {
+  { 0xc0, 'A', kGrave }, { 0xc1, 'A', kAcute }, { 0xc2, 'A', kRoof }, { 0xc3, 'A', kWave }, { 0xc4, 'A', kDots }, { 0xc7, 'C', kCedilla },
+  { 0xc8, 'E', kGrave }, { 0xc9, 'E', kAcute }, { 0xca, 'E', kRoof }, { 0xcb, 'E', kDots }, { 0xcc, 'I', kGrave }, { 0xcd, 'I', kAcute },
+  { 0xce, 'I', kRoof }, { 0xcf, 'I', kDots }, { 0xd1, 'N', kWave }, { 0xd2, 'O', kGrave }, { 0xd3, 'O', kAcute }, { 0xd4, 'O', kRoof },
+  { 0xd5, 'O', kWave }, { 0xd6, 'O', kDots }, { 0xd9, 'U', kGrave }, { 0xda, 'U', kAcute }, { 0xdb, 'U', kRoof }, { 0xdc, 'U', kDots },
+  { 0x104, 'A', kTail }, { 0x106, 'C', kAcute }, { 0x118, 'E', kTail }, { 0x143, 'N', kAcute }, { 0x15a, 'S', kAcute },
+  { 0x179, 'Z', kAcute }, { 0x17b, 'Z', kDot }, { 0x401, 'E', kDots }, { 0x419, 0x418, kRoof },
+};
+struct Wide { unsigned short code; unsigned char rows[8]; };
+#include "hd2d/menu_font.h"
+
+unsigned Next(const char *&text) {  // one letter of UTF-8
+  const unsigned char first = (unsigned char)*text++;
+  if (first < 0xc0) return first;
+  const int more = first >= 0xf0 ? 3 : first >= 0xe0 ? 2 : 1;
+  unsigned code = first & (0x3f >> more);
+  for (int i = 0; i < more && (*text & 0xc0) == 0x80; i++) code = code << 6 | (*text++ & 0x3f);
+  return code;
+}
+const unsigned char *Narrow(unsigned code) {  // the seven rows of a letter as narrow as the Latin ones
+  for (auto &a : kAlike) if (a.code == code) code = (unsigned char)a.as;
+  if (code < 128) { for (const Glyph &g : kFont) if ((unsigned char)g.c == code) return g.rows; }
+  else for (const Far &f : kFar) if (f.code == code) return f.rows;
+  return nullptr;
+}
+const Wide *Find(const Wide *table, size_t count, unsigned code) {
+  const Wide *end = table + count, *at = std::lower_bound(table, end, code, [](const Wide &w, unsigned c) { return w.code < c; });
+  return at != end && at->code == code ? at : nullptr;
+}
+const Wide *Broad(unsigned code) {  // the chosen language has its own shapes for some signs
+  const Wide *ja = Find(kJa, sizeof(kJa) / sizeof(*kJa), code), *ko = Find(kKo, sizeof(kKo) / sizeof(*kKo), code), *zh = Find(kZh, sizeof(kZh) / sizeof(*kZh), code);
+  const int language = g_hd2d_prefs.menu_language;
+  if (language == kMenu_Ko && ko) return ko;
+  if (language == kMenu_Zh && zh) return zh;
+  return ja ? ja : ko ? ko : zh;
+}
+// Draws one letter and tells how far the next one is.
+int Letter(unsigned *pixels, int width, int x0, int y0, unsigned code, unsigned ink) {
+  auto row = [&](int y, unsigned bits, int wide) {
+    for (int x = 0; x < wide; x++) if (bits >> (wide - 1 - x) & 1) pixels[(y0 + y) * width + x0 + x] = ink;
+  };
+  if (code >= 0x2000) {
+    if (pixels) if (const Wide *w = Broad(code)) for (int y = 0; y < 8; y++) row(y - 1, w->rows[y], 8);
+    return 8;
+  }
+  int mark = -1;
+  for (auto &m : kMarked) if (m.code == code) code = m.on, mark = m.mark;
+  if (pixels) {
+    if (const unsigned char *rows = Narrow(code)) for (int y = 0; y < 7; y++) row(y, rows[y], 5);
+    if (mark >= 0) for (int y = 0; y < 2; y++) row((mark >= kCedilla ? 7 : -2) + y, kMarks[mark][y], 5);
+  }
+  return 6;
+}
+
 std::chrono::steady_clock::time_point g_until;
 bool g_on, g_filter, g_effects, g_hint;
-char g_text[48];
+char g_text[160];
 
 // Frame rate: pictures really shown, counted for half a second, and the longest wait for one of them.
 bool g_fps_on;
@@ -81,18 +160,10 @@ float g_wait;
 std::chrono::steady_clock::time_point g_since, g_last;
 
 void Box(unsigned *pixels, int width, int x0, int y0, const char *text, unsigned rim, unsigned ink) {
-  const int len = (int)strlen(text), w = len * 6 + 7;
-  for (int y = 0; y < 15; y++) {
-    for (int x = 0; x < w; x++) {
-      unsigned c = x == 0 || y == 0 || x == w - 1 || y == 14 ? rim : 0xff101018u;
-      const int col = (x - 4) % 6, i = (x - 4) / 6;
-      if (x >= 4 && i < len && col < 5 && y >= 4 && y < 11) {
-        for (const Glyph &g : kFont)
-          if (g.c == text[i] && (g.rows[y - 4] >> (4 - col) & 1)) c = ink;
-      }
-      pixels[(y0 + y) * width + x0 + x] = c;
-    }
-  }
+  const int w = TextWidth(text) + 7;
+  for (int y = 0; y < 15; y++)
+    for (int x = 0; x < w; x++) pixels[(y0 + y) * width + x0 + x] = x == 0 || y == 0 || x == w - 1 || y == 14 ? rim : 0xff101018u;
+  Text(pixels, width, x0 + 4, y0 + 4, text, ink);
 }
 
 // The banner of an achievement: which glyph of the SNES font draws each
@@ -295,8 +366,7 @@ void AchBanner(unsigned *pixels, int width, int height, int red_shift) {
   auto colour = [&](unsigned r, unsigned g, unsigned b) { return 0xff000000u | r << red_shift | g << 8 | b << (16 - red_shift); };
   const unsigned fill = colour(0x18, 0x18, 0x20), rim = colour(0xd8, 0xa8, 0x30);
   const unsigned white = colour(0xf8, 0xf8, 0xf8), ink = colour(0xf8, 0xd8, 0x58), dark = 0xff000000u;
-  const int lang = g_hd2d_prefs.german; // 0=en,1=de,2=es
-  const char *header = lang == 1 ? "ERFOLG FREIGESCHALTET" : lang == 2 ? "LOGRO DESBLOQUEADO" : "ACHIEVEMENT UNLOCKED";
+  const char *header = Hd2d_T("ERFOLG FREIGESCHALTET", "ACHIEVEMENT UNLOCKED");
   char points[16];
   snprintf(points, sizeof(points), "+%d", g_ach_points);
 
@@ -418,14 +488,17 @@ void ShowEffectNotice(bool on) {
 }
 
 void Text(unsigned *pixels, int width, int x0, int y0, const char *text, unsigned ink) {
-  for (; *text; text++, x0 += 6)
-    for (const Glyph &g : kFont)
-      if (g.c == *text)
-        for (int i = 0; i < 35; i++) if (g.rows[i / 5] >> (4 - i % 5) & 1) pixels[(y0 + i / 5) * width + x0 + i % 5] = ink;
+  while (*text) x0 += Letter(pixels, width, x0, y0, Next(text), ink);
+}
+int TextWidth(const char *text) {
+  int all = 0;
+  while (*text) all += Letter(nullptr, 0, 0, 0, Next(text), 0);
+  return all;
 }
 
 }  // namespace hd2d
 
+extern "C" int Hd2dTextWidth(const char *text) { return hd2d::TextWidth(text); }
 extern "C" void Hd2dText(unsigned *pixels, int width, int x, int y, const char *text, unsigned ink) { hd2d::Text(pixels, width, x, y, text, ink); }
 extern "C" bool Hd2d_FpsOn(void) { return hd2d::g_fps_on; }
 extern "C" void Hd2d_NoNotice(void) { hd2d::g_until = {}; hd2d::g_ach_until = {}; }
@@ -479,13 +552,7 @@ extern "C" void Hd2d_DrawNotice(unsigned *pixels, int width, int height, int red
   }
   if (std::chrono::steady_clock::now() >= g_until || height < 40 || width < 160) return;
   const unsigned gold = 0xff000000u | 0xd8u << red_shift | 0xa8u << 8 | 0x30u << (16 - red_shift);
-  const int lang = g_hd2d_prefs.german; // 0=en,1=de,2=es
-  const char *text;
-  if (g_text[0]) text = g_text;
-  else if (g_hint) text = lang == 1 ? "ESC: EINSTELLUNGEN" : lang == 2 ? "ESC: AJUSTES" : "ESC: SETTINGS";
-  else if (g_effects) text = lang == 1 ? (g_on ? "EFFEKTE: AN" : "EFFEKTE: AUS") : lang == 2 ? (g_on ? "EFECTOS: SI" : "EFECTOS: NO") : (g_on ? "EFFECTS: ON" : "EFFECTS: OFF");
-  else if (g_filter) text = lang == 1 ? (g_on ? "LEUCHTEN: AN" : "LEUCHTEN: AUS") : lang == 2 ? (g_on ? "BRILLO: SI" : "BRILLO: NO") : (g_on ? "GLOW: ON" : "GLOW: OFF");
-  else if (!g_on) text = lang == 1 ? "3D: AUS" : lang == 2 ? "3D: NO" : "3D: OFF";
-  else text = lang == 1 ? "3D: AN" : lang == 2 ? "3D: SI" : "3D: ON";
-  Box(pixels, width, (width - (int)strlen(text) * 6 - 7) / 2, height - 24, text, gold, 0xfff8f8f8u);
+  const char *text = g_text[0] ? g_text : g_hint ? Hd2d_T("ESC: EINSTELLUNGEN", "ESC: SETTINGS") : g_effects ? g_on ? Hd2d_T("EFFEKTE: AN", "EFFECTS: ON") : Hd2d_T("EFFEKTE: AUS", "EFFECTS: OFF") :
+    g_filter ? g_on ? Hd2d_T("LEUCHTEN: AN", "GLOW: ON") : Hd2d_T("LEUCHTEN: AUS", "GLOW: OFF") : g_on ? Hd2d_T("3D: AN", "3D: ON") : Hd2d_T("3D: AUS", "3D: OFF");
+  Box(pixels, width, (width - TextWidth(text) - 7) / 2, height - 24, text, gold, 0xfff8f8f8u);
 }
