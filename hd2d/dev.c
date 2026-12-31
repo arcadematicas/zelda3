@@ -26,6 +26,8 @@ extern int16 g_dsp_effects[534 * 2];
 #include "src/config.h"
 #include "src/variables.h"
 #include "src/hd_cheats.h"
+#include "src/hd_rewind.h"
+#include "src/util.h"
 #include "hd2d/hd2d.h"
 #include "hd2d/scene.h"
 #include "hd2d/seamless.h"
@@ -700,6 +702,64 @@ int Hd2dDev_Main(int argc, char **argv) {
     Cheats_RequestKill();
     if (Cheats_TakeKill()) bad |= 1024, printf("FAIL: the kill arrived without hearts\n");
     printf(bad ? "cheats FAIL %d\n" : "cheats ok\n", bad);
+    return bad ? 1 : 0;
+  }
+  if (!strcmp(mode, "rewind") && argc == 3) {  // <frames> <steps>: el rewind llega al estado de antes
+    int frames = atoi(argv[1]), steps = atoi(argv[2]);
+    if (frames < 1 || steps < 1 || steps > frames) {
+      printf("rewind: uso: rewind <frames> <steps>, con 1 <= steps <= frames\n");
+      return 1;
+    }
+    SaveLoadSlot(kSaveLoad_Replay, 256);  // ref 0, como las herramientas de replay
+    // correr hasta que el juego arranca
+    int started = -1;
+    for (int i = 0; i < 20000; i++) {
+      ZeldaRunFrame(0);
+      if ((main_module_index == 7 || main_module_index == 9 || main_module_index == 14) && animated_tile_data_src != 0) {
+        started = i;
+        break;
+      }
+    }
+    if (started < 0) {
+      printf("rewind FAIL: el juego no arranca en 20000 frames\n");
+      return 1;
+    }
+    StateRecorder_StopReplay(&state_recorder);
+    // asentarse, sin grabar: el juego entra en su paso
+    for (int i = 0; i < 10; i++)
+      ZeldaRunFrame(0);
+    // grabar |frames| frames; el estado a alcanzar es el del frame |frames - steps|
+    int at = frames - steps;
+    ByteArray want;
+    memset(&want, 0, sizeof(want));
+    for (int i = 0; i < frames; i++) {
+      ZeldaRunFrame(0);
+      Rewind_Record();
+      if (i == at)
+        SaveSnesState(&saveFunc, &want);
+    }
+    // volver |steps| frames y comparar con el estado esperado
+    int bad = 0;
+    for (int i = 0; i < steps; i++)
+      if (!Rewind_Step()) bad |= 1, printf("FAIL: el rewind paro antes en el step %d\n", i);
+    ByteArray got;
+    memset(&got, 0, sizeof(got));
+    SaveSnesState(&saveFunc, &got);
+    size_t n = want.size < got.size ? want.size : got.size;
+    for (size_t i = 0; i < n; i++)
+      if (want.data[i] != got.data[i]) {
+        bad |= 2;
+        printf("FAIL: el byte %d del estado SNES difiere (%02x, no %02x)\n", i, got.data[i], want.data[i]);
+        break;
+      }
+    if (want.size != got.size)
+      bad |= 4, printf("FAIL: el estado SNES tiene otro tamano (%d, no %d)\n", got.size, want.size);
+    if (frames == steps + 1) {  // el frame mas viejo: no hay mas atras
+      bool back = Rewind_Step();
+      if (back) bad |= 8, printf("FAIL: el rewind volvio atras sin nada que grabar\n");
+    }
+    if (bad) printf("rewind FAIL %d\n", bad);
+    else printf("rewind ok (ref 0, %d steps, frame %d)\n", steps, at);
     return bad ? 1 : 0;
   }
   if (!strcmp(mode, "scan") && argc == 5) {

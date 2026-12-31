@@ -316,7 +316,7 @@ static void RunEmulatedSnesFrame(Snes *snes, int run_what) {
 
 // Copy state into the emulator, we can skip dsp/apu because 
 // we're not emulating that.
-static void EmuSynchronizeWholeState() {
+static void EmuSyncAll() {
   *g_snes->ppu = *g_zenv.ppu;
   memcpy(g_snes->ram, g_zenv.ram, 0x20000);
   memcpy(g_snes->cart->ram, g_zenv.sram, 0x2000);
@@ -580,6 +580,6 @@ bool EmuInitialize(uint8 *data, size_t size) {
   g_snes = snes_init(g_emulated_ram);
   g_cpu = g_snes->cpu;
 
-  ZeldaSetupEmuCallbacks(g_emulated_ram, &EmuRunFrameWithCompare, &EmuSynchronizeWholeState);
+  ZeldaSetupEmuCallbacks(g_emulated_ram, &EmuRunFrameWithCompare, &EmuSyncAll);
   return snes_loadRom(g_snes, data, (int)size);
 }

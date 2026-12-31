@@ -37,6 +37,7 @@
 #include "hd2d/teleport.h"
 #include "hd_achievements.h"
 #include "hd_cheats.h"
+#include "hd_rewind.h"
 static SDL_GameController *g_gamepad;  // the last one that was plugged in
 
 static bool g_run_without_emu = 0;
@@ -71,6 +72,13 @@ static int g_screen;  // 0 a window, 1 full screen, 2 a window without a frame t
 static SDL_Rect g_window_was;
 
 static uint8 g_paused, g_turbo, g_replay_turbo = true, g_cursor = true;
+static bool g_rewind_held;
+
+// The frames for the rewind are kept only with a key for it (the pad has no
+// button for it here: the shoulders are L1 and R1)
+static bool RewindBound(void) {
+  return Config_GetKeyForCmd(kKeys_Rewind) != 0;
+}
 static uint8 g_current_window_scale;
 static uint8 g_gamepad_buttons;
 static int g_input1_state;
@@ -640,6 +648,35 @@ int main(int argc, char** argv) {
       continue;
     }
 
+    // Rewind held: one game frame back for each frame shown, 60 per second
+    // (at the oldest frame kept the game stays still); released, the game
+    // goes on from there. When drawing takes longer than a frame, more than
+    // one goes back for each drawn
+    static uint64 rewind_next;  // when the next frame back is due
+    if (g_rewind_held) {
+      uint64 freq = SDL_GetPerformanceFrequency(), now = SDL_GetPerformanceCounter();
+      if (rewind_next == 0 || now > rewind_next + freq / 4)
+        rewind_next = now;
+      int steps = 0;
+      do {
+        SDL_LockMutex(g_audio_mutex);
+        Rewind_Step();
+        SDL_UnlockMutex(g_audio_mutex);
+        rewind_next += freq / 60;
+        now = SDL_GetPerformanceCounter();
+      } while (++steps < 3 && now > rewind_next);
+      DrawPpuFrameWithPerf();
+      now = SDL_GetPerformanceCounter();
+      if (now < rewind_next)
+        SDL_Delay((uint32)((rewind_next - now) * 1000 / freq));
+      lastTick = SDL_GetTicks();
+      continue;
+    }
+    rewind_next = 0;
+    SDL_LockMutex(g_audio_mutex);
+    Rewind_End();
+    SDL_UnlockMutex(g_audio_mutex);
+
     // Above 60 Hz the game still steps at 60 Hz, while each screen refresh draws a picture.
     if (HighRefreshActive() && !g_turbo) {
       uint64 now = SDL_GetPerformanceCounter();
@@ -656,6 +693,7 @@ int main(int argc, char** argv) {
         hr_inputs |= g_gamepad_buttons;
         SDL_LockMutex(g_audio_mutex);
         ZeldaRunFrame(hr_inputs);
+        if (RewindBound()) Rewind_Record();
         HdAchievements_OnFrame();
         Hd2dDrama_Frame();
         Hd2dSound_Frame();
@@ -691,6 +729,7 @@ int main(int argc, char** argv) {
 
     SDL_LockMutex(g_audio_mutex);
     bool is_replay = ZeldaRunFrame(inputs);
+    if (RewindBound()) Rewind_Record();
     HdAchievements_OnFrame();
     Hd2dDrama_Frame();
     Hd2dSound_Frame();
@@ -822,6 +861,11 @@ static void HandleCommand(uint32 j, bool pressed) {
 
   if (j == kKeys_Turbo) {
     g_turbo = pressed;
+    return;
+  }
+
+  if (j == kKeys_Rewind) {  // held: the main loop goes back
+    g_rewind_held = pressed;
     return;
   }
 

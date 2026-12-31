@@ -10,6 +10,8 @@
 
 #include "types.h"
 #include "features.h"
+#include "util.h"
+#include "snes/saveload.h"
 
 struct Snes;
 struct Dsp;
@@ -68,6 +70,37 @@ enum {
 void SaveLoadSlot(int cmd, int which);
 void ZeldaWriteSram();
 void ZeldaReadSram();
+
+// The state of the SNES, as in a quick save (the rewind keeps it every frame)
+typedef struct LoadFuncState {
+  uint8 *p, *pend;
+} LoadFuncState;
+
+void saveFunc(void *ctx_in, void *data, size_t data_size);
+void loadFunc(void *ctx, void *data, size_t data_size);
+void SaveSnesState(SaveLoadFunc *func, void *ctx);
+void InternalSaveLoad(SaveLoadFunc *func, void *ctx);
+void EmuSynchronizeWholeState();
+
+// The key log of the game, and the replay (zelda_rtl.c)
+typedef struct StateRecorder {
+  uint16 last_inputs;
+  uint32 frames_since_last;
+  uint32 total_frames;
+
+  // For replay
+  uint32 replay_pos, replay_pos_last_complete;
+  uint32 replay_frame_counter;
+  uint32 replay_next_cmd_at;
+  uint8 replay_cmd;
+  bool replay_mode;
+
+  ByteArray log;
+  ByteArray base_snapshot;
+} StateRecorder;
+
+extern StateRecorder state_recorder;
+void StateRecorder_StopReplay(StateRecorder *sr);
 
 typedef void ZeldaRunFrameFunc(uint16 input, int run_what);
 typedef void ZeldaSyncAllFunc();
