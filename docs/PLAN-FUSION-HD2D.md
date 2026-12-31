@@ -137,3 +137,44 @@ historia: rama propia (p. ej. `hd2d-merge`).
 - `german` conserva nombre de campo por diff mínimo pero ahora significa idioma de menú 0/1/2 (deuda cosmética).
 - No se portó `hd_achieve` (ghost), ni rewind, ni cheats, ni contenido GBA, ni HUD/menú moderno (fases siguientes).
 - Build aarch64 pendiente de adaptar/probar (Dockerfile del fork no sirve tal cual para HD-2D; revisar deps OpenGL/SDL).
+
+### Fase 1 — avance (widescreen/>60 Hz)
+
+Objetivo: llevar a `hd2d-merge` la relación de aspecto ancha y el funcionamiento por encima de 60 Hz del fork `ghost19880/zelda3` (`75e5a0c`), sin arrastrar su renderer 2D (`hd_*`) y con diffs mínimos sobre el renderer 3D de HD-2D.
+
+#### Implementación exacta en ghost (referencia)
+
+- **Widescreen**: clave `ExtendedAspectRatio` en `src/config.c`/`src/config.h` (4:3, 16:9, 16:10, 18:9, modificadores `extend_y`, `unchanged_sprites`, `no_visual_fixes`), opción `IgnoreAspectRatio`, bits `kFeatures0_ExtendScreen64` (1) y `kFeatures0_WidescreenVisualFixes` (1024) en `src/features.h`; menú «Relación de aspecto» en `src/hd_menu.c` (4:3→16:9→18:9 + aviso «Reinicia el juego para aplicar el aspecto»); crop 3:2 (`view_w`/`view_h`) en `src/hd_view.c` y bandas en `snes/ppu.c`. Commits: `572f8dd7`, `e6fb7c20`, `d0fb78b5`, `96c72a0e`, `2fa9a5d0`.
+- **>60 Hz**: `HighRefreshInterpolation` / `g_config.high_refresh` (default 0) en `src/config.h:101`, `src/config.c:358` (`a64d6a78`); `UpdateDisplayRefresh()` y `HighRefreshActive()` en `src/main.c:174-182` (activo si `refresh > 62`); bucle alternativo en `src/main.c:1183-1223` (acumulador de tiempo real a 60 Hz, cap 4/60 s, hasta 3 pasos de simulación por refresco, dibujo por refresco y pacing manual si VSync no funciona); `g_interp_alpha` para interpolar el scroll entre pasos de 60 Hz en `src/zelda_rtl.c`, `src/sprite.c`, `src/glsl_shader.c`, `src/hd_fx.h`, `src/hd_triforce.c`; `MotionClarityActive()` (BLUR BUSTERS, OpenGL ≥100 Hz + VSync) en `src/main.c:189-192`; menú en `src/hd_menu.c:2289,2696` («Fluidità oltre i 60 Hz», «Mostra FPS», «VSync») y `AddIni` en `:1941`.
+
+#### Qué ya cubría HD-2D
+
+- `ExtendedAspectRatio` ya se parseaba en `src/config.c:478-505` (16:9/16:10/18:9/4:3 + `extend_y`, `unchanged_sprites`, `no_visual_fixes`) y se aplicaba en `src/main.c:392-394` (`g_zenv.ppu->extraLeftRight`, `g_snes_width/height`); `IgnoreAspectRatio` en `src/opengl.c:214`, `kPpuExtraLeftRight = 96` en `src/types.h:12`, `ConfigurePpuSideSpace()` por frame en `src/zelda_rtl.c:143`.
+- El renderer 3D ya deriva el aspecto del buffer (`hd2d/renderer.cpp:2397`) y usa `ppu->extraLeftRight` (`hd2d/scene.c:1431,1534`).
+- VSync (`g_hd2d_prefs.vsync` → `SDL_GL_SetSwapInterval` en `src/opengl.c:44-47`, menú `kVsync`), mostrar FPS (`kFps`), tamaño de ventana 16:9 (`kWindow`, `Hd2dWindow_Size/Step`), forma de tubo 4:3 vs imagen completa (`kTubeShape`) y relojes/partículas 3D con `steady_clock`/`dt` por dibujo.
+- Bucle fijo a 60 Hz con `delays[3] = {17,17,16}` en `src/main.c:645`.
+
+#### Decisiones
+
+| Pieza | Decisión | Motivo |
+|---|---|---|
+| Menú de relación de aspecto (4:3/16:9/16:10/18:9) aplicable en caliente | **Portado** | HD-2D ya tenía la infraestructura PPU/config pero no opción en su menú; `extraLeftRight` y `g_snes_width` se reconfiguran por frame sin tocar el renderer. |
+| Detección de refresco + bucle >60 Hz (simulación 60 Hz, dibujo al refresco del monitor) | **Portado (adaptado)** | Mismo patrón de acumulador que ghost, respetando los hooks HD-2D (`HdAchievements_OnFrame`, `Hd2dDrama_Frame`, `Hd2dSound_Frame`, rumble) y con pacing manual si VSync está apagado. |
+| Parseo `ExtendedAspectRatio`, `IgnoreAspectRatio`, VSync, FPS, ventana 16:9 | **Ya cubierto** | Presente en HD-2D desde la base `1f12899`; no se duplica. |
+| Interpolación de scroll (`g_interp_alpha`) | **No portable** | Vive en el renderer 2D y toca ~10 ficheros (`zelda_rtl.c`, `sprite.c`, `glsl_shader.c`, `hd_fx.h`, `hd_triforce.c`...); HD-2D usa renderer 3D con cámara/animaciones propias en `dt`, no scroll SNES interpolado. |
+| `MotionClarityActive()` (BLUR BUSTERS) | **No portable** | Es un efecto del pipeline 2D/OpenGL de ghost ligado a `g_config.motion_clarity` y `OpenGLRenderer_MotionPresent`; no existe en HD-2D. |
+| Crop 3:2 de `src/hd_view.c` | **No portable** | `hd_view.c` no existe en HD-2D y no hay `view_w`/`view_h`; el encuadre 3D se deriva directamente del aspecto del buffer. |
+| Aviso «Reinicia el juego para aplicar el aspecto» | **No portable** | Innecesario: el aspecto se aplica en caliente (`Hd2dAspect_Apply` actualiza PPU, features y tamaño de ventana). |
+
+#### Cambios en `~/zelda3-hd2d` (rama `hd2d-merge`)
+
+- `hd2d/settings.h`: `Hd2dPrefs.aspect` (0=4:3, 1=16:9, 2=16:10, 3=18:9) y `Hd2dPrefs.high_refresh`; declaraciones `Hd2dAspect_Apply()` y `Hd2dHighRefresh_Reset()`.
+- `hd2d/settings.cpp`: 2 entradas nuevas en gráficos (`SEITENVERH[LTNIS`/`ASPECT RATIO`/`RELACION DE ASPECTO` y `FL]SSIGKEIT [BER 60 HZ`/`SMOOTHNESS ABOVE 60 HZ`/`FLUIDEZ SOBRE 60 HZ`, ASCII `T(de,en,es)` para la fuente 6x7), `ValueOf`/`Change`, carga/guardado en `saves/hd2d_settings.txt` (`aspect`, `high_refresh`; sin clave `aspect` deriva el valor inicial de `g_config.extended_aspect_ratio`), `kDefaults` preserva ambas preferencias de pantalla.
+- `src/main.c`: `Hd2dAspect_Apply()` calcula `extraLeftRight` (clamp `kPpuExtraLeftRight`), actualiza `g_config.extended_aspect_ratio`, bits `kFeatures0_ExtendScreen64`/`kFeatures0_WidescreenVisualFixes` y `g_wanted_zelda_features`, `g_zenv.ppu->extraLeftRight`, `g_snes_width/height` y redimensiona la ventana; `UpdateDisplayRefresh()` vía `SDL_GetCurrentDisplayMode` (al crear la ventana, al cambiar pantalla y cada 128 frames), `HighRefreshActive()` y bucle con acumulador 1/60 s (cap 4/60, ≤3 pasos, reset en pausa/menú/turbo), dibujo por refresco y pacing sin VSync.
+
+#### Verificación, commits y push
+
+- `make -j4` en `~/zelda3-hd2d`: **OK** (ambos commits, sin errores).
+- Smoke: `SDL_AUDIODRIVER=dummy xvfb-run -a timeout 12 ./zelda3` → **EXIT=124** y `HdAchievements: 109 definiciones, 109 activadas, 0 ya desbloqueadas` (también con `aspect 3` + `high_refresh 1` en `saves/hd2d_settings.txt`; archivo restaurado después).
+- Commits en `hd2d-merge`: `1e68f9c1fbc082c41690b0bf7e7f533b3a502efa` («Fase 1: anade relacion de aspecto ancha al menu HD-2D») y `047d9c755f8e9b690a9ffd1f243757ffd214834b` («Fase 1: anade soporte de mas de 60 Hz en el menu HD-2D»).
+- Push: `git push fork hd2d-merge` → `3e7e494..047d9c7` a `https://github.com/arcadematicas/zelda3.git` (sin force).
