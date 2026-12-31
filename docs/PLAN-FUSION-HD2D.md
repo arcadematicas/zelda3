@@ -178,3 +178,38 @@ Objetivo: llevar a `hd2d-merge` la relación de aspecto ancha y el funcionamient
 - Smoke: `SDL_AUDIODRIVER=dummy xvfb-run -a timeout 12 ./zelda3` → **EXIT=124** y `HdAchievements: 109 definiciones, 109 activadas, 0 ya desbloqueadas` (también con `aspect 3` + `high_refresh 1` en `saves/hd2d_settings.txt`; archivo restaurado después).
 - Commits en `hd2d-merge`: `1e68f9c1fbc082c41690b0bf7e7f533b3a502efa` («Fase 1: anade relacion de aspecto ancha al menu HD-2D») y `047d9c755f8e9b690a9ffd1f243757ffd214834b` («Fase 1: anade soporte de mas de 60 Hz en el menu HD-2D»).
 - Push: `git push fork hd2d-merge` → `3e7e494..047d9c7` a `https://github.com/arcadematicas/zelda3.git` (sin force).
+
+### Fase 1 — avance (toast de logros)
+
+Sustituye la caja de toast de 48 chars en mayúsculas (`Hd2d_ShowText`) por
+un banner dedicado en el centro de la pantalla: cabecera localizada por el
+idioma del menú, puntos en dorado y el título en hasta dos líneas con la
+fuente VWF del diálogo SNES.
+
+#### Decisiones
+
+| Pieza | Decisión | Motivo |
+|---|---|---|
+| Fuente del texto del banner | **Fuente VWF del diálogo** (`g_zenv.dialogue_font_blk`) | Es la misma fuente que usan los diálogos del juego (16 filas, 2 planos, alfabeto por los 11 idiomas); sin assets nuevos y sin portar el `hd_menu` 2D. |
+| Datos de glyphs | `FindIndexInMemblk(blk, 0)` para el arte y `FindIndexInMemblk(blk, 1)` para anchuras | El MemBlk del fuente es `[tabla de 4 bytes][4096 B de glyphs][99 B de anchuras]`: leer `blk.ptr` directo desplazaba todo 4 bytes (líneas de guiones en la primera captura, corregido en este bloque); es el puntero que usa `VWF_RenderSingle`. |
+| Caracteres fuera del alfabeto | base sin acentos vía NFKD (`kAchPlain`) y si acaso el 6x7 `kFont` con línea base en fila +6 | Cada idioma recorta el alfabeto (en=102, es/pl/nl/redux=99, de/fr/fr-c=112, pt=121 de 112+): los acentos y símbolos caen a la letra base o a la fuente 6x7 de los avisos, sin inventar glyphs. |
+| Cabecera y puntos | idioma del menú (`g_hd2d_prefs.german`): EN/DE/ES; `+%d` dorado `0xf8d858` alineado a la derecha | El logro se desbloquea en el idioma del menú, no el del juego. |
+| Corte de líneas | ≤2 líneas cortadas por espacios, elipsis si pasa `min(width-28,232)` | Los títulos llegan a 60 chars y la caja debe caber centrada en el HUD. |
+| Prioridad y duración | el banner manda sobre los avisos normales en `Hd2d_DrawNotice`; 5000 ms; `Hd2d_NoNotice` limpia los dos estados | Un toast no puede ser tragado por un aviso ni quedar tras cerrar el menú. |
+| Sonido al desbloquear | `sound_effect_1 = Link_CalculateSfxPan() \| 0x1b` | Es el sonido nativo de logro; no se añade audio nuevo. |
+| Hook de prueba | `HD2D_RA_TEST_UNLOCK=<idx>` solo con `HD2D_RA_DEBUG`, dispara en el frame 45 con un `rc_runtime_event_t` | Ejercita la ruta real (deduplicación + guardado + toast) sin RT ni ROM modificada. |
+
+#### Cambios en `~/zelda3-hd2d` (rama `hd2d-merge`)
+
+- `hd2d/hd2d.h`: prototipo de `void Hd2d_ShowAchievement(const char *title, int points)`.
+- `hd2d/notice.cpp` (+327/−1): tablas `kAchAscii[11][128]`, `kAchExtra` (cp→glyph por idioma) y `kAchPlain`; `AchChar`/`AchFind`/`AchBanner`; globales `g_ach_title`/`g_ach_points`/`g_ach_until`; hooks en `Hd2d_NoNotice`/`Hd2d_DrawNotice`; `Hd2d_ShowAchievement`.
+- `src/hd_achievements.c`: al desbloquear, SFX + `Hd2d_ShowAchievement` (reemplaza la caja de 40 chars en mayúsculas); hook de prueba por variable de entorno.
+
+#### Verificación, commits y push
+
+- `make -j4`: **OK** con `-Werror`.
+- Smoke: `SDL_AUDIODRIVER=dummy xvfb-run -a timeout 12 ./zelda3` → **EXIT=124** y `HdAchievements: 109 definiciones, 109 activadas, 0 ya desbloqueadas`.
+- Visual (Xvfb 1024x768 + `import -window root`): banner con glyphs VWF limpios, corte en dos líneas, cabecera ES y «+10» dorado; el toast desaparece a los 5 s. La primera captura tenía líneas de guiones sobre y bajo cada línea de texto: se diagnosticó con el fuente extraído de `zelda3_assets.dat` (asset 95) y se arregló con el puntero correcto de los glyphs.
+- Deduplicación: rerun con `saves/achievements.dat` existente → sin re-desbloqueo ni re-toast; `saves/hd2d_settings.txt` sin cambios; el `dat` de prueba se borró después.
+- Commit `68d62ab` («Fase 1: toast de logros dedicado con la fuente VWF del diálogo»): 3 ficheros, +346/−18.
+- Push: `git push fork hd2d-merge` → `047d9c7..68d62ab` a `https://github.com/arcadematicas/zelda3.git` (sin force); confirmado con `git ls-remote`.
