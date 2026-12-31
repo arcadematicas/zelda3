@@ -213,3 +213,89 @@ fuente VWF del diálogo SNES.
 - Deduplicación: rerun con `saves/achievements.dat` existente → sin re-desbloqueo ni re-toast; `saves/hd2d_settings.txt` sin cambios; el `dat` de prueba se borró después.
 - Commit `68d62ab` («Fase 1: toast de logros dedicado con la fuente VWF del diálogo»): 3 ficheros, +346/−18.
 - Push: `git push fork hd2d-merge` → `047d9c7..68d62ab` a `https://github.com/arcadematicas/zelda3.git` (sin force); confirmado con `git ls-remote`.
+### Fase 1 — avance (opciones gameplay GBA)
+
+Inventario de las opciones de gameplay de ghost19880 (rama
+`linux-hd-ra-local`) y veredicto por una. Criterio: solo las opciones
+«pequeñas» que caben en el núcleo HD-2D sin arrastrar el renderer 2D de
+ghost (`hd_hud.c`, `hd_inv.c`, `hd_menu.c`); el contenido de mazmorras y
+los sistemas GBA quedan para la Fase 3.
+
+| Opción (ghost) | Veredicto | Motivo |
+|---|---|---|
+| `ItemOnX` / `ItemOnLR` | **Portada** (commit `b8724b0`) | Asignar objetos a las teclas X y L/R; los NPC que esperaban el objeto de Y pasan a esperar el de cualquier tecla. |
+| `ExtendedInventory` | **Portada** (commit `21afcb5`) | Inventario de 6 columnas y 24 objetos; HD-2D ya tenía el código muerto (`kNewStyleInventory = 0`). |
+| `ItemSwitchLR` / `ItemSwitchLRLimit` | Ya cubierta | El pref `item_switch` de HD-2D activa `kFeatures0_SwitchLR` (cambio rápido con L/R) y el código usa `kFeatures0_SwitchLRLimit`. |
+| `Rumble` | Ya cubierta | HD-2D tiene su pref `rumble` propio (menú TON y CONTROLS). |
+| `TextSpeed` | Descartada | Atada al render de texto 2D de ghost (`hd_menu.c`, `messaging.c`); HD-2D usa el texto SNES. |
+| `HeroMode` | Descartada | Contenido «modo heroico» (sprites y mazmorras de ghost); Fase 3. |
+| `FsaItems` | Descartada | Las herramientas FSA van con el HUD 2D y los logros de ghost (`hd_achieve.c`, `hd_fx.c`). |
+| `HurricaneSpin` | Descartada | El giro de la espada GBA (`hd_lumber.c`); contenido GBA = Fase 3. |
+| `GbaDamage` | Descartada | El daño de enemigos GBA; contenido GBA = Fase 3. |
+| `StuckArrows` | Descartada | Las flechas que se quedan GBA (`hd_world.c`); contenido GBA = Fase 3. |
+
+Tampoco se portan `GbaHud` (el HUD 2D de ghost), `EnchantedRocks`,
+`LakeClearing`, `FourSwordsPalace` e `ImprovedWorldMap`: son contenido de
+mazmorras/mundo (Fase 3) o piezas del renderer 2D.
+
+#### Cambios en `~/zelda3-hd2d` (rama `hd2d-merge`)
+
+**Commit `b8724b0` — items en botones X, L y R**
+
+- `hd2d/settings.h`: campos `item_on_x`, `item_on_lr` en `Hd2dPrefs`.
+- `hd2d/settings.cpp`: entradas `kItemOnX`/`kItemOnLR` en el menú CONTROLS
+  («X key for items» / «L and R keys for items», DE/EN/ES con `T()`);
+  prefs `items_x`/`items_lr` en `saves/hd2d_settings.txt`. Por defecto
+  siguen a `item_switch` (retrocompatibilidad: las teclas heredan el cambio
+  rápido L/R que ya existía).
+- `src/hud.h` / `src/hud.c`: `Hud_ItemOnX`, `Hud_ItemOnLR`,
+  `Hud_ButtonTakesItems`, `Hud_ItemOnOtherButton`,
+  `Hud_RemoveDuplicateButtonItems`, `Hud_ItemOnSpecialButton` y
+  `Hud_ItemButtonDown` (la regla única de quién espera un objeto: mientras
+  la tecla del objeto está dada, o solo al pulsarla con `pressed`).
+  `GetCurrentItemButtonIndex` depende ya de las opciones y no de
+  `kFeatures0_SwitchLR`; nuevas constantes `kHudItem_CaneOfByrna` (18) y
+  `kHudItem_Cape` (19). En el menú de objetos se limpian los duplicados
+  antes de mover el círculo; L/R solo desplazan los objetos de Y cuando no
+  tienen objeto asignado, y se saltan los ya asignados a X/L/R.
+- `src/sprite_main.c`: la bruja (hongo), las dos tablillas del libro
+  (Mudora; Bombos y Éter), el flautista que espera la música, su padre y
+  el herrero (martillo, vía `current_item_active == 4`) pasan a
+  `Hud_ItemButtonDown`: en X, L o R el objeto ya no queda muerto.
+- `src/ancilla.c`: la capa de Byrna: con la caña en X/L/R las chispas ya no
+  se apagan al momento, y la tecla las corta (`Hud_ItemButtonDown`).
+- `src/player.c`: la capa en X/L/R queda puesta al soltar la tecla (como en
+  Y), consume magia como en Y, y el contador de la transformación en conejo
+  ya no cuenta antes de tiempo.
+
+**Commit `21afcb5` — inventario extendido**
+
+- `src/features.h`: `kFeatures0_ExtendedInventory = 1 << 24`.
+- `src/hud.c`: `kNewStyleInventory` deja de estar clavado a 0 y depende del
+  bit (todo el código de 6 columnas ya existía y estaba muerto);
+  `Hud_ConvertItem` (migra los objetos entre las dos disposiciones: la
+  botella 16 ↔ las 21-24, la flauta ↔ la pala), `Hud_RedrawOpenMenu` (redibuja
+  el menú abierto al cambiar el estilo) y `Hud_ChangeInventoryStyle`.
+- `src/zelda_rtl.c`: al cambiar `kFeatures0_ExtendedInventory` en
+  `enhanced_features0` llama a `Hud_ChangeInventoryStyle` (cambio a partida
+  en curso, como lo hace ghost).
+- `hd2d/settings.h` / `hd2d/settings.cpp`: pref `extended_inventory`
+  («Extended inventory», ayuda «24 objetos en seis columnas») leído y
+  escrito en `saves/hd2d_settings.txt`; `ApplyItems` pone y quita el bit.
+- `src/hud.h`: declara `Hud_ChangeInventoryStyle`.
+
+#### Verificación, commits y push
+
+- `make -j4`: **OK** con `-Werror` (los dos commits).
+- Smoke sin los prefs nuevos: `SDL_AUDIODRIVER=dummy xvfb-run -a timeout 12 ./zelda3`
+  → **EXIT=124** y `HdAchievements: 109 definiciones, 109 activadas, 0 ya desbloqueadas`.
+- Smoke con `items_x 1`, `items_lr 1` y `extended_inventory 1` en
+  `saves/hd2d_settings.txt`: mismo resultado, sin errores ni asserts en el
+  log; el archivo se restauró después (los tres prefs quedan en su valor
+  por defecto: `item_switch` manda en X/L/R y el inventario original).
+- Commits en `hd2d-merge`: `b8724b05c8679ddeda454c8e3c4fd17ff294b503`
+  («Fase 1: opciones de items en botones X, L y R (ghost19880)») y
+  `21afcb5ca0b03333d6ccf326a7a99703a7a1a90d` («Fase 1: inventario extendido
+  a 6 columnas (ghost19880)»).
+- Push: `git push fork hd2d-merge` → `68d62ab..21afcb5` a
+  `https://github.com/arcadematicas/zelda3.git` (sin force).
