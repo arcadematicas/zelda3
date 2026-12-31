@@ -75,6 +75,9 @@ static uint8 g_gamepad_buttons;
 static int g_input1_state;
 static bool g_display_perf;
 static int g_curr_fps;
+static int g_display_refresh = 60;
+static uint64 g_hr_last_counter;
+static double g_hr_acc;
 static int g_ppu_render_flags = 0;
 static int g_snes_width, g_snes_height;
 #define g_sdl_audio_mixer_volume g_hd2d_prefs.volume
@@ -191,6 +194,20 @@ void Hd2dAspect_Apply(void) {
   g_snes_height = h;
   if (g_window && !g_screen && !g_hd2d_prefs.window_h) ChangeWindowScale(0);
 }
+
+// Refresh rate of the monitor that holds the window, for drawing faster than 60 Hz.
+static void UpdateDisplayRefresh(void) {
+  SDL_DisplayMode mode;
+  int display = SDL_GetWindowDisplayIndex(g_window);
+  if (SDL_GetCurrentDisplayMode(display < 0 ? 0 : display, &mode) == 0 && mode.refresh_rate > 0)
+    g_display_refresh = mode.refresh_rate;
+}
+
+static bool HighRefreshActive(void) {
+  return g_hd2d_prefs.high_refresh && g_display_refresh > 62;
+}
+
+void Hd2dHighRefresh_Reset(void) { g_hr_last_counter = 0, g_hr_acc = 0; }
 
 // Some features of screens and other programs only work with 2: there the graphics driver never takes the screen for itself.
 static void SetScreen(int to) {
@@ -491,6 +508,7 @@ int main(int argc, char** argv) {
   SDL_SetWindowHitTest(window, HitTestCallback, NULL);
   if (g_hd2d_prefs.window_h && !g_hd2d_prefs.fullscreen) SetWindowHeight(g_hd2d_prefs.window_h);
   SetScreen(g_hd2d_prefs.fullscreen);
+  UpdateDisplayRefresh();
 
   if (!g_renderer_funcs.Initialize(window))
     return 1;
@@ -596,6 +614,7 @@ int main(int argc, char** argv) {
     }
 
     Hd2dLanguage_Frame();
+    if ((frameCtr & 127) == 0) UpdateDisplayRefresh();
     if (g_paused != audiopaused) {
       audiopaused = g_paused;
       if (device)
@@ -603,6 +622,7 @@ int main(int argc, char** argv) {
     }
 
     if (g_paused) {
+      Hd2dHighRefresh_Reset();
       SDL_Delay(16);
       continue;
     }
@@ -614,6 +634,50 @@ int main(int argc, char** argv) {
       stick = g_gamepad_buttons;
       DrawPpuFrameWithPerf();
       SDL_Delay(12);
+      Hd2dHighRefresh_Reset();
+      lastTick = SDL_GetTicks();
+      continue;
+    }
+
+    // Above 60 Hz the game still steps at 60 Hz, while each screen refresh draws a picture.
+    if (HighRefreshActive() && !g_turbo) {
+      uint64 now = SDL_GetPerformanceCounter();
+      const double freq = (double)SDL_GetPerformanceFrequency();
+      if (g_hr_last_counter == 0) g_hr_last_counter = now;
+      g_hr_acc += (now - g_hr_last_counter) / freq;
+      g_hr_last_counter = now;
+      const double kFramePeriod = 1.0 / 60.0;
+      if (g_hr_acc > kFramePeriod * 4) g_hr_acc = kFramePeriod * 4;  // no endless catch-up after a stall
+      int frames = 0;
+      while (g_hr_acc >= kFramePeriod && frames < 3) {
+        int hr_inputs = g_input1_state;
+        if (g_input1_state & 0xf0) g_gamepad_buttons = 0;
+        hr_inputs |= g_gamepad_buttons;
+        SDL_LockMutex(g_audio_mutex);
+        ZeldaRunFrame(hr_inputs);
+        HdAchievements_OnFrame();
+        Hd2dDrama_Frame();
+        Hd2dSound_Frame();
+        int rumble_ms;
+        const float rumble = Hd2dDrama_Rumble(&rumble_ms);
+        if (rumble > 0 && g_gamepad) SDL_GameControllerRumble(g_gamepad, (Uint16)(rumble * 52000), (Uint16)(rumble * 30000), rumble_ms);
+        SDL_UnlockMutex(g_audio_mutex);
+        frameCtr++;
+        g_hr_acc -= kFramePeriod;
+        frames++;
+      }
+      DrawPpuFrameWithPerf();
+      if (g_config.display_perf_title) {
+        char title[60];
+        snprintf(title, sizeof(title), "%s | FPS: %d", kWindowTitle, g_curr_fps);
+        SDL_SetWindowTitle(g_window, title);
+      }
+      // With VSync off, keep the monitor's pace instead of filling the frame with draws.
+      if (g_config.disable_frame_delay || !g_hd2d_prefs.vsync) {
+        const double spent = (SDL_GetPerformanceCounter() - now) / freq;
+        const double interval = 1.0 / g_display_refresh;
+        if (spent < interval * 0.5) SDL_Delay((uint32)((interval * 0.5 - spent) * 1000.0));
+      }
       lastTick = SDL_GetTicks();
       continue;
     }
@@ -637,6 +701,7 @@ int main(int argc, char** argv) {
     frameCtr++;
 
     if ((g_turbo ^ (is_replay & g_replay_turbo)) && (frameCtr & (g_turbo ? 0xf : 0x7f)) != 0) {
+      Hd2dHighRefresh_Reset();
       continue;
     }
 
@@ -841,6 +906,7 @@ static void SettingsKey(int key, int cmd) {
   Hd2dSettings_Key(key, cmd);
   SDL_UnlockMutex(g_audio_mutex);
   SetScreen(g_hd2d_prefs.fullscreen);
+  UpdateDisplayRefresh();
 }
 
 static void HandleInput(int keyCode, int keyMod, bool pressed) {

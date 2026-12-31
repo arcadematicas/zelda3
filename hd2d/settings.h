@@ -44,6 +44,7 @@ typedef struct Hd2dPrefs {
   int window_h;     // of a 16:9 window in pixels, chosen in the menu; 0: as zelda3.ini has it
   int achievements; // local RetroAchievements evaluation
   int aspect;       // 0 4:3, 1 16:9, 2 16:10, 3 18:9
+  int high_refresh; // draw at the refresh rate of the screen above 60 Hz
 } Hd2dPrefs;
 enum { kHd2dAngle_Usual = 41, kHd2dAngle_Least = 40, kHd2dAngle_Most = 55 };
 enum { kHd2dWall_Least = 45, kHd2dWall_Most = 60 };
@@ -64,6 +65,7 @@ void Hd2dSettings_Draw(unsigned *pixels, int width, int height, int red_shift);
 bool Hd2dWindow_Size(int *w, int *h);
 void Hd2dWindow_Step(int by);
 void Hd2dAspect_Apply(void);     // main.c: sends the chosen aspect ratio to the PPU and the window
+void Hd2dHighRefresh_Reset(void); // main.c: drops the accumulated time after a pause or a setting change
 #ifdef __cplusplus
 }
 #endif
