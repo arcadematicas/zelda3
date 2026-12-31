@@ -118,7 +118,7 @@ extern "C" bool Hd2d_FpsOn(void) { return hd2d::g_fps_on; }
 extern "C" void Hd2d_NoNotice(void) { hd2d::g_until = {}; }
 extern "C" void Hd2d_ShowText(const char *text) {
   hd2d::ShowNotice(true);
-  hd2d::g_until += std::chrono::milliseconds(1500);
+  hd2d::g_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(2500);
   snprintf(hd2d::g_text, sizeof(hd2d::g_text), "%s", text);
 }
 extern "C" const char *Hd2d_TextShown(void) { return hd2d::g_text[0] && std::chrono::steady_clock::now() < hd2d::g_until ? hd2d::g_text : nullptr; }

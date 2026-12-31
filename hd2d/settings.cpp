@@ -20,7 +20,7 @@ extern "C" {
 #include "snes/ppu.h"
 }
 
-Hd2dPrefs g_hd2d_prefs = { 1, 1, 1, 1, 1, 1, 0, 128, 1, 100, 0, 0, 0, 0, {}, 0, 0, 0, 0, 1, 0, {}, 1, 2, 1, 1, 5, 4, -1, 0, 1, 2, 0, 2, 1, 1, 1, 1, 1, 1, 1, 1 };
+Hd2dPrefs g_hd2d_prefs = { 1, 1, 1, 1, 1, 1, 0, 128, 1, 100, 0, 0, 0, 0, {}, 0, 0, 0, 0, 1, 0, {}, 1, 2, 1, 1, 5, 4, -1, 0, 1, 2, 0, 2, 1, 1, 1, 1, 1, 1, 1 };
 
 namespace {
 #if defined(__APPLE__) && !defined(TRY_BORDERLESS)
@@ -94,7 +94,7 @@ const Entry kEntries[kItemCount] = {
   { { "SCH[RFE", "SHARPNESS", "NITIDEZ" }, { "WIE SCHARF DIE KANTEN SIND", "HOW SHARP THE EDGES ARE", "CUANTO RESALTAN LOS BORDES" } },
   { { "LAUTST[RKE", "VOLUME", "VOLUMEN" } }, { { "KLANG NACH ORT", "SOUND OF THE PLACE", "SONIDO DEL LUGAR" } }, { { "EIGENE MUSIK", "OWN MUSIC", "MUSICA PROPIA" } },
   { { "TASTEN BELEGEN...", "KEYS...", "TECLAS..." } }, { { "CONTROLLER BELEGEN...", "CONTROLLER...", "MANDO..." } }, { { "ITEMWECHSEL MIT L/R", "SWITCH ITEMS WITH L/R", "CAMBIAR OBJETO CON L/R" } }, { { "VIBRATION", "RUMBLE", "VIBRACION" } },
-  { { "SPRACHE DES SPIELS", "LANGUAGE OF THE GAME", "IDIOMA DEL JUEGO" } }, { { "SPRACHE DIESES MEN]S", "LANGUAGE OF THIS MENU", "IDIOMA DE ESTE MENU" } }, { { "LOGROS", "ACHIEVEMENTS", "LOGROS" }, { "LOGROS LOCALES DE RETROACHIEVEMENTS", "LOCAL RETROACHIEVEMENTS", "LOGROS LOCALES DE RETROACHIEVEMENTS" } },
+  { { "SPRACHE DES SPIELS", "LANGUAGE OF THE GAME", "IDIOMA DEL JUEGO" } }, { { "SPRACHE DIESES MEN]S", "LANGUAGE OF THIS MENU", "IDIOMA DE ESTE MENU" } }, { { "ERFOLGE", "ACHIEVEMENTS", "LOGROS" }, { "LOKALE RETROACHIEVEMENTS", "LOCAL RETROACHIEVEMENTS", "LOGROS LOCALES DE RETROACHIEVEMENTS" } },
   { { "UHR UND JAHRESZEITEN...", "CLOCK AND SEASONS...", "RELOJ Y ESTACIONES..." } }, { { "WETTER...", "WEATHER...", "CLIMA..." } }, { { "BODEN, LINK...", "GROUND, LINK...", "SUELO, LINK..." } },
   { { "JAHRESZEIT", "SEASON", "ESTACION" } }, { { "EIN JAHR DAUERT", "A YEAR TAKES", "UN ANO DURA" } }, { { "UHR ANZEIGEN", "SHOW THE TIME", "MOSTRAR LA HORA" } },
   { { "REGENSCHAUER UND WIND", "SHOWERS AND WIND", "LLUVIAS Y VIENTO" } }, { { "WIE OFT", "HOW OFTEN", "FRECUENCIA" } }, { { "ST[RKE", "STRENGTH", "INTENSIDAD" } }, { { "DUNKLER HIMMEL", "DARK SKY", "CIELO OSCURO" } }, { { "WIND UND LAUB", "WIND AND LEAVES", "VIENTO Y HOJAS" } },
@@ -110,7 +110,7 @@ enum Page { kMain, kGraphics, kCameraPage, kEffectsPage, kFiltersPage, kTubePage
 const char *const kSeasonNames[4][3] = { { "FR]HLING", "SPRING", "PRIMAVERA" }, { "SOMMER", "SUMMER", "VERANO" }, { "HERBST", "AUTUMN", "OTONO" }, { "WINTER", "WINTER", "INVIERNO" } };
 struct PageOf { const char *title[3]; int parent; bool low; int count; int item[24]; };
 const PageOf kPage[kPages] = {
-  { { "EINSTELLUNGEN", "SETTINGS", "AJUSTES" }, -1, false, 10, { kToFilters, kToTime, kToSky, kToWorld, kToGraphics, kToSound, kToControls, kToLanguage, kDefaults, kQuit } },
+  { { "EINSTELLUNGEN", "SETTINGS", "AJUSTES" }, -1, false, 11, { kToFilters, kToTime, kToSky, kToWorld, kToGraphics, kToSound, kToControls, kToLanguage, kAchievements, kDefaults, kQuit } },
   { { "GRAFIK", "GRAPHICS", "GRAFICOS" }, kMain, false, 9, { kView, kFull, kWindow, kVsync, kSharp, kFps, kToCamera, kToEffects, kBack } },
   { { "KAMERA", "CAMERA", "CAMARA" }, kGraphics, false, 7, { kAngle, kWallAngle, kCamera, kSoft, kSeamless, kSeeLink, kBack } },
   { { "EFFEKTE", "EFFECTS", "EFECTOS" }, kGraphics, true, 20, { kAll, kGlow,
@@ -123,7 +123,7 @@ const PageOf kPage[kPages] = {
   { { "TV-SIGNAL", "TV SIGNAL", "SENAL DE TV" }, kFiltersPage, true, 7, { kTv, kTune, kTune + 1, kTune + 2, kTune + 3, kTune + 4, kBack } },
   { { "TON", "SOUND", "SONIDO" }, kMain, false, 4, { kVolume, kPlaces, kMusic, kBack } },
   { { "STEUERUNG", "CONTROLS", "CONTROLES" }, kMain, false, 5, { kToKeys, kToPad, kItems, kRumble, kBack } },
-  { { "SPRACHE", "LANGUAGE", "IDIOMA" }, kMain, false, 4, { kGame, kLanguage, kAchievements, kBack } },
+  { { "SPRACHE", "LANGUAGE", "IDIOMA" }, kMain, false, 3, { kGame, kLanguage, kBack } },
   { { "TASTEN", "KEYS", "TECLAS" }, kControlPage, false, 13, {} },
   { { "CONTROLLER", "CONTROLLER", "MANDO" }, kControlPage, false, 13, {} },
   { { "UHR UND JAHRESZEITEN", "CLOCK AND SEASONS", "RELOJ Y ESTACIONES" }, kMain, false, 6, { kSeason, kYear, kDay, kHour, kClock, kBack } },
@@ -291,8 +291,9 @@ void Change(int item, int by) {  // by 0: the main button
     const int window = p.window_h;
     int figures[3];  // the other files keep theirs
     memcpy(figures, p.figure_of, sizeof(figures));
-    p = Hd2dPrefs{ 1, 1, 1, 1, 1, 1, full, 128, german, 100, 0, 0, 0, 0, {}, 0, 0, 0, 0, 1, 0, {}, 1, 2, 1, 1, 5, 4, game, 0, 1, 2, 0, 2, 1, 1, 1, 1, 1, 1, 1, 1 };
+    p = Hd2dPrefs{ 1, 1, 1, 1, 1, 1, full, 128, german, 100, 0, 0, 0, 0, {}, 0, 0, 0, 0, 1, 0, {}, 1, 2, 1, 1, 5, 4, game, 0, 1, 2, 0, 2, 1, 1, 1, 1, 1, 1, 1 };
     p.window_h = window;
+    p.achievements = 1;
     if (!music) SwitchMusic();
     memcpy(p.figure_of, figures, sizeof(figures)), *LinkFigures_Chosen() = 0, LinkFigures_Use(0);
     SetPicture(0, true), SetPicture(1, false), SetPicture(2, true), SetPicture(3, false), hd2d::ClockSet(1), ApplyItems(), ResetControlKeys(), ResetControlButtons();
@@ -402,6 +403,7 @@ void ButtonText(int control, char *to, size_t size) {  // in the order of kGamep
 
 extern "C" void Hd2dSettings_Load(void) {
   Hd2dPrefs &p = g_hd2d_prefs;
+  p.achievements = 1;
   p.item_switch = (g_config.features0 & kFeatures0_SwitchLR) != 0;
   p.fullscreen = g_config.fullscreen != 0;
   SDL_Locale *l = SDL_GetPreferredLocales();
@@ -446,6 +448,7 @@ extern "C" void Hd2dSettings_Load(void) {
       for (int i = 0; i < 3; i++) if (!strncmp(name, "figure_", 7) && name[7] == '1' + i && !name[8]) p.figure_of[i] = v;
       if (!strcmp(name, "vsync")) p.vsync = v != 0;
       if (!strcmp(name, "seamless")) p.seamless = v != 0;
+      if (!strcmp(name, "achievements")) p.achievements = v != 0;
       if (!strcmp(name, "angle")) p.angle = std::min(std::max(v, (int)kHd2dAngle_Least), (int)kHd2dAngle_Most) - kHd2dAngle_Usual;
       if (!strcmp(name, "walls")) p.wall_less = kHd2dWall_Most - std::min(std::max(v, (int)kHd2dWall_Least), (int)kHd2dWall_Most);
       int tune;

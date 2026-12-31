@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
@@ -21,6 +22,8 @@ static rc_runtime_t *g_runtime;
 static uint8_t g_unlocked[kAchievementBits];
 static int g_unlocked_count;
 static bool g_ready;
+static bool g_debug;
+static unsigned g_frames;
 
 static bool IsUnlockedIndex(int index) {
   if (index < 0 || index >= (int)kHdAchievementCount)
@@ -117,8 +120,10 @@ static void OnRuntimeEvent(const rc_runtime_event_t *ev) {
   SetUnlockedIndex(index);
   SaveProgress();
 
-  char buf[48];
+  char buf[40];
   const char *title = kHdAchievementDefs[index].title;
+  if (g_debug)
+    fprintf(stderr, "HdAchievements: DEBUG unlock id=%u frames=%u title=%s\n", ev->id, g_frames, title);
   int n = 0;
   const char *prefix = "LOGRO: ";
   for (int i = 0; prefix[i] && n < (int)sizeof(buf) - 1; i++)
@@ -126,7 +131,7 @@ static void OnRuntimeEvent(const rc_runtime_event_t *ev) {
   for (int i = 0; title[i] && n < (int)sizeof(buf) - 1; i++) {
     char c = title[i];
     if (c >= 'a' && c <= 'z') c = c - 'a' + 'A';
-    if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == ':' || c == '-' || c == '\'' || c == '!' || c == '.' || c == '?')
+    if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == ':' || c == '-')
       buf[n++] = c;
     else
       buf[n++] = ' ';
@@ -139,6 +144,7 @@ static void OnRuntimeEvent(const rc_runtime_event_t *ev) {
 void HdAchievements_Init(void) {
   if (g_ready)
     return;
+  g_debug = getenv("HD2D_RA_DEBUG") != NULL;
 
   LoadProgress();
 
@@ -161,6 +167,8 @@ void HdAchievements_Init(void) {
   g_ready = true;
   fprintf(stderr, "HdAchievements: %d definiciones, %d activadas, %d ya desbloqueadas\n",
           (int)kHdAchievementCount, (int)kHdAchievementCount - failed, g_unlocked_count);
+  if (g_debug)
+    fprintf(stderr, "HdAchievements: DEBUG init pref=%d sram=%p g_ram=%p\n", g_hd2d_prefs.achievements, (void *)g_zenv.sram, (void *)g_ram);
 }
 
 void HdAchievements_OnFrame(void) {
@@ -168,7 +176,19 @@ void HdAchievements_OnFrame(void) {
     return;
   if (!g_hd2d_prefs.achievements)
     return;
+  g_frames++;
   rc_runtime_do_frame(g_runtime, OnRuntimeEvent, ReadMemory, NULL, NULL);
+  if (g_debug && (g_frames == 1 || g_frames % 120 == 0)) {
+    uint8_t aa1[4], f359, f34a, d40c, d010, d0a0;
+    uint32_t got = ReadMemory(0x000aa1, aa1, 4, NULL);
+    ReadMemory(0x00f359, &f359, 1, NULL);
+    ReadMemory(0x00f34a, &f34a, 1, NULL);
+    ReadMemory(0x00040c, &d40c, 1, NULL);
+    ReadMemory(0x000010, &d010, 1, NULL);
+    ReadMemory(0x0000a0, &d0a0, 1, NULL);
+    fprintf(stderr, "HdAchievements: DEBUG frames=%u unlocked=%d peek aa1=%u:%02X%02X%02X%02X f359=%u f34a=%u 40c=%u 10=%u a0=%u\n",
+            g_frames, g_unlocked_count, got, aa1[0], aa1[1], aa1[2], aa1[3], f359, f34a, d40c, d010, d0a0);
+  }
 }
 
 int HdAchievements_Count(void) {
