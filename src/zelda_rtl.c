@@ -14,6 +14,7 @@
 #include "audio.h"
 #include "assets.h"
 #include "hd2d/figures.h"
+#include "hd2d/states.h"
 ZeldaEnv g_zenv;
 uint8 g_ram[131072];
 
@@ -821,6 +822,8 @@ void SaveLoadSlot(int cmd, int which) {
       StateRecorder_Save(&state_recorder, f);
 
     fclose(f);
+    if (cmd == kSaveLoad_Save)
+      Hd2dStates_Saved(which);
   }
 }
 

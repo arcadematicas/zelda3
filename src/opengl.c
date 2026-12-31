@@ -8,6 +8,7 @@
 #include "config.h"
 #include "hd2d/hd2d.h"
 #include "hd2d/settings.h"
+#include "hd2d/states.h"
 
 #define CODE(...) #__VA_ARGS__
 
@@ -204,6 +205,12 @@ static void OpenGLRenderer_BeginDraw(int width, int height, uint8 **pixels, int 
   *pitch = width * 4;
 }
 
+// The pictures of the save states, where the picture of the game lies flat in the window.
+static void ShowStates(int window_h, int x, int y, int w, int h) {
+  const int top = window_h - y - h;
+  Hd2dStates_Frame(window_h, x, top, w, h, x, top, (float)w / g_draw_width, (float)h / g_draw_height);
+}
+
 static void OpenGLRenderer_EndDraw() {
   int drawable_width, drawable_height;
 
@@ -247,11 +254,15 @@ static void OpenGLRenderer_EndDraw() {
 
   was_3d = !g_opengl_es && Hd2d_Draw(g_texture.gl_texture, g_draw_width, g_draw_height, 0, drawable_width, drawable_height);
   if (was_3d) {
+    // The menu lies in the middle, each of its pixels as large as a whole number of pixels of the window.
+    int dot = drawable_height / 224 > 1 ? drawable_height / 224 : 1;
+    Hd2dStates_Frame(drawable_height, 0, 0, drawable_width, drawable_height, (drawable_width - 256 * dot) / 2, (drawable_height - 224 * dot) / 2, dot, dot);
     SwapWindow();
     return;
   }
 
   if (!g_opengl_es && g_glsl_shader == NULL && Hd2d_DrawFlat(g_texture.gl_texture, g_draw_height, 0, drawable_width, drawable_height, viewport_x, viewport_y, viewport_width, viewport_height)) {
+    ShowStates(drawable_height, viewport_x, viewport_y, viewport_width, viewport_height);
     SwapWindow();
     return;
   }
@@ -268,6 +279,7 @@ static void OpenGLRenderer_EndDraw() {
     GlslShader_Render(g_glsl_shader, &g_texture, viewport_x, viewport_y, viewport_width, viewport_height);
   }
 
+  ShowStates(drawable_height, viewport_x, viewport_y, viewport_width, viewport_height);
   SwapWindow();
 }
 

@@ -204,6 +204,8 @@ This works with the unmodified German, French, Canadian French and European Engl
 
 The defaults suit a German QWERTZ keyboard. On a QWERTY keyboard, set the sword to **Z** under **Esc → Controls → Keys**.
 
+Snapshots are also in the settings menu, under **Save state** and **Load state**, with a picture of each.
+
 Controllers work too, with the buttons in their SNES positions. Press the left stick to open the settings; under **Controls → Controller** every button can be changed.
 
 | Key | |
@@ -233,6 +235,7 @@ Choose with up and down, open a page with **Enter**, change a value with left an
 ```
 Settings
 ├── Picture filters      smoothing, scanlines, grayscale, tube (CRT), TV signal
+├── Save state, Load state   the slots of F1 … F10, each with a picture of where you were
 ├── Clock and seasons    season, length of a year, day and night, show the time
 ├── Weather              showers and wind, how often and how strong, lightning, thunder, puddles
 ├── Ground, Link         look of Link, short grass, sandy paths, footprints

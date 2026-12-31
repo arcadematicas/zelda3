@@ -26,6 +26,7 @@
 #include "load_gfx.h"
 #include "util.h"
 #include "audio.h"
+#include "hd2d/states.h"
 #include "hd2d/settings.h"
 #include "hd2d/first_start.h"
 #include "hd2d/language.h"
@@ -580,6 +581,13 @@ int main(int argc, char** argv) {
       audiopaused = g_paused;
       if (device)
         SDL_PauseAudioDevice(device, audiopaused);
+    }
+
+    {  // a slot chosen in the menu
+      bool save;
+      int slot;
+      if (Hd2dStates_Take(&save, &slot))
+        HandleCommand((save ? kKeys_Save : kKeys_Load) + slot, true);
     }
 
     if (g_paused) {

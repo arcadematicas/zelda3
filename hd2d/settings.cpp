@@ -11,6 +11,7 @@
 #include "hd2d/language.h"
 #include "hd2d/notice.h"
 #include "hd2d/settings.h"
+#include "hd2d/states.h"
 extern "C" {
 #include "src/config.h"
 #include "src/features.h"
@@ -32,10 +33,11 @@ const char kFile[] = "saves/hd2d_settings.txt";
 bool g_open, g_ask;
 unsigned g_turned;           // when something was changed that shows in the picture: for a moment only a bar covers it
 int g_row, g_page, g_wait = -1, g_taken;   // g_wait: the control that gets a new key
+bool g_sure;                 // a used slot was chosen to be saved: once more and it is overwritten
 
 // Everything the menu can show. kPart and kTune are the first of a run.
 enum Item {
-  kToGraphics, kToSound, kToControls, kToLanguage, kDefaults, kQuit, kBack,
+  kToSave, kToLoad, kToGraphics, kToSound, kToControls, kToLanguage, kDefaults, kQuit, kBack,
   kView, kFull, kWindow, kVsync, kSharp, kFps, kToCamera, kToEffects, kToFilters,
   kAngle, kWallAngle, kCamera, kSoft, kSeamless,
   kAll, kGlow, kDay, kHour, kHeadLight, kHeadWeather, kHeadWorld, kHeadFight, kAllParts,
@@ -53,6 +55,7 @@ enum Item {
 // [ \ ] stand for the three letters with dots. The second pair says in one line of at most 37 letters what it does.
 struct Entry { const char *name[2], *help[2]; };
 const Entry kEntries[kItemCount] = {
+  { { "SPIELSTAND SPEICHERN...", "SAVE STATE..." } }, { { "SPIELSTAND LADEN...", "LOAD STATE..." } },
   { { "GRAFIK...", "GRAPHICS..." } }, { { "TON...", "SOUND..." } }, { { "STEUERUNG...", "CONTROLS..." } }, { { "SPRACHE...", "LANGUAGE..." } },
   { { "ALLES ZUR]CKSETZEN", "RESET EVERYTHING" } }, { { "ZUR]CK ZUM SPIEL", "BACK TO THE GAME" } }, { { "ZUR]CK", "BACK" }, { "EINE SEITE ZUR]CK", "ONE PAGE BACK" } },
   { { "3D-ANSICHT", "3D VIEW" } }, { { "VOLLBILD", "FULL SCREEN" } }, { { "FENSTERGR\\SSE", "WINDOW SIZE" }, { "GR\\SSE DES FENSTERS IN PIXELN", "SIZE OF THE WINDOW IN PIXELS" } }, { { "VSYNC", "VSYNC" } }, { { "3D-AUFL\\SUNG", "3D RESOLUTION" } }, { { "BILDRATE ZEIGEN", "SHOW FRAME RATE" } },
@@ -106,11 +109,11 @@ const Entry kEntries[kItemCount] = {
   { { "DURCHBLICK AUF LINK", "SEE LINK THROUGH THINGS" } },
 };
 // The pages. A low one shows three lines at the edge of the picture, so that what changes stays in view.
-enum Page { kMain, kGraphics, kCameraPage, kEffectsPage, kFiltersPage, kTubePage, kTvPage, kSoundPage, kControlPage, kLanguagePage, kKeyList, kPadList, kTimePage, kSkyPage, kWorldPage, kPages };
+enum Page { kMain, kGraphics, kCameraPage, kEffectsPage, kFiltersPage, kTubePage, kTvPage, kSoundPage, kControlPage, kLanguagePage, kKeyList, kPadList, kTimePage, kSkyPage, kWorldPage, kSavePage, kLoadPage, kPages };
 const char *const kSeasonNames[4][2] = { { "FR]HLING", "SPRING" }, { "SOMMER", "SUMMER" }, { "HERBST", "AUTUMN" }, { "WINTER", "WINTER" } };
 struct PageOf { const char *title[2]; int parent; bool low; int count; int item[24]; };
 const PageOf kPage[kPages] = {
-  { { "EINSTELLUNGEN", "SETTINGS" }, -1, false, 10, { kToFilters, kToTime, kToSky, kToWorld, kToGraphics, kToSound, kToControls, kToLanguage, kDefaults, kQuit } },
+  { { "EINSTELLUNGEN", "SETTINGS" }, -1, false, 12, { kToSave, kToLoad, kToFilters, kToTime, kToSky, kToWorld, kToGraphics, kToSound, kToControls, kToLanguage, kDefaults, kQuit } },
   { { "GRAFIK", "GRAPHICS" }, kMain, false, 9, { kView, kFull, kWindow, kVsync, kSharp, kFps, kToCamera, kToEffects, kBack } },
   { { "KAMERA", "CAMERA" }, kGraphics, false, 7, { kAngle, kWallAngle, kCamera, kSoft, kSeamless, kSeeLink, kBack } },
   { { "EFFEKTE", "EFFECTS" }, kGraphics, true, 20, { kAll, kGlow,
@@ -129,9 +132,13 @@ const PageOf kPage[kPages] = {
   { { "UHR UND JAHRESZEITEN", "CLOCK AND SEASONS" }, kMain, false, 6, { kSeason, kYear, kDay, kHour, kClock, kBack } },
   { { "WETTER", "WEATHER" }, kMain, false, 11, { kSkyOn, kSkyOften, kSkyRain, kSkyDark, kSkyWind, kSkyLightning, kSkyThunder, kSkySound, kSkyPuddles, kSkyNow, kBack } },
   { { "BODEN, LINK", "GROUND, LINK" }, kMain, true, 5, { kFigure, kLawn, kSand, kTracks, kBack } },
+  { { "SPIELSTAND SPEICHERN", "SAVE STATE" }, kMain, false, kHd2dStates, {} },
+  { { "SPIELSTAND LADEN", "LOAD STATE" }, kMain, false, kHd2dStates, {} },
 };
 int PageBehind(int item) {  // the page this entry opens, or -1
   switch (item) {
+  case kToSave: return kSavePage;
+  case kToLoad: return kLoadPage;
   case kToGraphics: return kGraphics;
   case kToSound: return kSoundPage;
   case kToControls: return kControlPage;
@@ -150,6 +157,7 @@ int PageBehind(int item) {  // the page this entry opens, or -1
   }
 }
 bool Binding() { return g_page == kKeyList || g_page == kPadList; }  // a list of the twelve buttons
+bool Slots() { return g_page == kSavePage || g_page == kLoadPage; }  // the pictures of the save states
 bool Heading(int item) { return item >= kHeadLight && item <= kHeadFight; }
 // What shows in the picture at once: after a change only a narrow bar covers it for a moment.
 bool Live(int item) { return item == kView || item == kSharp || item == kToEffects || item == kAngle || item == kWallAngle; }
@@ -223,7 +231,7 @@ void Change(int item, int by) {  // by 0: the main button
   if (item == kBack) { if (!by) Back(); return; }
   if (item == kQuit) { if (!by) g_open = false; return; }
   const int page = PageBehind(item);
-  if (page >= 0 && !by) { g_page = page, g_row = 0, g_turned = 0; return; }
+  if (page >= 0 && !by) { g_page = page, g_row = 0, g_turned = 0, g_sure = false; return; }
   if (Needs(item)) return;
   if (Live(item)) g_turned = SDL_GetTicks() + 1;
   if (item >= kPart && item < kPart + kHd2dFx_Count) p.effects_off ^= 1 << (item - kPart);
@@ -506,7 +514,7 @@ extern "C" void Hd2dSettings_Ask(void) {
 }
 
 extern "C" bool Hd2dSettings_Open(void) {
-  if (g_ask && !g_zenv.ppu->forcedBlank && g_zenv.ppu->brightness >= 12) g_ask = false, g_open = true, g_page = g_row = 0, g_wait = -1, g_taken = 0;
+  if (g_ask && !g_zenv.ppu->forcedBlank && g_zenv.ppu->brightness >= 12) g_ask = false, g_open = true, g_sure = false, g_page = g_row = 0, g_wait = -1, g_taken = 0;
   return g_open;
 }
 
@@ -532,6 +540,21 @@ extern "C" void Hd2dSettings_Key(int key, int cmd) {
   const PageOf &page = kPage[g_page];
   const int rows = page.count, c = cmd - kKeys_Controls;
   auto is = [&](int sym, int control) { return key == sym || (cmd && c == control); };
+  if (Slots()) {  // two rows of five
+    const bool save = g_page == kSavePage, sure = g_sure;
+    char when[24];
+    g_sure = false;
+    if (is(SDLK_LEFT, 2)) g_row = (g_row + rows - 1) % rows;
+    else if (is(SDLK_RIGHT, 3)) g_row = (g_row + 1) % rows;
+    else if (is(SDLK_UP, 0) || is(SDLK_DOWN, 1)) g_row = (g_row + 5) % rows;
+    else if (key == SDLK_ESCAPE || cmd == kKeys_Settings || (cmd && c == 7)) Back();
+    else if (is(SDLK_RETURN, 5) || (cmd && c == 6) || key == SDLK_KP_ENTER || key == SDLK_SPACE) {
+      const bool used = Hd2dStates_Time(g_row, when, sizeof(when));
+      if (save && used && !sure) g_sure = true;
+      else if (save || used) Hd2dStates_Ask(save, g_row), g_open = false;
+    }
+    return;
+  }
   auto move = [&](int by) {
     do g_row = (g_row + rows + by) % rows; while (!Binding() && Heading(page.item[g_row]));
   };
@@ -549,6 +572,7 @@ extern "C" void Hd2dSettings_Key(int key, int cmd) {
 }
 
 extern "C" void Hd2dSettings_Draw(unsigned *pixels, int width, int height, int red_shift) {
+  Hd2dStates_NoPlaces();
   if (!g_open || width < 256 || height < 224) return;
   auto colour = [&](unsigned r, unsigned g, unsigned b, unsigned a = 255) { return a << 24 | r << red_shift | g << 8 | b << (16 - red_shift); };
   const unsigned gold = colour(0xd8, 0xa8, 0x30), white = colour(0xf8, 0xf8, 0xf8), grey = colour(0xa8, 0xa8, 0xb8), dark = colour(0x10, 0x10, 0x18), bright = colour(0xf8, 0xe0, 0x80), bar = colour(0x40, 0x34, 0x18);
@@ -561,6 +585,37 @@ extern "C" void Hd2dSettings_Draw(unsigned *pixels, int width, int height, int r
   };
   const int tongue = g_hd2d_prefs.german ? 0 : 1;
   const PageOf &page = kPage[g_page];
+  if (Slots()) {  // the chosen slot large, all ten below it
+    const int w = 252, h = 216, x0 = (width - w) / 2, y0 = (height - h) / 2;
+    frame(x0, y0, w, h, 14);
+    auto middle = [&](int x, int y, const char *text, unsigned ink) { hd2d::Text(pixels, width, x - (int)strlen(text) * 3, y, text, ink); };
+    auto box = [&](int x, int y, int bw, int bh, unsigned rim) {  // a frame around a place for a picture
+      for (int v = -1; v <= bh; v++)
+        for (int u = -1; u <= bw; u++) pixels[(y + v) * width + x + u] = u < 0 || v < 0 || u == bw || v == bh ? rim : colour(0, 0, 0);
+    };
+    middle(x0 + w / 2, y0 + 4, page.title[tongue], bright);
+    char when[24], line[48];
+    const bool used = Hd2dStates_Time(g_row, when, sizeof(when));
+    const int bx = x0 + (w - 160) / 2, by = y0 + 19;
+    box(bx, by, 160, 90, gold);
+    if (!Hd2dStates_Place(g_row, pixels, width, bx, by, 160, 90, red_shift))
+      middle(bx + 80, by + 41, used ? T("KEIN BILD", "NO PICTURE") : T("LEER", "EMPTY"), grey);
+    snprintf(line, sizeof(line), "F%d   %s", g_row + 1, used ? when : T("LEER", "EMPTY"));
+    middle(x0 + w / 2, by + 95, line, white);
+    for (int i = 0; i < kHd2dStates; i++) {
+      const int x = x0 + 6 + i % 5 * 49, y = y0 + 129 + i / 5 * 37;
+      const bool here = i == g_row, full = Hd2dStates_Time(i, when, sizeof(when));
+      box(x, y, 44, 25, here ? bright : full ? grey : bar);
+      if (here) for (int u = -2; u < 46; u++) pixels[(y - 2) * width + x + u] = pixels[(y + 26) * width + x + u] = bright;
+      if (!Hd2dStates_Place(i, pixels, width, x, y, 44, 25, red_shift)) middle(x + 22, y + 10, full ? "?" : "-", grey);
+      snprintf(line, sizeof(line), "F%d", i + 1);
+      middle(x + 22, y + 29, line, here ? white : grey);
+    }
+    const bool save = g_page == kSavePage;
+    const char *help = g_sure ? T("NOCHMAL: [BERSCHREIBEN", "ONCE MORE: OVERWRITE") : save ? T("ENTER: SPEICHERN   ESC: ZUR]CK", "ENTER: SAVE   ESC: BACK") : T("ENTER: LADEN   ESC: ZUR]CK", "ENTER: LOAD   ESC: BACK");
+    middle(x0 + w / 2, y0 + h - 10, help, g_sure ? bright : colour(0x80, 0x80, 0x90));
+    return;
+  }
   const int here_item = Binding() ? -1 : page.item[g_row];
   // The bars lie at the lower edge, or at the upper one where Link would be below them.
   const bool above = (main_module_index == 7 || main_module_index == 9) && (int16)(link_y_coord - BG2VOFS_copy2) > 136;
