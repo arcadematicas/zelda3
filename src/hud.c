@@ -5,10 +5,10 @@
 #include "variables.h"
 #include "messaging.h"
 
-enum {
-  kNewStyleInventory = 0,
-  kHudItemCount = kNewStyleInventory ? 24 : 20,
-};
+// The inventory of 6 columns with 24 items (option extended_inventory),
+// otherwise the original one of 5 columns with 20
+#define kNewStyleInventory ((enhanced_features0 & kFeatures0_ExtendedInventory) != 0)
+#define kHudItemCount (kNewStyleInventory ? 24 : 20)
 
 typedef struct ItemBoxGfx {
   uint16 v[4];
@@ -23,6 +23,7 @@ static void Hud_ReorderItem(int direction);
 static void Hud_Update_Magic();
 static void Hud_Update_Inventory();
 static void Hud_Update_Hearts();
+static void Hud_UpdateItemBox();
 
 const uint8 kMaxBombsForLevel[] = { 10, 15, 20, 25, 30, 35, 40, 50 };
 const uint8 kMaxArrowsForLevel[] = { 30, 35, 40, 45, 50, 55, 60, 70 };
@@ -753,6 +754,72 @@ uint8 Hud_LookupInventoryItem(uint8 item) {
     19, 20,11, 11, 11, 11, // 11 means bottle
   };
   return kNewStyleInventory ? kHudItemToItemNew[item] : kHudItemToItemOrg[item];
+}
+
+// The inventory changes style during the game (the menu): the items of the
+// buttons pass from one layout to the other (16 is the bottle in the
+// original, the shovel in the extended one; the extended bottles are 21-24)
+static uint8 Hud_ConvertItem(uint8 item, bool extended, bool is_y) {
+  if (extended) {
+    if (item == kHudItem_BottleOld)
+      return kHudItem_Bottle1 + (link_item_bottle_index >= 1 && link_item_bottle_index <= 4 ? link_item_bottle_index - 1 : 0);
+    if (item == kHudItem_Flute && link_item_flute == 1)
+      return kHudItem_Shovel;
+  } else {
+    if (item >= kHudItem_Bottle1 && item <= kHudItem_Bottle4) {
+      if (is_y)
+        link_item_bottle_index = item - kHudItem_Bottle1 + 1;
+      return kHudItem_BottleOld;
+    }
+    if (item == kHudItem_Shovel)
+      return kHudItem_Flute;
+  }
+  return item;
+}
+
+// The item menu open while the inventory style changes (the option menu):
+// the two styles have their boxes in different places, so the whole menu is
+// cleared and drawn again, as when it opens. The bottle menu, if open,
+// closes: its box is not in the extended style
+static void Hud_RedrawOpenMenu(void) {
+  if (main_module_index != 14 || submodule_index != 1 || overworld_map_state < 2 || overworld_map_state > 12)
+    return;
+  uint16 *target = (uint16 *)&g_ram[0x1000];
+  for (int i = 0; i < 1024; i++)
+    target[i] = 0x207f;
+  Hud_SearchForEquippedItem();
+  Hud_DrawYButtonItems();
+  Hud_DrawAbilityBox();
+  Hud_DrawProgressIcons();
+  Hud_DrawEquipmentBox();
+  Hud_DrawSelectedYButtonItem();
+  if (overworld_map_state >= 7)
+    overworld_map_state = 4;
+  timer_for_flashing_circle = 16;
+  nmi_subroutine_index = 1;
+  BYTE(nmi_load_target_addr) = 0x22;
+}
+
+void Hud_ChangeInventoryStyle(bool extended) {
+  hud_cur_item_x = Hud_ConvertItem(hud_cur_item_x, extended, false);
+  hud_cur_item_l = Hud_ConvertItem(hud_cur_item_l, extended, false);
+  hud_cur_item_r = Hud_ConvertItem(hud_cur_item_r, extended, false);
+  uint8 item = Hud_ConvertItem(hud_cur_item, extended, true);
+  {
+    uint8 y = hud_cur_item;
+    hud_cur_item = item;  // the duplicates are looked at with Y's item already converted
+    Hud_RemoveDuplicateButtonItems();
+    hud_cur_item = y;
+  }
+  if (item != hud_cur_item && (main_module_index == 7 || main_module_index == 9)) {
+    hud_cur_item = item;
+    Hud_UpdateEquippedItem();
+    Hud_UpdateItemBox();
+    flag_update_hud_in_nmi++;
+  } else {
+    hud_cur_item = item;
+  }
+  Hud_RedrawOpenMenu();
 }
 
 void Hud_UpdateEquippedItem() {  // 8ddfaf

@@ -1,6 +1,7 @@
 #include "hd2d/seamless.h"
 #include "hd2d/scene.h"
 #include "zelda_rtl.h"
+#include "hud.h"
 #include "variables.h"
 #include "misc.h"
 #include "nmi.h"
@@ -728,9 +729,13 @@ bool ZeldaRunFrame(int inputs) {
 
       const uint32 wanted_features = g_wanted_zelda_features | (g_seamless_wanted ? kFeatures0_SeamlessWorld : 0);
       if (enhanced_features0 != wanted_features) {
+        uint32 changed = enhanced_features0 ^ wanted_features;
         enhanced_features0 = wanted_features;
         EmuSyncMemoryRegion(&enhanced_features0, sizeof(enhanced_features0));
         StateRecorder_RecordPatchByte(&state_recorder, kRam_Features0, (uint8 *)&enhanced_features0, 4);
+        // The inventory can change style during the game, as the menu does
+        if (changed & kFeatures0_ExtendedInventory)
+          Hud_ChangeInventoryStyle((enhanced_features0 & kFeatures0_ExtendedInventory) != 0);
       }
     }
   }

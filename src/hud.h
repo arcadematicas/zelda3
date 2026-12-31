@@ -70,3 +70,5 @@ bool Hud_ItemOnSpecialButton(uint8 item);
 bool Hud_ItemButtonDown(uint8 item, bool pressed);
 
 void Hud_HandleItemSwitchInputs();
+// The inventory changes style during the game, when the menu does (zelda_rtl.c)
+void Hud_ChangeInventoryStyle(bool extended);

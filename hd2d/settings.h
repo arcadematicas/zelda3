@@ -46,6 +46,7 @@ typedef struct Hd2dPrefs {
   int aspect;       // 0 4:3, 1 16:9, 2 16:10, 3 18:9
   int high_refresh; // draw at the refresh rate of the screen above 60 Hz
   int item_on_x, item_on_lr; // the X key, and the L and R keys, can be given items in the item menu
+  int extended_inventory;    // the inventory of 6 columns with 24 items, instead of the 5 of 20
 } Hd2dPrefs;
 enum { kHd2dAngle_Usual = 41, kHd2dAngle_Least = 40, kHd2dAngle_Most = 55 };
 enum { kHd2dWall_Least = 45, kHd2dWall_Most = 60 };

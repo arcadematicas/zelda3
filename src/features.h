@@ -49,6 +49,9 @@ enum {
 
   // The overworld without stops between its areas, see hd2d/seamless.h. Only with the 3D view.
   kFeatures0_SeamlessWorld = 131072,
+
+  // The inventory of 6 columns with 24 items, instead of the 5 of 20, see hud.c
+  kFeatures0_ExtendedInventory = 1 << 24,
 };
 
 #define enhanced_features0 (*(uint32*)(g_ram+0x64c))

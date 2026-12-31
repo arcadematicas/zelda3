@@ -42,7 +42,7 @@ enum Item {
   kPart, kRefine = kPart + kHd2dFx_Count, kScan, kGrey, kToTube, kToTv, kFilterReset,
   kTube, kTubeShape, kTubeFine,
   kTv, kTune, kVolume = kTune + 5, kPlaces, kMusic,
-  kToKeys, kToPad, kItems, kItemOnX, kItemOnLR, kRumble,
+  kToKeys, kToPad, kItems, kItemOnX, kItemOnLR, kExtendedInv, kRumble,
   kGame, kLanguage, kAchievements,
   // The clock, the year and the rain
   kToTime, kToSky, kToWorld,
@@ -96,7 +96,7 @@ const Entry kEntries[kItemCount] = {
   { { "HELLIGKEIT", "BRIGHTNESS", "BRILLO" }, { "WIE HELL DAS BILD IST", "HOW BRIGHT THE PICTURE IS", "CUANTO BRILLA LA IMAGEN" } },
   { { "SCH[RFE", "SHARPNESS", "NITIDEZ" }, { "WIE SCHARF DIE KANTEN SIND", "HOW SHARP THE EDGES ARE", "CUANTO RESALTAN LOS BORDES" } },
   { { "LAUTST[RKE", "VOLUME", "VOLUMEN" } }, { { "KLANG NACH ORT", "SOUND OF THE PLACE", "SONIDO DEL LUGAR" } }, { { "EIGENE MUSIK", "OWN MUSIC", "MUSICA PROPIA" } },
-  { { "TASTEN BELEGEN...", "KEYS...", "TECLAS..." } }, { { "CONTROLLER BELEGEN...", "CONTROLLER...", "MANDO..." } }, { { "ITEMWECHSEL MIT L/R", "SWITCH ITEMS WITH L/R", "CAMBIAR OBJETO CON L/R" } }, { { "X-TASTE F]R OBJEKTE", "X KEY FOR ITEMS", "TECLA X PARA OBJETOS" } }, { { "L- UND R-TASTE F]R OBJEKTE", "L AND R KEYS FOR ITEMS", "TECLAS L Y R PARA OBJETOS" } }, { { "VIBRATION", "RUMBLE", "VIBRACION" } },
+  { { "TASTEN BELEGEN...", "KEYS...", "TECLAS..." } }, { { "CONTROLLER BELEGEN...", "CONTROLLER...", "MANDO..." } }, { { "ITEMWECHSEL MIT L/R", "SWITCH ITEMS WITH L/R", "CAMBIAR OBJETO CON L/R" } }, { { "X-TASTE F]R OBJEKTE", "X KEY FOR ITEMS", "TECLA X PARA OBJETOS" } }, { { "L- UND R-TASTE F]R OBJEKTE", "L AND R KEYS FOR ITEMS", "TECLAS L Y R PARA OBJETOS" } }, { { "ERWEITERTES INVENTAR", "EXTENDED INVENTORY", "INVENTARIO AMPLIADO" }, { "24 OBJEKTE IN SECHS SPALTEN", "24 ITEMS IN SIX COLUMNS", "24 OBJETOS EN SEIS COLUMNAS" } }, { { "VIBRATION", "RUMBLE", "VIBRACION" } },
   { { "SPRACHE DES SPIELS", "LANGUAGE OF THE GAME", "IDIOMA DEL JUEGO" } }, { { "SPRACHE DIESES MEN]S", "LANGUAGE OF THIS MENU", "IDIOMA DE ESTE MENU" } }, { { "ERFOLGE", "ACHIEVEMENTS", "LOGROS" }, { "LOKALE RETROACHIEVEMENTS", "LOCAL RETROACHIEVEMENTS", "LOGROS LOCALES DE RETROACHIEVEMENTS" } },
   { { "UHR UND JAHRESZEITEN...", "CLOCK AND SEASONS...", "RELOJ Y ESTACIONES..." } }, { { "WETTER...", "WEATHER...", "CLIMA..." } }, { { "BODEN, LINK...", "GROUND, LINK...", "SUELO, LINK..." } },
   { { "JAHRESZEIT", "SEASON", "ESTACION" } }, { { "EIN JAHR DAUERT", "A YEAR TAKES", "UN ANO DURA" } }, { { "UHR ANZEIGEN", "SHOW THE TIME", "MOSTRAR LA HORA" } },
@@ -125,7 +125,7 @@ const PageOf kPage[kPages] = {
   { { "R\\HRE (CRT)", "TUBE (CRT)", "TUBO (CRT)" }, kFiltersPage, true, 4, { kTube, kTubeShape, kTubeFine, kBack } },
   { { "TV-SIGNAL", "TV SIGNAL", "SENAL DE TV" }, kFiltersPage, true, 7, { kTv, kTune, kTune + 1, kTune + 2, kTune + 3, kTune + 4, kBack } },
   { { "TON", "SOUND", "SONIDO" }, kMain, false, 4, { kVolume, kPlaces, kMusic, kBack } },
-  { { "STEUERUNG", "CONTROLS", "CONTROLES" }, kMain, false, 7, { kToKeys, kToPad, kItems, kItemOnX, kItemOnLR, kRumble, kBack } },
+  { { "STEUERUNG", "CONTROLS", "CONTROLES" }, kMain, false, 8, { kToKeys, kToPad, kItems, kItemOnX, kItemOnLR, kExtendedInv, kRumble, kBack } },
   { { "SPRACHE", "LANGUAGE", "IDIOMA" }, kMain, false, 3, { kGame, kLanguage, kBack } },
   { { "TASTEN", "KEYS", "TECLAS" }, kControlPage, false, 13, {} },
   { { "CONTROLLER", "CONTROLLER", "MANDO" }, kControlPage, false, 13, {} },
@@ -196,7 +196,10 @@ int MusicFiles() {  // which kind of own music there is: 0 none
   return found;
 }
 void ApplyItems() {
-  g_config.features0 = (g_config.features0 & ~kFeatures0_SwitchLR) | (g_hd2d_prefs.item_switch ? kFeatures0_SwitchLR : 0);
+  uint32 f = g_config.features0 & ~(kFeatures0_SwitchLR | kFeatures0_ExtendedInventory);
+  if (g_hd2d_prefs.item_switch) f |= kFeatures0_SwitchLR;
+  if (g_hd2d_prefs.extended_inventory) f |= kFeatures0_ExtendedInventory;
+  g_config.features0 = f;
   g_wanted_zelda_features = g_config.features0;
 }
 void SwitchMusic() {
@@ -288,6 +291,7 @@ void Change(int item, int by) {  // by 0: the main button
   case kItems: flip(p.item_switch), ApplyItems(); break;
   case kItemOnX: flip(p.item_on_x); break;
   case kItemOnLR: flip(p.item_on_lr); break;
+  case kExtendedInv: flip(p.extended_inventory), ApplyItems(); break;
   case kGame: Hd2dLanguage_Step(by); return;
   case kLanguage: p.german = (p.german + (by < 0 ? 2 : 1)) % 3; break;
   case kAchievements: flip(p.achievements); break;
@@ -400,6 +404,7 @@ void ValueOf(int item, char *to, size_t size) {
   case kItems: text = p.item_switch ? on : off; break;
   case kItemOnX: text = p.item_on_x ? on : off; break;
   case kItemOnLR: text = p.item_on_lr ? on : off; break;
+  case kExtendedInv: text = p.extended_inventory ? on : off; break;
   case kGame: text = Hd2dLanguage_Name(Hd2dLanguage_Now()); break;
   case kLanguage: text = p.german == 1 ? "DEUTSCH" : p.german == 2 ? "ESPANOL" : "ENGLISH"; break;
   case kAchievements: text = p.achievements ? on : off; break;
@@ -420,6 +425,7 @@ extern "C" void Hd2dSettings_Load(void) {
   p.achievements = 1;
   p.item_switch = (g_config.features0 & kFeatures0_SwitchLR) != 0;
   p.item_on_x = p.item_on_lr = p.item_switch;  // as before, the keys follow the L/R switch
+  p.extended_inventory = (g_config.features0 & kFeatures0_ExtendedInventory) != 0;
   p.fullscreen = g_config.fullscreen != 0;
   SDL_Locale *l = SDL_GetPreferredLocales();
   p.german = 0;
@@ -436,6 +442,7 @@ extern "C" void Hd2dSettings_Load(void) {
       for (int i = 0; i < 8; i++) if (!strcmp(name, names[i])) *at[i] = v != 0;
       if (!strcmp(name, "items_x")) p.item_on_x = v != 0;
       if (!strcmp(name, "items_lr")) p.item_on_lr = v != 0;
+      if (!strcmp(name, "extended_inventory")) p.extended_inventory = v != 0;
       if (!strcmp(name, "german") || !strcmp(name, "menu_language")) p.german = std::min(std::max(v, 0), 2);
       if (!strcmp(name, "fullscreen")) p.fullscreen = std::min(std::max(v, 0), kScreens - 1);
       if (!strcmp(name, "window")) p.window_h = std::min(std::max(v, 0), 4320);
@@ -524,7 +531,7 @@ extern "C" void Hd2dSettings_Save(void) {
   if (!f) return;
   const Hd2dPrefs &p = g_hd2d_prefs;
   fprintf(f, "view %d\nfilters %d\neffects %d\nfps %d\n", Hd2d_IsOn(0), Hd2d_IsOn(1), Hd2d_IsOn(2), Hd2d_IsOn(3));
-  fprintf(f, "camera %d\nsoft %d\nrumble %d\nplaces %d\nmusic %d\nitems %d\nitems_x %d\nitems_lr %d\nfullscreen %d\ngerman %d\nvolume %d\nsharp %d\n", p.camera, p.soft, p.rumble, p.place_sound, p.own_music, p.item_switch, p.item_on_x, p.item_on_lr, p.fullscreen, p.german, p.volume, p.sharp);
+  fprintf(f, "camera %d\nsoft %d\nrumble %d\nplaces %d\nmusic %d\nitems %d\nitems_x %d\nitems_lr %d\nextended_inventory %d\nfullscreen %d\ngerman %d\nvolume %d\nsharp %d\n", p.camera, p.soft, p.rumble, p.place_sound, p.own_music, p.item_switch, p.item_on_x, p.item_on_lr, p.extended_inventory, p.fullscreen, p.german, p.volume, p.sharp);
   fprintf(f, "window %d\n", p.window_h);
   fprintf(f, "refine %d\ntv %d\nscan %d\ngrey %d\ntube %d\ntube_old %d\ntube_fine %d\n", p.refine, p.tv, p.scan, p.grey, p.tube, p.tube_old, p.tube_fine);
   fprintf(f, "footprints %d\nshortgrass %d\nsandpaths %d\nclock %d\nseason %d\nyear %d\n", p.tracks, p.lawn, p.sand, p.clock, p.season, p.year);
