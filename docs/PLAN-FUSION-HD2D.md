@@ -99,3 +99,41 @@ historia: rama propia (p. ej. `hd2d-merge`).
 ## Preguntas abiertas
 
 - Qué es "lo mejor" para Fransis: ¿GBA/logros/rewind? ¿español/RA? ¿solo el 3D del HD-2D con el resto de ghost?
+
+
+## Fase 0 — resultado (31/12/2026)
+
+**Estado: completada (spike).** Rama `hd2d-merge` creada en `~/zelda3-hd2d` desde `1f12899` (v1.4.1) y publicada en `arcadematicas/zelda3` (rama nueva `hd2d-merge`, sin force; el remoto `origin` del clon apuntaba a promptnpray, así que el push se hizo explícito a `https://github.com/arcadematicas/zelda3.git`).
+
+### Qué se portó
+
+- RetroAchievements local (rcheevos) desde `arcadematicas/zelda3` `linux-hd-ra-local` (`887721a`): `src/hd_achievements.c/h`, `src/hd_achievements_data.h` (109 logros ALTTP / 355 defs), `third_party/rcheevos/` (runtime+util, licencia incluida) y `tools/ra/generate_achievements.py`.
+- Sin login/servidor, sin red: evaluación local por frame. Progreso guardado en `saves/progress.ra` (mismo formato).
+
+### Adaptaciones (no copia ciega)
+
+- `hd_achievements.c`: eliminado `hd_menu.h`/`HdMenu_ShowRAAchievement` (HD-2D no tiene `hd_menu`); el toast usa `Hd2d_ShowText()` (API C ya exportada por `hd2d/notice.cpp`) con texto ASCII en mayúsculas `"LOGRO: <titulo>"` (truncado a 48 chars, fuente 6x7 mayúsculas) + `fprintf` a stderr. Respeta `g_hd2d_prefs.achievements` (si está desactivado no evalúa; init siempre se ejecuta para poder reactivar en caliente).
+- Hook en `src/main.c` (bucle HD-2D): `HdAchievements_Init()` tras `ZeldaReadSram()` y `HdAchievements_OnFrame()` tras `ZeldaRunFrame(inputs)`. No se portó `hd_achieve` (HdAch de ghost) ni `hd_menu`.
+- Toggle de logros: `Hd2dPrefs.achievements` (por defecto 1) cargado/guardado en `hd2d/settings.{h,cpp}` y expuesto en la página de idioma del menú (`LANGUAGE/IDIOMA`, 4 ítems: idioma del juego, idioma del menú, logros, volver).
+- i18n del menú HD-2D: el campo `german` se reutiliza como idioma de menú de 3 valores (0=EN,1=DE,2=ES; se acepta también la clave `menu_language` al cargar; se guarda como `german` por compatibilidad). `T()` pasa a 3 argumentos; cadenas del menú/avisos/primera puesta en marcha ampliadas a ES (ASCII sin acentos, por la fuente 6x7). No se toca el texto del juego (ROM): HD-2D ya lo soporta vía `hd2d/language.c`/`zelda3_language_es.dat`.
+- `Makefile`: compila rcheevos (`third_party/rcheevos/src/runtime/*.c` + `util/*.c`) con `-Ithird_party/rcheevos/include -Ithird_party/rcheevos/src` (patrón del fork).
+
+### Compilación y smoke test (x86_64)
+
+- Build nativo: `make -j4` en PC (x86_64, GCC) **OK**; genera `zelda3`. Aviso preexistente (no nuestro): `SyntaxWarning` en `assets/tables.py`.
+- Smoke test: `SDL_AUDIODRIVER=dummy xvfb-run -a timeout 12 ./zelda3` (bajo Xvfb, con ROM `zelda3.sfc` ignorada por git) → salió por `timeout` con **EXIT=124** (ejecución estable hasta el kill) y emitió la línea de init: `HdAchievements: 109 definiciones, 109 activadas, 0 ya desbloqueadas`. Con `SDL_VIDEODRIVER=dummy` falla por falta de OpenGL (esperado en HD-2D).
+- aarch64: **no intentado** en esta fase (no bloqueante; queda para Fase 4). Patrón de referencia: `~/zelda3-build/build-linux-arm64.sh` + `Dockerfile.arm64` (docker 29.10.2 + qemu-aarch64-static disponibles en el PC).
+
+### Commits / push
+
+- `~/zelda3-hd2d` (`hd2d-merge`): `8ca3d08` — "Fase 0: porta RA local y añade ES al menú HD-2D". Push OK a `arcadematicas/zelda3` (`hd2d-merge`).
+- `~/zelda3-build` (`linux-hd-ra-local`): este documento actualizado y commiteado (ver commit de esta entrada).
+
+### Limitaciones / pendiente (para fases 1-4)
+
+- Toast de logro en mayúsculas ASCII (sin acentos/ñ) y limitado a 48 chars por la fuente/notice de HD-2D; suficiente como aviso, mejorable con un overlay propio.
+- Solo validado por smoke test corto (init + bucle vivo); falta prueba manual in-game de desbloqueo real y de persistencia en `saves/progress.ra`.
+- Toggle de logros vive en la página de idioma (sitio simple); podría moverse a una página propia si el menú crece.
+- `german` conserva nombre de campo por diff mínimo pero ahora significa idioma de menú 0/1/2 (deuda cosmética).
+- No se portó `hd_achieve` (ghost), ni rewind, ni cheats, ni contenido GBA, ni HUD/menú moderno (fases siguientes).
+- Build aarch64 pendiente de adaptar/probar (Dockerfile del fork no sirve tal cual para HD-2D; revisar deps OpenGL/SDL).
