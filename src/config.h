@@ -117,3 +117,8 @@ SDL_Keycode GetControlKey(int control);
 bool SetControlKey(int control, SDL_Keycode key);  // false: that key does something else already
 bool ControlKeyChanged(int control);
 void ResetControlKeys(void);
+// The same for a controller: the button (kGamepadBtn_*) of each of the twelve, or -1.
+int GetControlButton(int control);
+bool SetControlButton(int control, int button);  // false: that button does something else already
+bool ControlButtonChanged(int control);
+void ResetControlButtons(void);

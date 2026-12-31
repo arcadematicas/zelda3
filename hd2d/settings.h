@@ -41,6 +41,7 @@ typedef struct Hd2dPrefs {
   int vsync;        // wait for the screen with each picture, so that none is torn
   int seamless;     // the overworld is one map, see seamless.h
   int wall_less;    // of the walls in the rooms of the height map, in degrees less than the usual 60
+  int window_h;     // of a 16:9 window in pixels, chosen in the menu; 0: as zelda3.ini has it
 } Hd2dPrefs;
 enum { kHd2dAngle_Usual = 41, kHd2dAngle_Least = 40, kHd2dAngle_Most = 55 };
 enum { kHd2dWall_Least = 45, kHd2dWall_Most = 60 };
@@ -54,7 +55,12 @@ void Hd2dSettings_Ask(void);     // opens as soon as the picture is not black, o
 bool Hd2dSettings_Open(void);    // the game stands still
 // `key`: the SDL key, 0 for a controller. `cmd`: what it does in the game.
 void Hd2dSettings_Key(int key, int cmd);
+bool Hd2dSettings_WantsButton(void);    // waiting for the controller button of a control
+void Hd2dSettings_Button(int button);   // that button
 void Hd2dSettings_Draw(unsigned *pixels, int width, int height, int red_shift);
+// main.c: the size of the window in pixels (false in full screen), and the next larger or smaller of the usual ones
+bool Hd2dWindow_Size(int *w, int *h);
+void Hd2dWindow_Step(int by);
 #ifdef __cplusplus
 }
 #endif

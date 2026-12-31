@@ -129,6 +129,48 @@ void ChangeWindowScale(int scale_step) {
   }
 }
 
+static int WindowScaleOfScreen(int *w, int *h) {  // the size in pixels; returns how many of them make one point, times 100
+  int pw, ph;
+  SDL_GetWindowSize(g_window, &pw, &ph);
+  *w = pw, *h = ph;
+  if (SDL_GetWindowFlags(g_window) & SDL_WINDOW_OPENGL) SDL_GL_GetDrawableSize(g_window, w, h);
+  return pw > 0 ? *w * 100 / pw : 100;
+}
+
+bool Hd2dWindow_Size(int *w, int *h) {
+  if (!g_window || g_screen || (SDL_GetWindowFlags(g_window) & (SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_FULLSCREEN))) return false;
+  WindowScaleOfScreen(w, h);
+  return true;
+}
+
+static void SetWindowHeight(int height) {  // a 16:9 window of so many pixels, in the middle of its screen
+  int w, h;
+  const int scale = WindowScaleOfScreen(&w, &h);
+  SDL_RestoreWindow(g_window);  // a maximized one does not change its size
+  SDL_SetWindowSize(g_window, height * 16 / 9 * 100 / scale, height * 100 / scale);
+  const int screen = IntMax(SDL_GetWindowDisplayIndex(g_window), 0);
+  SDL_SetWindowPosition(g_window, SDL_WINDOWPOS_CENTERED_DISPLAY(screen), SDL_WINDOWPOS_CENTERED_DISPLAY(screen));
+}
+
+void Hd2dWindow_Step(int by) {  // by 0: the next one, after the largest the smallest
+  static const int kHeights[] = { 540, 720, 900, 1080, 1260, 1440, 1800, 2160 };
+  int w, h;
+  if (!Hd2dWindow_Size(&w, &h)) return;
+  const int scale = WindowScaleOfScreen(&w, &h);
+  SDL_Rect r;
+  if (SDL_GetDisplayUsableBounds(IntMax(SDL_GetWindowDisplayIndex(g_window), 0), &r) != 0) return;
+  int fits[countof(kHeights)], n = 0;
+  for (int i = 0; i < (int)countof(kHeights); i++)
+    if (kHeights[i] * 16 / 9 * 100 / scale <= r.w && kHeights[i] * 100 / scale <= r.h) fits[n++] = kHeights[i];
+  if (!n) return;
+  int to = -1;
+  if (by < 0) { for (int i = 0; i < n; i++) if (fits[i] < h) to = fits[i]; }
+  else for (int i = n - 1; i >= 0; i--) if (fits[i] > h) to = fits[i];
+  if (to < 0 && by == 0) to = fits[0];
+  if (to < 0) return;
+  SetWindowHeight(g_hd2d_prefs.window_h = to);
+}
+
 // Some features of screens and other programs only work with 2: there the graphics driver never takes the screen for itself.
 static void SetScreen(int to) {
   if (to == g_screen) return;
@@ -428,6 +470,7 @@ int main(int argc, char** argv) {
   }
   g_window = window;
   SDL_SetWindowHitTest(window, HitTestCallback, NULL);
+  if (g_hd2d_prefs.window_h && !g_hd2d_prefs.fullscreen) SetWindowHeight(g_hd2d_prefs.window_h);
   SetScreen(g_hd2d_prefs.fullscreen);
 
   if (!g_renderer_funcs.Initialize(window))
@@ -832,6 +875,11 @@ static void HandleGamepadInput(int button, bool pressed) {
   g_gamepad_modifiers ^= 1 << button;
   if (pressed)
     g_gamepad_last_cmd[button] = FindCmdForGamepadButton(button, g_gamepad_modifiers);
+  if (pressed && Hd2dSettings_WantsButton()) {
+    Hd2dSettings_Button(button);
+    g_gamepad_last_cmd[button] = 0;
+    return;
+  }
   if (pressed && Hd2dSettings_Open()) {
     SettingsKey(0, g_gamepad_last_cmd[button]);
     return;

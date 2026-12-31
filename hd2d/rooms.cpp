@@ -3434,6 +3434,23 @@ void Terrain::BuildOneRoom(const Hd2dScene &s, const Hd2dRoom &room) {
             auto at = [&](int across, int along) {  // across the pillar in steps of two pixels, along it too
               const int i = x * per + (upright ? across : along), j = y * per + (upright ? along : across);
               const float h = high[j * G + i], d = kBulge[across], px = i * (float)kStep, py = j * (float)kStep;
+              // The upper end of the drawing is the top of the pillar: it lies flat, as high as the ceiling, and below
+              // it the shaft goes down to the floor, in front of the wall.
+              const int ends = 4 * per, cap = 8 / kStep;
+              auto spot = [&](int s, int &si, int &sj) { si = x * per + (upright ? per : s), sj = y * per + (upright ? s : per); };
+              int i0, j0, i1, j1;
+              spot(0, i0, j0), spot(ends, i1, j1);
+              const bool turned = high[j1 * G + i1] > high[j0 * G + i0];  // the top is at the far end
+              const float top = turned ? high[j1 * G + i1] : high[j0 * G + i0];
+              int foot = 0;
+              for (int si, sj; foot < ends && (spot(turned ? ends - foot : foot, si, sj), high[sj * G + si] > 0); foot++) {}
+              const int u = turned ? ends - along : along;
+              if (top > 0 && foot > cap && u < foot) {
+                const float f = u <= cap ? 0 : (u - cap) / (float)(foot - cap), out = u <= cap ? d * u / cap : d;
+                const float at_along = turned ? ends - f * foot : f * foot, up = top * (1 - f);
+                const float X = (x * per + (upright ? across : at_along)) * kStep, Y = (y * per + (upright ? at_along : across)) * kStep;
+                return point(X + p.nx * out, up + 0.05f, Y + up + p.nz * out, px, py, 0, 1, 0);
+              }
               return point(px + p.nx * d, h + 0.05f, py + h + p.nz * d, px, py, 0, 1, 0);
             };
             for (int along = 0; along < 4 * per; along++)

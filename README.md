@@ -204,7 +204,7 @@ This works with the unmodified German, French, Canadian French and European Engl
 
 The defaults suit a German QWERTZ keyboard. On a QWERTY keyboard, set the sword to **Z** under **Esc → Controls → Keys**.
 
-Controllers work too, with the buttons in their SNES positions. Press the left stick to open the settings.
+Controllers work too, with the buttons in their SNES positions. Press the left stick to open the settings; under **Controls → Controller** every button can be changed.
 
 | Key | |
 | --- | --- |
@@ -237,11 +237,11 @@ Settings
 ├── Weather              showers and wind, how often and how strong, lightning, thunder, puddles
 ├── Ground, Link         look of Link, short grass, sandy paths, footprints
 ├── Graphics
-│   ├── 3D view, Full screen, VSync, 3D resolution, Show frame rate
+│   ├── 3D view, Full screen, Window size, VSync, 3D resolution, Show frame rate
 │   ├── Camera           angle, wall angle, boss camera, soft camera, seamless overworld, see Link through things
 │   └── Effects          glow and depth, every single effect
 ├── Sound                volume, sound of the place, own music
-├── Controls             keys, switch items with L/R, rumble
+├── Controls             keys, controller buttons, switch items with L/R, rumble
 ├── Language             of the game, of this menu
 └── Reset everything
 ```
@@ -252,6 +252,7 @@ Settings
 | --- | --- | --- |
 | **3D view** | on | The 3D world. Off shows the original 2D picture. Same as **H** |
 | **Full screen** | off | Same as **Alt+Enter**. On Windows and Linux there is also *Borderless*: an ordinary window without a frame that covers the screen, for monitor features and programs that do not work with full screen |
+| **Window size** | as in `zelda3.ini` | The resolution of the window in pixels, from 960x540 to 3840x2160, as far as your screen has room. Not in full screen |
 | **VSync** | on | Waits for the screen with each picture, so no picture is torn in two. The game runs at the same speed either way |
 | **3D resolution** | 100% | How finely the 3D world is drawn: 100%, 75% or 50%. Less is faster but softer |
 | **Show frame rate** | off | Frames per second in the corner. Same as **F** |
@@ -271,6 +272,7 @@ Settings
 | **Sound of the place** | on | Wind, water, birds and crickets outside, echo in caves and dungeons |
 | **Own music** | on | Plays [your own tracks](#your-own-music) instead of the original music. Shows *No files* if there are none |
 | **Keys** | | Gives every button of the game a new key. **Enter**, then press the key. Keys that are already taken are refused |
+| **Controller** | | Gives every button of the game a new controller button. Choose a line, confirm, then press the button. Two that are swapped change places; the left stick press cancels and the left stick always walks |
 | **Switch items with L/R** | on | Changes the item without opening the item screen |
 | **Rumble** | on | Vibration of the controller |
 | **Language of the game** | English | Every [language you have added](#other-languages). Applies from the next text on |

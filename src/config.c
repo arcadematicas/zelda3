@@ -220,7 +220,7 @@ static void GamepadMap_Add(int button, uint32 modifiers, uint16 cmd) {
   *p = i + 1;
 }
 
-int FindCmdForGamepadButton(int button, uint32 modifiers) {
+static int FindGamepadCmdInFile(int button, uint32 modifiers) {
   GamepadMapEnt *ent;
   for(int e = joymap_first[button]; e != 0; e = ent->next) {
     ent = &joymap_ents[e - 1];
@@ -228,6 +228,36 @@ int FindCmdForGamepadButton(int button, uint32 modifiers) {
       return ent->cmd;
   }
   return 0;
+}
+
+static int g_first_button[12], g_control_button[12];
+
+static void NoteControlButtons() {
+  for (int i = 0; i < 12; i++) {
+    g_first_button[i] = -1;
+    for (int b = 0; b < kGamepadBtn_Count && g_first_button[i] < 0; b++)
+      if (FindGamepadCmdInFile(b, 1 << b) == kKeys_Controls + i) g_first_button[i] = b;
+    g_control_button[i] = g_first_button[i];
+  }
+}
+int GetControlButton(int control) { return g_control_button[control]; }
+bool ControlButtonChanged(int control) { return g_control_button[control] != g_first_button[control]; }
+void ResetControlButtons(void) { memcpy(g_control_button, g_first_button, sizeof(g_control_button)); }
+bool SetControlButton(int control, int button) {
+  if (button < 0 || button >= kGamepadBtn_Count || FindGamepadCmdInFile(button, 1 << button) > kKeys_Controls_Last) return false;
+  for (int i = 0; i < 12; i++)
+    if (g_control_button[i] == button) g_control_button[i] = g_control_button[control];  // the two change places
+  g_control_button[control] = button;
+  return true;
+}
+
+// The settings go before zelda3.ini, but a combination of buttons written there keeps working.
+int FindCmdForGamepadButton(int button, uint32 modifiers) {
+  const int cmd = FindGamepadCmdInFile(button, modifiers);
+  if (cmd > kKeys_Controls_Last) return cmd;
+  for (int i = 0; i < 12; i++)
+    if (g_control_button[i] == button) return kKeys_Controls + i;
+  return cmd >= kKeys_Controls && ControlButtonChanged(cmd - kKeys_Controls) && g_first_button[cmd - kKeys_Controls] == button ? 0 : cmd;
 }
 
 static int ParseGamepadButtonName(const char **value) {
@@ -562,4 +592,5 @@ void ParseConfigFile(const char *filename) {
   }
   RegisterDefaultKeys();
   NoteControlKeys();
+  NoteControlButtons();
 }

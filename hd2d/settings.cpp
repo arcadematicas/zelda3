@@ -36,13 +36,13 @@ int g_row, g_page, g_wait = -1, g_taken;   // g_wait: the control that gets a ne
 // Everything the menu can show. kPart and kTune are the first of a run.
 enum Item {
   kToGraphics, kToSound, kToControls, kToLanguage, kDefaults, kQuit, kBack,
-  kView, kFull, kVsync, kSharp, kFps, kToCamera, kToEffects, kToFilters,
+  kView, kFull, kWindow, kVsync, kSharp, kFps, kToCamera, kToEffects, kToFilters,
   kAngle, kWallAngle, kCamera, kSoft, kSeamless,
   kAll, kGlow, kDay, kHour, kHeadLight, kHeadWeather, kHeadWorld, kHeadFight, kAllParts,
   kPart, kRefine = kPart + kHd2dFx_Count, kScan, kGrey, kToTube, kToTv, kFilterReset,
   kTube, kTubeShape, kTubeFine,
   kTv, kTune, kVolume = kTune + 5, kPlaces, kMusic,
-  kToKeys, kItems, kRumble,
+  kToKeys, kToPad, kItems, kRumble,
   kGame, kLanguage,
   // The clock, the year and the rain
   kToTime, kToSky, kToWorld,
@@ -55,7 +55,7 @@ struct Entry { const char *name[2], *help[2]; };
 const Entry kEntries[kItemCount] = {
   { { "GRAFIK...", "GRAPHICS..." } }, { { "TON...", "SOUND..." } }, { { "STEUERUNG...", "CONTROLS..." } }, { { "SPRACHE...", "LANGUAGE..." } },
   { { "ALLES ZUR]CKSETZEN", "RESET EVERYTHING" } }, { { "ZUR]CK ZUM SPIEL", "BACK TO THE GAME" } }, { { "ZUR]CK", "BACK" }, { "EINE SEITE ZUR]CK", "ONE PAGE BACK" } },
-  { { "3D-ANSICHT", "3D VIEW" } }, { { "VOLLBILD", "FULL SCREEN" } }, { { "VSYNC", "VSYNC" } }, { { "3D-AUFL\\SUNG", "3D RESOLUTION" } }, { { "BILDRATE ZEIGEN", "SHOW FRAME RATE" } },
+  { { "3D-ANSICHT", "3D VIEW" } }, { { "VOLLBILD", "FULL SCREEN" } }, { { "FENSTERGR\\SSE", "WINDOW SIZE" }, { "GR\\SSE DES FENSTERS IN PIXELN", "SIZE OF THE WINDOW IN PIXELS" } }, { { "VSYNC", "VSYNC" } }, { { "3D-AUFL\\SUNG", "3D RESOLUTION" } }, { { "BILDRATE ZEIGEN", "SHOW FRAME RATE" } },
   { { "KAMERA...", "CAMERA..." } }, { { "EFFEKTE...", "EFFECTS..." } }, { { "BILDFILTER...", "PICTURE FILTERS..." } },
   { { "KAMERAWINKEL", "CAMERA ANGLE" } }, { { "WANDWINKEL", "WALL ANGLE" }, { "STEILERE W[NDE IN DEN NEUEN R[UMEN", "STEEPER WALLS IN THE NEW ROOMS" } }, { { "BOSS-KAMERA", "BOSS CAMERA" } }, { { "WEICHE KAMERA", "SOFT CAMERA" } },
   { { "FLIESSENDE OBERWELT", "SEAMLESS OVERWORLD" } },
@@ -93,7 +93,7 @@ const Entry kEntries[kItemCount] = {
   { { "HELLIGKEIT", "BRIGHTNESS" }, { "WIE HELL DAS BILD IST", "HOW BRIGHT THE PICTURE IS" } },
   { { "SCH[RFE", "SHARPNESS" }, { "WIE SCHARF DIE KANTEN SIND", "HOW SHARP THE EDGES ARE" } },
   { { "LAUTST[RKE", "VOLUME" } }, { { "KLANG NACH ORT", "SOUND OF THE PLACE" } }, { { "EIGENE MUSIK", "OWN MUSIC" } },
-  { { "TASTEN BELEGEN...", "KEYS..." } }, { { "ITEMWECHSEL MIT L/R", "SWITCH ITEMS WITH L/R" } }, { { "VIBRATION", "RUMBLE" } },
+  { { "TASTEN BELEGEN...", "KEYS..." } }, { { "CONTROLLER BELEGEN...", "CONTROLLER..." } }, { { "ITEMWECHSEL MIT L/R", "SWITCH ITEMS WITH L/R" } }, { { "VIBRATION", "RUMBLE" } },
   { { "SPRACHE DES SPIELS", "LANGUAGE OF THE GAME" } }, { { "SPRACHE DIESES MEN]S", "LANGUAGE OF THIS MENU" } },
   { { "UHR UND JAHRESZEITEN...", "CLOCK AND SEASONS..." } }, { { "WETTER...", "WEATHER..." } }, { { "BODEN, LINK...", "GROUND, LINK..." } },
   { { "JAHRESZEIT", "SEASON" } }, { { "EIN JAHR DAUERT", "A YEAR TAKES" } }, { { "UHR ANZEIGEN", "SHOW THE TIME" } },
@@ -106,12 +106,12 @@ const Entry kEntries[kItemCount] = {
   { { "DURCHBLICK AUF LINK", "SEE LINK THROUGH THINGS" } },
 };
 // The pages. A low one shows three lines at the edge of the picture, so that what changes stays in view.
-enum Page { kMain, kGraphics, kCameraPage, kEffectsPage, kFiltersPage, kTubePage, kTvPage, kSoundPage, kControlPage, kLanguagePage, kKeyList, kTimePage, kSkyPage, kWorldPage, kPages };
+enum Page { kMain, kGraphics, kCameraPage, kEffectsPage, kFiltersPage, kTubePage, kTvPage, kSoundPage, kControlPage, kLanguagePage, kKeyList, kPadList, kTimePage, kSkyPage, kWorldPage, kPages };
 const char *const kSeasonNames[4][2] = { { "FR]HLING", "SPRING" }, { "SOMMER", "SUMMER" }, { "HERBST", "AUTUMN" }, { "WINTER", "WINTER" } };
 struct PageOf { const char *title[2]; int parent; bool low; int count; int item[24]; };
 const PageOf kPage[kPages] = {
   { { "EINSTELLUNGEN", "SETTINGS" }, -1, false, 10, { kToFilters, kToTime, kToSky, kToWorld, kToGraphics, kToSound, kToControls, kToLanguage, kDefaults, kQuit } },
-  { { "GRAFIK", "GRAPHICS" }, kMain, false, 8, { kView, kFull, kVsync, kSharp, kFps, kToCamera, kToEffects, kBack } },
+  { { "GRAFIK", "GRAPHICS" }, kMain, false, 9, { kView, kFull, kWindow, kVsync, kSharp, kFps, kToCamera, kToEffects, kBack } },
   { { "KAMERA", "CAMERA" }, kGraphics, false, 7, { kAngle, kWallAngle, kCamera, kSoft, kSeamless, kSeeLink, kBack } },
   { { "EFFEKTE", "EFFECTS" }, kGraphics, true, 20, { kAll, kGlow,
       kHeadLight, kPart + kHd2dFx_Lamps, kPart + kHd2dFx_Mood, kPart + kHd2dFx_Beams,
@@ -122,9 +122,10 @@ const PageOf kPage[kPages] = {
   { { "R\\HRE (CRT)", "TUBE (CRT)" }, kFiltersPage, true, 4, { kTube, kTubeShape, kTubeFine, kBack } },
   { { "TV-SIGNAL", "TV SIGNAL" }, kFiltersPage, true, 7, { kTv, kTune, kTune + 1, kTune + 2, kTune + 3, kTune + 4, kBack } },
   { { "TON", "SOUND" }, kMain, false, 4, { kVolume, kPlaces, kMusic, kBack } },
-  { { "STEUERUNG", "CONTROLS" }, kMain, false, 4, { kToKeys, kItems, kRumble, kBack } },
+  { { "STEUERUNG", "CONTROLS" }, kMain, false, 5, { kToKeys, kToPad, kItems, kRumble, kBack } },
   { { "SPRACHE", "LANGUAGE" }, kMain, false, 3, { kGame, kLanguage, kBack } },
   { { "TASTEN", "KEYS" }, kControlPage, false, 13, {} },
+  { { "CONTROLLER", "CONTROLLER" }, kControlPage, false, 13, {} },
   { { "UHR UND JAHRESZEITEN", "CLOCK AND SEASONS" }, kMain, false, 6, { kSeason, kYear, kDay, kHour, kClock, kBack } },
   { { "WETTER", "WEATHER" }, kMain, false, 11, { kSkyOn, kSkyOften, kSkyRain, kSkyDark, kSkyWind, kSkyLightning, kSkyThunder, kSkySound, kSkyPuddles, kSkyNow, kBack } },
   { { "BODEN, LINK", "GROUND, LINK" }, kMain, true, 5, { kFigure, kLawn, kSand, kTracks, kBack } },
@@ -144,9 +145,11 @@ int PageBehind(int item) {  // the page this entry opens, or -1
   case kToTube: return kTubePage;
   case kToTv: return kTvPage;
   case kToKeys: return kKeyList;
+  case kToPad: return kPadList;
   default: return -1;
   }
 }
+bool Binding() { return g_page == kKeyList || g_page == kPadList; }  // a list of the twelve buttons
 bool Heading(int item) { return item >= kHeadLight && item <= kHeadFight; }
 // What shows in the picture at once: after a change only a narrow bar covers it for a moment.
 bool Live(int item) { return item == kView || item == kSharp || item == kToEffects || item == kAngle || item == kWallAngle; }
@@ -228,6 +231,7 @@ void Change(int item, int by) {  // by 0: the main button
   else switch (item) {
   case kView: Hd2d_Switch(0); break;
   case kFull: p.fullscreen = (p.fullscreen + (by < 0 ? kScreens - 1 : 1)) % kScreens; break;  // main.c looks at it
+  case kWindow: Hd2dWindow_Step(by); break;
   case kVsync: flip(p.vsync); break;
   case kSharp: p.sharp = by < 0 ? p.sharp > 75 ? 75 : 50 : by > 0 ? p.sharp < 75 ? 75 : 100 : p.sharp > 75 ? 75 : p.sharp > 50 ? 50 : 100; break;
   case kFps: Hd2d_Switch(3); break;
@@ -282,12 +286,14 @@ void Change(int item, int by) {  // by 0: the main button
     if (by) return;
     const int german = p.german, full = p.fullscreen, game = p.game_language;
     const bool music = p.own_music != 0;
+    const int window = p.window_h;
     int figures[3];  // the other files keep theirs
     memcpy(figures, p.figure_of, sizeof(figures));
     p = Hd2dPrefs{ 1, 1, 1, 1, 1, 1, full, 128, german, 100, 0, 0, 0, 0, {}, 0, 0, 0, 0, 1, 0, {}, 1, 2, 1, 1, 5, 4, game, 0, 1, 2, 0, 2, 1, 1, 1, 1, 1, 1, 1 };
+    p.window_h = window;
     if (!music) SwitchMusic();
     memcpy(p.figure_of, figures, sizeof(figures)), *LinkFigures_Chosen() = 0, LinkFigures_Use(0);
-    SetPicture(0, true), SetPicture(1, false), SetPicture(2, true), SetPicture(3, false), hd2d::ClockSet(1), ApplyItems(), ResetControlKeys();
+    SetPicture(0, true), SetPicture(1, false), SetPicture(2, true), SetPicture(3, false), hd2d::ClockSet(1), ApplyItems(), ResetControlKeys(), ResetControlButtons();
     break;
   }
   default: return;
@@ -310,6 +316,12 @@ void ValueOf(int item, char *to, size_t size) {
   else switch (item) {
   case kView: text = Hd2d_IsOn(0) ? on : off; break;
   case kFull: text = p.fullscreen == 2 ? T("RANDLOS", "BORDERLESS") : p.fullscreen ? on : off; break;
+  case kWindow: {
+    int w, h;
+    if (Hd2dWindow_Size(&w, &h)) { snprintf(to, size, "%dX%d", w, h); return; }
+    text = "-";
+    break;
+  }
   case kVsync: text = p.vsync ? on : off; break;
   case kSharp: snprintf(to, size, "%d%%%s", p.sharp, p.sharp < 100 ? T(" (SCHNELLER)", " (FASTER)") : ""); return;
   case kFps: text = Hd2d_IsOn(3) ? on : off; break;
@@ -378,6 +390,11 @@ void ValueOf(int item, char *to, size_t size) {
   snprintf(to, size, "%s", text);
 }
 void KeyText(int control, char *to, size_t size) { Capitals(SDL_GetKeyName(GetControlKey(control)), to, size); }
+void ButtonText(int control, char *to, size_t size) {  // in the order of kGamepadBtn_*, by the names SDL gives them
+  static const char *const kNames[] = { "A", "B", "X", "Y", "BACK", "GUIDE", "START", "L3", "R3", "LB", "RB", "D-UP", "D-DOWN", "D-LEFT", "D-RIGHT", "LT", "RT" };
+  const int b = GetControlButton(control);
+  snprintf(to, size, "%s", b >= 0 && b < 17 ? kNames[b] : "-");
+}
 }  // namespace
 
 extern "C" void Hd2dSettings_Load(void) {
@@ -396,6 +413,7 @@ extern "C" void Hd2dSettings_Load(void) {
       const char *const names[] = { "camera", "soft", "rumble", "places", "music", "items", "fullscreen", "german" };
       for (int i = 0; i < 8; i++) if (!strcmp(name, names[i])) *at[i] = v != 0;
       if (!strcmp(name, "fullscreen")) p.fullscreen = std::min(std::max(v, 0), kScreens - 1);
+      if (!strcmp(name, "window")) p.window_h = std::min(std::max(v, 0), 4320);
       if (!strcmp(name, "volume")) p.volume = std::min(std::max(v, 0), 128);
       if (!strcmp(name, "sharp")) p.sharp = v >= 100 ? 100 : v >= 75 ? 75 : 50;
       if (!strcmp(name, "refine")) p.refine = std::min(std::max(v, 0), 8);
@@ -433,6 +451,7 @@ extern "C" void Hd2dSettings_Load(void) {
       if (!strcmp(name, "fps")) SetPicture(3, v != 0);
       int k;
       if (sscanf(name, "key%d", &k) == 1 && k >= 0 && k < 12) SetControlKey(k, v);
+      if (sscanf(name, "pad%d", &k) == 1 && k >= 0 && k < 12) SetControlButton(k, v);
     }
     fclose(f);
   }
@@ -465,6 +484,7 @@ extern "C" void Hd2dSettings_Save(void) {
   const Hd2dPrefs &p = g_hd2d_prefs;
   fprintf(f, "view %d\nfilters %d\neffects %d\nfps %d\n", Hd2d_IsOn(0), Hd2d_IsOn(1), Hd2d_IsOn(2), Hd2d_IsOn(3));
   fprintf(f, "camera %d\nsoft %d\nrumble %d\nplaces %d\nmusic %d\nitems %d\nfullscreen %d\ngerman %d\nvolume %d\nsharp %d\n", p.camera, p.soft, p.rumble, p.place_sound, p.own_music, p.item_switch, p.fullscreen, p.german, p.volume, p.sharp);
+  fprintf(f, "window %d\n", p.window_h);
   fprintf(f, "refine %d\ntv %d\nscan %d\ngrey %d\ntube %d\ntube_old %d\ntube_fine %d\n", p.refine, p.tv, p.scan, p.grey, p.tube, p.tube_old, p.tube_fine);
   fprintf(f, "footprints %d\nshortgrass %d\nsandpaths %d\nclock %d\nseason %d\nyear %d\n", p.tracks, p.lawn, p.sand, p.clock, p.season, p.year);
   const int sky[] = { p.weather, p.weather_often, p.rain, p.weather_dark, p.weather_wind, p.lightning, p.thunder, p.rain_sound, p.puddles };
@@ -477,6 +497,7 @@ extern "C" void Hd2dSettings_Save(void) {
   if (p.game_language >= 0) fprintf(f, "game_language %d\n", p.game_language);
   for (int i = 0; i < 5; i++) fprintf(f, "tune%d %d\n", i, p.tune[i]);
   for (int i = 0; i < 12; i++) if (ControlKeyChanged(i)) fprintf(f, "key%d %d\n", i, GetControlKey(i));
+  for (int i = 0; i < 12; i++) if (ControlButtonChanged(i)) fprintf(f, "pad%d %d\n", i, GetControlButton(i));
   fclose(f);
 }
 
@@ -489,7 +510,18 @@ extern "C" bool Hd2dSettings_Open(void) {
   return g_open;
 }
 
+extern "C" bool Hd2dSettings_WantsButton(void) { return g_open && g_page == kPadList && g_wait >= 0; }
+extern "C" void Hd2dSettings_Button(int button) {
+  if (button == kGamepadBtn_L3 || button == kGamepadBtn_Guide) { g_wait = -1, g_taken = 0; return; }  // these leave it as it is
+  g_taken = !SetControlButton(g_wait, button);
+  if (!g_taken) g_wait = -1, Hd2dSettings_Save();
+}
+
 extern "C" void Hd2dSettings_Key(int key, int cmd) {
+  if (g_page == kPadList && g_wait >= 0) {
+    if (key == SDLK_ESCAPE) g_wait = -1, g_taken = 0;
+    return;
+  }
   if (g_page == kKeyList && g_wait >= 0) {
     if (!key) return;  // only keys, a controller has its own place in zelda3.ini
     if (key == SDLK_ESCAPE) { g_wait = -1; return; }
@@ -501,18 +533,18 @@ extern "C" void Hd2dSettings_Key(int key, int cmd) {
   const int rows = page.count, c = cmd - kKeys_Controls;
   auto is = [&](int sym, int control) { return key == sym || (cmd && c == control); };
   auto move = [&](int by) {
-    do g_row = (g_row + rows + by) % rows; while (g_page != kKeyList && Heading(page.item[g_row]));
+    do g_row = (g_row + rows + by) % rows; while (!Binding() && Heading(page.item[g_row]));
   };
   g_taken = 0;
   if (is(SDLK_UP, 0)) move(-1);
   else if (is(SDLK_DOWN, 1)) move(1);
   else if (key == SDLK_ESCAPE || cmd == kKeys_Settings || (cmd && c == 7)) Back();
   else if (is(SDLK_LEFT, 2) || is(SDLK_RIGHT, 3)) {
-    if (g_page != kKeyList) Change(page.item[g_row], is(SDLK_LEFT, 2) ? -1 : 1);
+    if (!Binding()) Change(page.item[g_row], is(SDLK_LEFT, 2) ? -1 : 1);
   } else if (is(SDLK_RETURN, 5) || (cmd && c == 6) || key == SDLK_KP_ENTER || key == SDLK_SPACE) {
-    if (g_page != kKeyList) Change(page.item[g_row], 0);
+    if (!Binding()) Change(page.item[g_row], 0);
     else if (g_row == 12) Back();
-    else if (key) g_wait = g_row;
+    else if (g_page == kPadList || key) g_wait = g_row;
   }
 }
 
@@ -529,7 +561,7 @@ extern "C" void Hd2dSettings_Draw(unsigned *pixels, int width, int height, int r
   };
   const int tongue = g_hd2d_prefs.german ? 0 : 1;
   const PageOf &page = kPage[g_page];
-  const int here_item = g_page == kKeyList ? -1 : page.item[g_row];
+  const int here_item = Binding() ? -1 : page.item[g_row];
   // The bars lie at the lower edge, or at the upper one where Link would be below them.
   const bool above = (main_module_index == 7 || main_module_index == 9) && (int16)(link_y_coord - BG2VOFS_copy2) > 136;
   if (!page.low && here_item >= 0 && Live(here_item) && g_turned && SDL_GetTicks() + 1 - g_turned < 1800) {  // only a narrow bar, or nobody sees what changes
@@ -570,7 +602,7 @@ extern "C" void Hd2dSettings_Draw(unsigned *pixels, int width, int height, int r
     hd2d::Text(pixels, width, x0 + (w - (int)strlen(does) * 6) / 2, y0 + 50, does, grey);
     return;
   }
-  const bool keys = g_page == kKeyList;
+  const bool keys = Binding(), pad = g_page == kPadList;
   const int rows = page.count, step = 10, w = 224, h = rows * step + 32, x0 = (width - w) / 2, y0 = g_page == kTimePage || g_page == kSkyPage ? height - h - 6 : (height - h) / 2;  // the seasons change behind it, Link stays in sight
   frame(x0, y0, w, h, 14);
   hd2d::Text(pixels, width, x0 + (w - (int)strlen(page.title[tongue]) * 6) / 2, y0 + 4, page.title[tongue], bright);
@@ -579,15 +611,15 @@ extern "C" void Hd2dSettings_Draw(unsigned *pixels, int width, int height, int r
     const bool here = i == g_row;
     char value[40] = "";
     if (!keys) ValueOf(page.item[i], value, sizeof(value));
-    else if (i < 12) KeyText(i, value, sizeof(value));
+    else if (i < 12) pad ? ButtonText(i, value, sizeof(value)) : KeyText(i, value, sizeof(value));
     if (here) for (int k = -2; k < 9; k++) for (int x = 4; x < w - 4; x++) pixels[(y + k) * width + x0 + x] = bar;
-    if (here && g_wait >= 0) snprintf(value, sizeof(value), "%s", g_taken ? T("SCHON BELEGT", "ALREADY USED") : T("TASTE DR]CKEN", "PRESS A KEY"));
+    if (here && g_wait >= 0) snprintf(value, sizeof(value), "%s", g_taken ? T("SCHON BELEGT", "ALREADY USED") : pad ? T("KNOPF DR]CKEN", "PRESS A BUTTON") : T("TASTE DR]CKEN", "PRESS A KEY"));
     hd2d::Text(pixels, width, x0 + 10, y, keys ? kControls[i][tongue] : kEntries[page.item[i]].name[tongue], here ? white : grey);
     hd2d::Text(pixels, width, x0 + w - 10 - (int)strlen(value) * 6, y, value, here ? bright : grey);
   }
   const char *told = Hd2d_TextShown(), *help = told;
   if (!help) {
-    if (keys) help = g_wait >= 0 ? T("ESC: DOCH NICHT", "ESC: KEEP IT") : T("ENTER: NEUE TASTE   ESC: ZUR]CK", "ENTER: NEW KEY   ESC: BACK");
+    if (keys) help = g_wait >= 0 ? pad ? T("L3: DOCH NICHT", "L3: KEEP IT") : T("ESC: DOCH NICHT", "ESC: KEEP IT") : pad ? T("BEST[TIGEN: NEUER KNOPF  ESC: ZUR]CK", "CONFIRM: NEW BUTTON   ESC: BACK") : T("ENTER: NEUE TASTE   ESC: ZUR]CK", "ENTER: NEW KEY   ESC: BACK");
     else if (here_item == kGame) help = Hd2dLanguage_Others() ? T("WEITERE: ROM INS FENSTER ZIEHEN", "MORE: DROP A ROM ONTO THE WINDOW") : T("ANDERE: ROM INS FENSTER ZIEHEN", "OTHERS: DROP A ROM ONTO THE WINDOW");
     else if (g_page == kMain) help = T("ENTER: \\FFNEN   ESC: SCHLIESSEN", "ENTER: OPEN   ESC: CLOSE");
     else if (PageBehind(here_item) >= 0) help = T("ENTER: \\FFNEN   ESC: ZUR]CK", "ENTER: OPEN   ESC: BACK");
